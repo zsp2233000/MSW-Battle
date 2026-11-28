@@ -85,8 +85,8 @@ script PlayerSkillCatalog extends Component
             return nil
         end
         local targetType = row:GetItem("TargetType")
-        if targetType ~= "FIELD" then
-            self:SetError("unsupported TargetType " .. tostring(targetType) .. " for " .. skillId)
+        if targetType ~= "FIELD" and targetType ~= "POINT" then
+            self:SetError("invalid TargetType " .. tostring(targetType) .. " for " .. skillId)
             return nil
         end
 
@@ -94,11 +94,12 @@ script PlayerSkillCatalog extends Component
         profile.Slot = self:ReadInteger(row:GetItem("Slot"), "Slot", skillId, 1)
         if self.ErrorMessage == "" and profile.Slot > self.MaxSlot then self:SetError("invalid numeric value Slot for " .. skillId) end
         if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
-        profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 1)
+        profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 0)
         profile.HitDelaySeconds = self:ReadNumber(row:GetItem("HitDelaySeconds"), "HitDelaySeconds", skillId, 0)
         profile.CooldownSeconds = self:ReadNumber(row:GetItem("CooldownSeconds"), "CooldownSeconds", skillId, 0)
         profile.UsesPerMatch = self:ReadInteger(row:GetItem("UsesPerMatch"), "UsesPerMatch", skillId, 1)
         if self.ErrorMessage ~= "" then return nil end
+        if self:ReadTargeting(row, skillId, profile) == false then return nil end
 
         -- Name and art belong to the designer: blank never changes damage or cooldown.
         profile.DisplayName = row:GetItem("DisplayName") or ""
@@ -111,6 +112,34 @@ script PlayerSkillCatalog extends Component
         profile.HitEffectOffsetX = 0
         profile.HitEffectOffsetY = 0
         return profile
+    end
+
+    method boolean ReadTargeting(any row, string skillId, table profile)
+        -- The radius (world units) belongs to a point skill; the control type picks which of the four control numbers the row must carry.
+        local radiusRaw = row:GetItem("Radius")
+        profile.Radius = 0
+        if not self:IsBlank(radiusRaw) then
+            profile.Radius = self:ReadNumber(radiusRaw, "Radius", skillId, 0.0001)
+        elseif profile.TargetType == "POINT" then
+            return self:SetError("missing Radius for point skill " .. skillId)
+        end
+        local controlType = row:GetItem("ControlType")
+        if self:IsBlank(controlType) then controlType = "NONE" end
+        if controlType ~= "NONE" and controlType ~= "STUN" and controlType ~= "KNOCKBACK" and controlType ~= "SLOW" then
+            return self:SetError("invalid ControlType " .. tostring(controlType) .. " for " .. skillId)
+        end
+        profile.ControlType = controlType
+        if controlType == "STUN" then
+            profile.StunSeconds = self:ReadNumber(row:GetItem("StunSeconds"), "StunSeconds", skillId, 0.0001)
+        elseif controlType == "KNOCKBACK" then
+            profile.KnockbackDistance = self:ReadNumber(row:GetItem("KnockbackDistance"), "KnockbackDistance", skillId, 0.0001)
+        elseif controlType == "SLOW" then
+            -- A ratio is a fraction, 30 percent being 0.30: a 30 written for 30 percent would stop the monster for good.
+            profile.SlowRatio = self:ReadNumber(row:GetItem("SlowRatio"), "SlowRatio", skillId, 0.0001)
+            if self.ErrorMessage == "" and profile.SlowRatio > 1 then self:SetError("invalid numeric value SlowRatio for " .. skillId .. " (a fraction from 0 to 1)") end
+            profile.SlowSeconds = self:ReadNumber(row:GetItem("SlowSeconds"), "SlowSeconds", skillId, 0.0001)
+        end
+        return self.ErrorMessage == ""
     end
 
     @ExecSpace("ServerOnly")
@@ -130,6 +159,7 @@ script PlayerSkillCatalog extends Component
         local requiredColumns = {
             "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID",
             "TargetType", "Damage", "HitDelaySeconds", "CooldownSeconds", "UsesPerMatch",
+            "Radius", "ControlType", "StunSeconds", "KnockbackDistance", "SlowRatio", "SlowSeconds",
         }
         for _, columnName in ipairs(requiredColumns) do
             if dataset:GetColumn(columnName) == nil then
@@ -175,12 +205,5 @@ script PlayerSkillCatalog extends Component
         return self._T.byId[skillId]
     end
 
-    method table GetSkills()
-        -- Every loaded skill in slot order.
-        local skills = {}
-        for _, skill in pairs(self._T.bySlot) do table.insert(skills, skill) end
-        table.sort(skills, function(left, right) return left.Slot < right.Slot end)
-        return skills
-    end
 
 end

@@ -446,10 +446,7 @@ script BattleSession extends Component
             return { accepted = false, reason = "NO_SKILLS", skillId = "" }
         end
         local profile = self:ParticipantProfileForUser(userId)
-        if profile == "" then
-            log("[VRF][PlayerSkill] REJECT user=" .. tostring(userId) .. " slot=" .. tostring(slot) .. " reason=NOT_PARTICIPANT")
-            return { accepted = false, reason = "NOT_PARTICIPANT", skillId = "" }
-        end
+        if profile == "" then return self._T.skillCaster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
         return self._T.skillCaster:TryCast(profile, slot)
     end
 

@@ -19,6 +19,7 @@ test('the client request names no player: the sender is the caster, and the form
   assert.match(entry, /self\.RequireMatchedFormations/, 'only matched battles carry skills');
   assert.match(entry, /self:ParticipantProfileForUser\(userId\)/, 'the caster is a participant resolved from the user');
   assert.match(entry, /self\._T\.skillCaster:TryCast\(profile, slot\)/, 'the rules live in the caster');
+  assert.match(entry, /self\._T\.skillCaster:Reject\("NOT_PARTICIPANT"/, 'a refusal has one shape and one log line, the caster\'s');
   const who = body(session, 'ParticipantProfileForUser');
   assert.match(who, /GetUserEntityByUserId\(userId\)/);
   assert.match(who, /player\.CurrentMap ~= self:GetMapEntity\(\)/, 'the player stands in this match room');
@@ -64,8 +65,8 @@ test('the caster owns the rules: shared second, own cooldown and uses start at t
   const spend = cast.indexOf('state.usesLeft = state.usesLeft - 1');
   const own = cast.indexOf('state.readyAt = self._T.clock + skill.CooldownSeconds');
   const shared = cast.indexOf('player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds');
-  const queued = cast.indexOf('table.insert(self._T.pending');
-  for (const refusal of ['NOT_BATTLE', 'NOT_PARTICIPANT', 'NO_SKILL', 'NO_USES', 'SHARED_COOLDOWN', 'SKILL_COOLDOWN']) {
+  const queued = cast.indexOf('self._T.pending[self._T.sequence] =');
+  for (const refusal of ['NOT_BATTLE', 'NOT_PARTICIPANT', 'NO_SKILL', 'UNSUPPORTED', 'NO_USES', 'SHARED_COOLDOWN', 'SKILL_COOLDOWN']) {
     assert.ok(cast.indexOf(`"${refusal}"`) > 0 && cast.indexOf(`"${refusal}"`) < spend, `${refusal} is refused before anything is spent`);
   }
   assert.ok(spend > 0 && own > spend && shared > own && queued > shared, 'one accepted cast spends, starts both cooldowns and queues the hit');
@@ -114,6 +115,15 @@ test('the cast effect plays on the caster avatar of each viewer, and a missing e
   assert.match(play, /effectRUID == ""[^\n]*then return end/, 'a blank RUID is skipped');
   assert.match(play, /session:ParticipantSide\(profile\)/, 'the one side rule, never a comparison with the two profiles');
   assert.match(play, /self\._T\.avatars/, 'the avatar of this viewer, not the authoritative player');
-  assert.match(play, /mine == "ENEMY" then localX = -localX/, 'the mirrored viewer sees the offset mirrored');
+  assert.match(play, /mine == "ENEMY" then screenX = -screenX/, 'the mirrored viewer sees the offset mirrored');
+  assert.match(play, /_EffectService:PlayEffect\(effectRUID, record\.entity, Vector3\(origin\.x \+ screenX.*Vector3\(1, 1, 1\)/, 'upright and at full size where the avatar stands, not attached to a mirrored parent');
   assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY\)/);
 });
+
+test('the catalog asks for every column of the table, so a column added to the CSV cannot be missed by the loader', () => {
+  const header = fs.readFileSync('RootDesk/MyDesk/Data/PlayerSkillData.csv', 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0].split(',');
+  const loader = source('RootDesk/MyDesk/Combat/PlayerSkillCatalog.mlua').match(/local requiredColumns = \{([^]*?)\}/)[1];
+  const required = [...loader.matchAll(/"(\w+)"/g)].map(match => match[1]);
+  assert.deepEqual([...required].sort(), [...header].sort());
+});
+

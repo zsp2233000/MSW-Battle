@@ -19,11 +19,14 @@ script PlayerSkillCaster extends Component
         self._T.sequence = 0
         self._T.players = {}
         self._T.pending = {}
+        log("[VRF][PlayerSkill] RESET")
     end
 
     method integer GetPendingCount()
         -- Skills sent but not yet at their hit time; a pending skill never blocks the next cast.
-        return #self._T.pending
+        local count = 0
+        for _ in pairs(self._T.pending) do count = count + 1 end
+        return count
     end
 
     method any GetPlayerState(string profile)
@@ -83,6 +86,8 @@ script PlayerSkillCaster extends Component
         if side == "" then return self:Reject("NOT_PARTICIPANT", profile, slot) end
         local skill = self._T.catalog:GetSkillBySlot(slot)
         if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
+        -- A row whose behaviour is not built yet (a point skill, a control effect) is valid data; it is refused, never cast as plain damage.
+        if skill.TargetType ~= "FIELD" or skill.ControlType ~= "NONE" then return self:Reject("UNSUPPORTED", profile, slot) end
         local player = self:GetPlayerState(profile)
         local state = self:GetSkillState(player, skill)
         if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
@@ -95,7 +100,8 @@ script PlayerSkillCaster extends Component
         player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds
         self._T.sequence = self._T.sequence + 1
         local hitAt = self._T.clock + skill.HitDelaySeconds
-        table.insert(self._T.pending, { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence })
+        -- Kept by sequence number, so a step that settles other casts never rewrites the container this one was just added to.
+        self._T.pending[self._T.sequence] = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence }
         if skill.CastEffectRUID ~= "" then
             session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
         end
@@ -108,40 +114,36 @@ script PlayerSkillCaster extends Component
     method void Advance(number delta)
         -- One battle step: move the clock, then hit with every skill whose delay has passed, earliest first.
         if not self._T.session:IsBattleActive() then
+            if next(self._T.pending) ~= nil then log("[VRF][PlayerSkill] DROP pending=" .. tostring(self:GetPendingCount()) .. " the battle is not active") end
             self._T.pending = {}
             return
         end
         self._T.clock = self._T.clock + delta
         local due = {}
-        local waiting = {}
-        for _, shot in ipairs(self._T.pending) do
-            if shot.hitAt <= self._T.clock + self.TimeTolerance then
-                table.insert(due, shot)
-            else
-                table.insert(waiting, shot)
-            end
+        for _, pendingCast in pairs(self._T.pending) do
+            if pendingCast.hitAt <= self._T.clock + self.TimeTolerance then table.insert(due, pendingCast) end
         end
-        self._T.pending = waiting
+        for _, pendingCast in ipairs(due) do self._T.pending[pendingCast.sequence] = nil end
         table.sort(due, function(left, right)
             if left.hitAt ~= right.hitAt then return left.hitAt < right.hitAt end
             return left.sequence < right.sequence
         end)
-        for _, shot in ipairs(due) do self:Strike(shot) end
+        for _, pendingCast in ipairs(due) do self:Strike(pendingCast) end
     end
 
     @ExecSpace("ServerOnly")
-    method void Strike(table shot)
+    method void Strike(table pendingCast)
         -- Judge on the field as it is now: the opposing side's living units each take the skill's fixed damage.
         local session = self._T.session
-        local enemyFaction = shot.side == "PLAYER" and "ENEMY" or "PLAYER"
+        local enemyFaction = pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER"
         local hit = 0
         for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
-            session:QueueSkillDamage(target, shot.skill.Damage, shot.skill.HitEffectRUID,
-                shot.skill.HitEffectOffsetX, shot.skill.HitEffectOffsetY)
+            session:QueueSkillDamage(target, pendingCast.skill.Damage, pendingCast.skill.HitEffectRUID,
+                pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
             hit = hit + 1
         end
-        log("[VRF][PlayerSkill] HIT skill=" .. shot.skill.SkillId .. " side=" .. shot.side .. " castAt=" .. tostring(shot.castAt) .. " hitAt=" .. tostring(shot.hitAt)
-            .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(shot.skill.Damage) .. " targets=" .. tostring(hit))
+        log("[VRF][PlayerSkill] HIT skill=" .. pendingCast.skill.SkillId .. " side=" .. pendingCast.side .. " castAt=" .. tostring(pendingCast.castAt) .. " hitAt=" .. tostring(pendingCast.hitAt)
+            .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(pendingCast.skill.Damage) .. " targets=" .. tostring(hit))
     end
 
 end

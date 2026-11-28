@@ -56,7 +56,33 @@ do
     check(skill.TargetType == "FIELD" and skill.Damage == 20 and skill.HitDelaySeconds == 0.25, "field, 20 damage, 0.25 s to hit")
     check(skill.CooldownSeconds == 14 and skill.UsesPerMatch == 2, "14 s own cooldown, 2 uses a match")
     check(catalog:GetSkill("skill_field_damage") == skill, "found by its stable id too")
+    check(skill.ControlType == "NONE" and skill.Radius == 0, "a pure damage skill: no control, no radius")
     check(catalog:GetSkillBySlot(2) == nil, "no skill on slot 2 yet")
+end
+
+-- FOUR ROWS: the data contract is the whole #134 table, so all four skills load and keep every number as written, even though only slot 1 ships.
+do
+    local base = SHIPPED.rows[1]
+    local function row(changes) return copyRow(base, changes) end
+    local rows = {
+        row({}),
+        row({ SkillId = "skill_point_stun", Slot = "2", TargetType = "POINT", Damage = "12", HitDelaySeconds = "0.45", CooldownSeconds = "12", UsesPerMatch = "2", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" }),
+        row({ SkillId = "skill_point_knockback", Slot = "3", TargetType = "POINT", Damage = "15", HitDelaySeconds = "0.35", CooldownSeconds = "9", UsesPerMatch = "2", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
+        row({ SkillId = "skill_point_slow", Slot = "4", TargetType = "POINT", Damage = "10", HitDelaySeconds = "0.40", CooldownSeconds = "8", UsesPerMatch = "3", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0.30", SlowSeconds = "2.5" }),
+    }
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)) == true, "the four-row table of #134 loads: " .. catalog.ErrorMessage)
+    local stun, knock, slow = catalog:GetSkillBySlot(2), catalog:GetSkillBySlot(3), catalog:GetSkillBySlot(4)
+    check(stun.TargetType == "POINT" and stun.Damage == 12 and stun.HitDelaySeconds == 0.45 and stun.CooldownSeconds == 12 and stun.UsesPerMatch == 2, "slot 2 numbers")
+    check(stun.Radius == 1.4 and stun.ControlType == "STUN" and stun.StunSeconds == 1, "slot 2: radius 1.4 world units, stun 1 s")
+    check(knock.Radius == 1.4 and knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8 and knock.UsesPerMatch == 2, "slot 3: knockback 0.8 world units")
+    check(slow.Radius == 1.6 and slow.ControlType == "SLOW" and slow.SlowRatio == 0.30 and slow.SlowSeconds == 2.5 and slow.UsesPerMatch == 3, "slot 4: 30% slow as 0.30 for 2.5 s")
+    local ordered = catalog:GetSkillBySlot(4)
+    check(catalog:GetSkill("skill_point_slow") == ordered, "found by id too")
+    -- Zero damage is legal (non-negative), and a blank name and blank art are no error.
+    local zero = instance(_PlayerSkillCatalog)
+    check(zero:LoadFrom(dataset(SHIPPED.columns, { row({ Damage = "0", DisplayName = "", IconRUID = "" }) })) == true, "zero damage and a blank name load: " .. zero.ErrorMessage)
+    check(zero:GetSkillBySlot(1).Damage == 0, "zero damage is kept as written")
 end
 
 -- REJECT: one bad cell fails the whole table, and the reason names the skill and the field.
@@ -68,14 +94,28 @@ do
         check(catalog.IsLoaded == false and catalog:GetSkillBySlot(1) == nil, label .. " leaves no skill behind")
         check(string.find(catalog.ErrorMessage, expected, 1, true) ~= nil, label .. " reports " .. expected .. ", got: " .. catalog.ErrorMessage)
     end
-    rejects("zero damage", { copyRow(base, { Damage = "0" }) }, "Damage")
+    rejects("negative damage", { copyRow(base, { Damage = "-1" }) }, "Damage")
     rejects("fractional damage", { copyRow(base, { Damage = "12.5" }) }, "Damage")
     rejects("negative hit delay", { copyRow(base, { HitDelaySeconds = "-0.1" }) }, "HitDelaySeconds")
     rejects("negative cooldown", { copyRow(base, { CooldownSeconds = "-1" }) }, "CooldownSeconds")
     rejects("no uses", { copyRow(base, { UsesPerMatch = "0" }) }, "UsesPerMatch")
     rejects("slot out of range", { copyRow(base, { Slot = "5" }) }, "Slot")
     rejects("blank id", { copyRow(base, { SkillId = "" }) }, "SkillId")
-    rejects("unsupported target type", { copyRow(base, { TargetType = "POINT" }) }, "TargetType")
+    rejects("unknown target type", { copyRow(base, { TargetType = "ALL" }) }, "TargetType")
+    rejects("slot zero", { copyRow(base, { Slot = "0" }) }, "Slot")
+    rejects("slot that is not a whole number", { copyRow(base, { Slot = "1.5" }) }, "Slot")
+    rejects("point skill without a radius", { copyRow(base, { TargetType = "POINT" }) }, "Radius")
+    rejects("zero radius", { copyRow(base, { TargetType = "POINT", Radius = "0" }) }, "Radius")
+    rejects("negative radius", { copyRow(base, { TargetType = "POINT", Radius = "-1" }) }, "Radius")
+    rejects("radius that is not a number", { copyRow(base, { TargetType = "POINT", Radius = "wide" }) }, "Radius")
+    rejects("unknown control type", { copyRow(base, { ControlType = "FREEZE" }) }, "ControlType")
+    rejects("stun without seconds", { copyRow(base, { TargetType = "POINT", Radius = "1.4", ControlType = "STUN" }) }, "StunSeconds")
+    rejects("negative stun", { copyRow(base, { TargetType = "POINT", Radius = "1.4", ControlType = "STUN", StunSeconds = "-1" }) }, "StunSeconds")
+    rejects("knockback of zero", { copyRow(base, { TargetType = "POINT", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0" }) }, "KnockbackDistance")
+    rejects("slow written as 30 instead of 0.30", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "30", SlowSeconds = "2.5" }) }, "SlowRatio")
+    rejects("slow of zero", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0", SlowSeconds = "2.5" }) }, "SlowRatio")
+    rejects("negative slow", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "-0.3", SlowSeconds = "2.5" }) }, "SlowRatio")
+    rejects("slow without seconds", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0.3" }) }, "SlowSeconds")
     rejects("duplicate slot", { base, copyRow(base, { SkillId = "skill_other" }) }, "Slot")
     rejects("duplicate id", { base, copyRow(base, { Slot = "2" }) }, "SkillId")
     rejects("RUID that is not 32 hex digits", { copyRow(base, { HitEffectRUID = "not-a-ruid" }) }, "HitEffectRUID")
@@ -250,6 +290,57 @@ do
     caster:Reset()
     caster:Advance(5)
     check(enemy.hp == 75, "a reset match keeps no skill waiting")
+end
+
+-- ONCE: the button and the 1 key press the same available skill at the same moment. One is accepted, once; the refusal reopens no countdown and
+-- touches nobody else.
+do
+    local castRuid, hitRuid = string.rep("d", 32), string.rep("e", 32)
+    resourceTypes[castRuid], resourceTypes[hitRuid] = ResourceType.AnimationClip, ResourceType.AnimationClip
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, { copyRow(SHIPPED.rows[1], { CastEffectRUID = castRuid, HitEffectRUID = hitRuid }) })), "table with both effects")
+    local world, caster = battlefield(catalog)
+    local enemy = world:add("enemy", "ENEMY", 100)
+    elapse(caster, 0.5)
+    local button = caster:TryCast("home", 1)
+    local key = caster:TryCast("home", 1)
+    check(button.accepted == true and key.accepted == false and key.reason == "SHARED_COOLDOWN", "one of the two is accepted")
+    check(caster:GetStatus("home", 1).usesLeft == 1, "one use is spent")
+    check(#world.casts == 1 and caster:GetPendingCount() == 1, "one cast effect and one waiting hit")
+    check(approx(button.hitAt, 0.75), "the hit is due 0.25 s after the accepted send")
+    elapse(caster, 0.5)
+    local late = caster:TryCast("home", 1)
+    check(late.accepted == false and late.reason == "SHARED_COOLDOWN", "a press half a second later is refused too")
+    local status = caster:GetStatus("home", 1)
+    check(approx(status.sharedRemaining, 0.5) and approx(status.cooldownRemaining, 13.5), "a refusal does not restart either countdown: both run from the accepted send")
+    local away = caster:GetStatus("away", 1)
+    check(away.usesLeft == 2 and away.cooldownRemaining == 0 and away.sharedRemaining == 0, "the other side's uses and cooldowns are untouched")
+    elapse(caster, 1)
+    check(enemy.hp == 80 and enemy.effects == 1, "one hit and one hit effect, not two")
+    check(#world.casts == 1, "still the one cast effect")
+end
+
+-- NOT YET: a row whose behaviour is not built (a point skill, a control effect) is valid data but is never cast with a wrong, damage-only meaning.
+do
+    local base = SHIPPED.rows[1]
+    local rows = {
+        copyRow(base, {}),
+        copyRow(base, { SkillId = "skill_point_stun", Slot = "2", TargetType = "POINT", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" }),
+        copyRow(base, { SkillId = "skill_field_slow", Slot = "3", ControlType = "SLOW", SlowRatio = "0.30", SlowSeconds = "2.5" }),
+    }
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
+    local world, caster = battlefield(catalog)
+    local enemy = world:add("enemy", "ENEMY", 100)
+    for _, slot in ipairs({ 2, 3 }) do
+        local result = caster:TryCast("home", slot)
+        check(result.accepted == false and result.reason == "UNSUPPORTED", "slot " .. tostring(slot) .. " is refused as not built yet: " .. tostring(result.reason))
+        check(caster:GetStatus("home", slot).usesLeft == 2 and caster:GetStatus("home", slot).cooldownRemaining == 0, "and costs nothing")
+    end
+    check(caster:GetPendingCount() == 0 and #world.casts == 0, "nothing was queued and no effect played")
+    check(caster:TryCast("home", 1).accepted == true, "the built skill still casts")
+    caster:Advance(0.3)
+    check(enemy.hp == 80, "and does its own plain damage")
 end
 
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checks))

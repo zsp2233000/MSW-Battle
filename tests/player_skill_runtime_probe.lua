@@ -11,6 +11,7 @@
 -- needs the first ~15 s of the match, before the two tank lines 15 units apart touch). The rest runs live against the caster's own status (cooldowns that end,
 -- uses that stay spent), and later hits are read from the pending queue and the [VRF][PlayerSkill] HIT lines (castAt, hitAt, clock, targets). Dispatch
 -- BATTLE at INSTANCE_READY, the client BAR step as soon as the client is in the match, press 1 at BAR_PASS and send the client BUTTON step at WAIT_BUTTON.
+-- Read from the console afterwards: for the second cast exactly one CAST, one REJECT ... reason=SHARED_COOLDOWN, one HIT line and one CAST_EFFECT line.
 -- Expected: [VRF][PlayerSkillProbe] BATTLE_PASS ... (the last line, after END_PASS) and, after RETURN, [VRF][PlayerSkillProbe] RETURN_DISPATCHED.
 local MODE = "BATTLE"
 local VIRTUAL_PROFILE = "hf6935"
@@ -27,9 +28,8 @@ local held = false
 local ok, detail = pcall(function()
     if MODE == "RETURN" then
         assert(battle.Phase == "RESULT", "return only after the result")
-        local ids = {}
-        for _, user in ipairs(_UserService.UserEntities.Values) do table.insert(ids, user.PlayerComponent.UserId) end
-        _RoomService:MoveUsersToStaticRoom(ids, "formationlobby")
+        -- The official way back: MatchFlow waits for the settlement and places each player (a bare room move leaves the result screen up).
+        for _, user in ipairs(_UserService.UserEntities.Values) do _MatchFlow:ReturnForUser(user.PlayerComponent.UserId) end
         log("[VRF][PlayerSkillProbe] RETURN_DISPATCHED")
         return
     end
@@ -157,6 +157,8 @@ local ok, detail = pcall(function()
     assert(await(function() return caster:GetStatus(real, 1).usesLeft == 0 end, 3000), "the button reached the server")
     local second = caster:GetStatus(real, 1)
     assert(second.cooldownRemaining > 13.5 and second.sharedRemaining > 0.5, "cooldowns restart at the second send")
+    -- The button and the 1 key came in the same frame: one cast is accepted (one use, one waiting hit), the other is refused as SHARED_COOLDOWN.
+    assert(caster:GetPendingCount() == 1, "only one hit is waiting for the two inputs")
     assert(await(function() return caster:GetPendingCount() == 0 end, 20), "the second hit came")
     expectAtMost(peerFaction, beforeSecond, -20, "the second hit")
     log("[VRF][PlayerSkillProbe] CAST2_PASS button; second use spent; cooldowns restarted at the send; hit landed")

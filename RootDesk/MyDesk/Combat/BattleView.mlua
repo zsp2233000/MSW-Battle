@@ -135,7 +135,7 @@ script BattleView extends Component
 
     @ExecSpace("Multicast")
     method void PlayCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
-        -- Attach a player skill's cast effect to the caster's visible avatar, in each viewer's own mirrored view.
+        -- Play a player skill's cast effect where the caster's visible avatar stands, in each viewer's own mirrored view.
         if effectRUID == nil or effectRUID == "" or effectRUID == "TBD" or effectRUID == "N/A" then return end
         local mine = self:GetLocalFaction()
         if mine == "" then return end
@@ -145,10 +145,12 @@ script BattleView extends Component
         local index = side == "PLAYER" and 1 or (side == "ENEMY" and 2 or 0)
         local record = index > 0 and (self._T.avatars or {})[index] or nil
         if record == nil or not isvalid(record.entity) then return end
-        -- The offset is in world units like a hit effect's: a viewer on the mirrored side sees the field, and so the offset, mirrored.
-        local localX = offsetX or 0
-        if mine == "ENEMY" then localX = -localX end
-        local serial = _EffectService:PlayEffectAttached(effectRUID, record.entity, Vector3(localX, offsetY or 0, 0), 0, Vector3(1, 1, 1), false, nil)
+        -- Placed where the avatar stands, upright and at full size: an avatar is drawn mirrored on the left of its viewer, and an attached effect would
+        -- inherit that mirror. The offset is in world units like a hit effect's: a viewer on the mirrored side sees the field, and so the offset, mirrored.
+        local origin = record.entity.TransformComponent.WorldPosition
+        local screenX = offsetX or 0
+        if mine == "ENEMY" then screenX = -screenX end
+        local serial = _EffectService:PlayEffect(effectRUID, record.entity, Vector3(origin.x + screenX, origin.y + (offsetY or 0), origin.z), 0, Vector3(1, 1, 1), false, nil)
         if serial == 0 then
             log_error("[VRF][BattleView] CAST_EFFECT_FAILED profile=" .. profile .. " ruid=" .. effectRUID)
             return

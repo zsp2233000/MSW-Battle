@@ -21,11 +21,12 @@ test('PlayerSkillData is a server-only userdataset with its own id', () => {
   }
 });
 
-test('the table keeps stable id, key, presentation columns apart from the numbers the designer tunes', () => {
+test('the table keeps stable id, key, presentation columns apart from the numbers the designer tunes, and the columns of all four skills', () => {
   const { header } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
   assert.deepEqual(header, [
     'SkillId', 'Slot', 'DisplayName', 'IconRUID', 'CastEffectRUID', 'HitEffectRUID',
     'TargetType', 'Damage', 'HitDelaySeconds', 'CooldownSeconds', 'UsesPerMatch',
+    'Radius', 'ControlType', 'StunSeconds', 'KnockbackDistance', 'SlowRatio', 'SlowSeconds',
   ]);
 });
 
@@ -40,6 +41,8 @@ test('the first skill carries the #134 test values: field damage 20, hits after 
   assert.equal(Number(first.HitDelaySeconds), 0.25);
   assert.equal(Number(first.CooldownSeconds), 14);
   assert.equal(Number(first.UsesPerMatch), 2);
+  assert.equal(first.ControlType, 'NONE', 'a pure damage skill adds no control');
+  assert.equal(first.Radius, '', 'a field skill has no radius');
 });
 
 test('the designer owns name and RUIDs: they may be blank, and a filled RUID is a 32 digit hex id', () => {

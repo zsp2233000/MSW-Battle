@@ -3,7 +3,8 @@
 --   BAR     in the matched battle after player_skill_runtime_probe.lua logged WAIT_KEY: the bottom bar and its first button are shown, and the caster
 --           avatars the cast effect will play on stand where this viewer expects them (own on the left, the opponent's on the right).
 --           Then press the real 1 key with maker_keyboard_input ["1"].
---   BUTTON  after the server probe logged WAIT_BUTTON: sends the click of the bottom button through its ButtonComponent.
+--   BUTTON  after the server probe logged WAIT_BUTTON: presses the bottom button and the 1 key in the same frame (the click goes through the ButtonComponent,
+--           the key through the same handler a KeyDownEvent reaches): the server has to accept one cast and refuse the other.
 -- Expected lines: [VRF][PlayerSkillClientProbe] <STEP>_PASS. A moved room resets the client context, so dispatch again in each match.
 local STEP = "BAR"
 local function await(predicate, tries)
@@ -50,7 +51,8 @@ local ok, detail = pcall(function()
         assert(_PlayerSkillInput:GetCastableSession() ~= nil, "this client can cast")
         assert(bar.Enable == true, "the bar is shown")
         button:SendEvent(ButtonClickEvent(button))
-        log("[VRF][PlayerSkillClientProbe] BUTTON_PASS click sent to " .. button.Name)
+        _PlayerSkillInput:HandleKey(KeyDownEvent(KeyboardKey.Alpha1))
+        log("[VRF][PlayerSkillClientProbe] BUTTON_PASS click sent to " .. button.Name .. " and the 1 key in the same frame")
         return
     end
     error("unknown STEP " .. tostring(STEP))
