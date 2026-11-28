@@ -1,16 +1,4 @@
 -- Player skill rules (#135): run through player_skill_local.cjs. Fakes only: the production PlayerSkillCatalog and PlayerSkillCaster bodies run unchanged.
-local checks = 0
-local function check(condition, message)
-    checks = checks + 1
-    assert(condition, message)
-end
-
-log = function() end
-log_error = function() end
-log_warning = function() end
-isvalid = function(value) return value ~= nil end
-ResourceType = { AnimationClip = "AnimationClip", Sprite = "Sprite", AudioClip = "AudioClip" }
-
 local resourceTypes = {}
 _ResourceService = { GetTypeAndWait = function(_, ruid) return resourceTypes[ruid] end }
 
@@ -18,28 +6,6 @@ local function instance(proto)
     local object = setmetatable({ _T = {} }, { __index = proto })
     if object.OnInitialize ~= nil then object:OnInitialize() end
     return object
-end
-
--- A dataset of the shape _DataService:GetTable returns: columns by name, rows with GetItem.
-local function dataset(columns, rows)
-    local known = {}
-    for _, name in ipairs(columns) do known[name] = true end
-    return {
-        GetRowCount = function() return #rows end,
-        GetColumn = function(_, name) if known[name] then return {} end return nil end,
-        GetRow = function(_, index)
-            local row = rows[index]
-            if row == nil then return nil end
-            return { GetItem = function(_, name) return row[name] end }
-        end,
-    }
-end
-
-local function copyRow(row, changes)
-    local copy = {}
-    for key, value in pairs(row) do copy[key] = value end
-    for key, value in pairs(changes or {}) do copy[key] = value end
-    return copy
 end
 
 -- LOAD: the shipped table is one valid field skill with the #134 test values. Whatever effect RUIDs the designer has filled in are taken as animation clips here.
@@ -116,6 +82,13 @@ do
     rejects("slow of zero", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0", SlowSeconds = "2.5" }) }, "SlowRatio")
     rejects("negative slow", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "-0.3", SlowSeconds = "2.5" }) }, "SlowRatio")
     rejects("slow without seconds", { copyRow(base, { TargetType = "POINT", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0.3" }) }, "SlowSeconds")
+    rejects("a slow number on a skill without control", { copyRow(base, { SlowRatio = "0.3" }) }, "SlowRatio")
+    rejects("a stun number on a knockback skill", { copyRow(base, { TargetType = "POINT", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8", StunSeconds = "1" }) }, "StunSeconds")
+    rejects("slow seconds on a stun skill", { copyRow(base, { TargetType = "POINT", Radius = "1.4", ControlType = "STUN", StunSeconds = "1", SlowSeconds = "2" }) }, "SlowSeconds")
+    rejects("a malformed icon RUID", { copyRow(base, { IconRUID = "icon" }) }, "IconRUID")
+    rejects("a fractional number of uses", { copyRow(base, { UsesPerMatch = "1.5" }) }, "UsesPerMatch")
+    rejects("a hit delay that is not a number", { copyRow(base, { HitDelaySeconds = "soon" }) }, "HitDelaySeconds")
+    rejects("a cooldown that is not a number", { copyRow(base, { CooldownSeconds = "" }) }, "CooldownSeconds")
     rejects("duplicate slot", { base, copyRow(base, { SkillId = "skill_other" }) }, "Slot")
     rejects("duplicate id", { base, copyRow(base, { Slot = "2" }) }, "SkillId")
     rejects("RUID that is not 32 hex digits", { copyRow(base, { HitEffectRUID = "not-a-ruid" }) }, "HitEffectRUID")
@@ -343,4 +316,4 @@ do
     check(enemy.hp == 80, "and does its own plain damage")
 end
 
-print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checks))
+print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

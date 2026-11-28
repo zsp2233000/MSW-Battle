@@ -1,16 +1,5 @@
 -- Player skills inside the production BattleSession (#135): run through player_skill_session_local.cjs. Fakes only: users, battle units that take the damage they
 -- are handed, the storage that would settle monster experience. StepSimulation, the damage batch, the death count, the result and the cast entry are the shipped ones.
-local checks = 0
-local function check(condition, message)
-    checks = checks + 1
-    assert(condition, message)
-end
-
-log = function() end
-log_error = function() end
-log_warning = function() end
-isvalid = function(value) return value ~= nil end
-ResourceType = { AnimationClip = "AnimationClip", Sprite = "Sprite", AudioClip = "AudioClip" }
 Environment = { IsMakerPlay = function() return true end }
 -- Whatever effect RUIDs the designer has filled into the shipped table are taken as animation clips here.
 _ResourceService = { GetTypeAndWait = function() return ResourceType.AnimationClip end }
@@ -21,45 +10,58 @@ local function instance(proto, entity)
     if object.OnInitialize ~= nil then object:OnInitialize() end
     return object
 end
-local function dataset(columns, rows)
-    local known = {}
-    for _, name in ipairs(columns) do known[name] = true end
-    return {
-        GetRowCount = function() return #rows end,
-        GetColumn = function(_, name) if known[name] then return {} end return nil end,
-        GetRow = function(_, index)
-            local row = rows[index]
-            if row == nil then return nil end
-            return { GetItem = function(_, name) return row[name] end }
-        end,
-    }
-end
-local function sortedJson(counts)
-    local keys = {}
-    for key in pairs(counts) do table.insert(keys, key) end
-    table.sort(keys)
-    local parts = {}
-    for _, key in ipairs(keys) do table.insert(parts, '"' .. key .. '":' .. tostring(counts[key])) end
-    return "{" .. table.concat(parts, ",") .. "}"
+-- The native JSON encoder, enough of it for the documents the match writes: nested tables, arrays, strings and numbers, keys in order.
+local function jsonEncode(value)
+    if type(value) == "number" then return tostring(value) end
+    if type(value) == "string" then return '"' .. value .. '"' end
+    if type(value) == "table" then
+        if #value > 0 then
+            local items = {}
+            for _, item in ipairs(value) do table.insert(items, jsonEncode(item)) end
+            return "[" .. table.concat(items, ",") .. "]"
+        end
+        local keys = {}
+        for key in pairs(value) do table.insert(keys, key) end
+        table.sort(keys)
+        local parts = {}
+        for _, key in ipairs(keys) do table.insert(parts, '"' .. key .. '":' .. jsonEncode(value[key])) end
+        return "{" .. table.concat(parts, ",") .. "}"
+    end
+    return tostring(value)
 end
 
+-- The settlement of monster experience is the shipped MonsterLevelStorage over an in-memory storage that answers at once: what a side earns is what the
+-- production Settle computes from the deaths the session hands it. The calls are recorded so a test can see who was settled, how often and with what.
 local settled = {}
+local documents = {}
 _DataService = { GetTable = function(_, name) if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end return nil end }
-_HttpService = { JSONEncode = function(_, counts) return sortedJson(counts) end }
+_HttpService = { JSONEncode = function(_, value) return jsonEncode(value) end }
 _FactionWarGuard = { IsGuardProfile = function(_, profile) return string.sub(profile, 1, 6) == "guard:" end }
-_MonsterLevelStorage = {
-    Settle = function(_, profile, matchKey, deaths)
-        local copy = {}
-        for id, count in pairs(deaths) do copy[id] = count end
-        table.insert(settled, { profile = profile, matchKey = matchKey, deaths = copy })
-        return { status = "PENDING", monsters = {}, deaths = copy }
+_TimerService = { SetTimerOnce = function() return 1 end, ClearTimer = function() end }
+_FormationStorage = {
+    Read = function(_, profile, key, done)
+        local raw = documents[profile .. ":" .. key]
+        if raw == nil then done(1000002, key, nil) else done(0, key, raw) end
     end,
-    Finish = function() end,
+    Write = function(_, profile, key, _, encoded, done)
+        documents[profile .. ":" .. key] = encoded
+        done(0)
+    end,
 }
+local shippedSettle = _MonsterLevelStorage.Settle
+function _MonsterLevelStorage:Settle(profile, matchKey, deaths)
+    local copy = {}
+    for id, count in pairs(deaths) do copy[id] = count end
+    table.insert(settled, { profile = profile, matchKey = matchKey, deaths = copy })
+    return shippedSettle(self, profile, matchKey, deaths)
+end
 
 -- A match room: the map entity that owns the components, the users that stand in it, and the session built the way production builds it.
 local function newMatch(options)
     options = options or {}
+    -- A match starts with an empty storage and no settlement on record, so a match key can be used by every scenario.
+    for key in pairs(documents) do documents[key] = nil end
+    for index = #settled, 1, -1 do settled[index] = nil end
     local map = { components = {}, Name = "matchprobe" }
     map.CurrentMap = map
     function map:GetComponent(typeName) return self.components[typeName] end
@@ -155,9 +157,102 @@ do
     check(byProfile.home.deaths.monster_home == 1 and byProfile.home.deaths.monster_away == nil, "home earns experience for its own fallen monster only")
     check(byProfile.away.deaths.monster_away == 1 and byProfile.away.deaths.monster_home == nil, "away earns experience for its own fallen monster only, not for the kill it made")
     check(byProfile.home.matchKey == "match-1" and byProfile.away.matchKey == "match-1", "under the match key")
+    -- The formal receipts, as the session publishes them: each human side's own fallen monster earns one experience point once (Lv1 needs one point for Lv2),
+    -- and neither side is credited with the monster it killed (ADR 0005).
+    local receipts = session:GetExperienceResults()
+    check(receipts.home.status == "SAVED" and receipts.away.status == "SAVED", "both receipts are saved")
+    local homeGain, awayGain = receipts.home.monsters.monster_home, receipts.away.monsters.monster_away
+    check(homeGain ~= nil and homeGain.gained == 1 and homeGain.before.level == 1 and homeGain.after.level == 2 and homeGain.after.experience == 0, "home: its fallen monster counted once")
+    check(awayGain ~= nil and awayGain.gained == 1 and awayGain.before.level == 1 and awayGain.after.level == 2 and awayGain.after.experience == 0, "away: its fallen monster counted once")
+    check(receipts.home.monsters.monster_away == nil and receipts.away.monsters.monster_home == nil, "neither receipt carries the monster its side killed")
+    check(receipts.home.matchId == "match-1" and receipts.away.matchId == "match-1", "both under the match key")
     match:steps(20)
     check(#settled == 2 and session.Result == "DRAW", "later steps change nothing: one result, no second settlement")
+    local again = session:GetExperienceResults()
+    check(again.home.monsters.monster_home.gained == 1 and again.away.monsters.monster_away.gained == 1, "and no experience is counted twice")
     check(session._T.skillCaster:GetPendingCount() == 0, "nothing is left waiting")
+end
+
+-- SKILL KILL: the skill alone takes the last unit of the other side. The unit's own side earns the experience of its death, once; the caster's side earns none for it.
+do
+    local match = newMatch()
+    local session = match.session
+    match:user("u-home", "home")
+    match:user("u-away", "away")
+    match:unit("home_a", "PLAYER", "monster_home", 400)
+    local awayLast = match:unit("away_last", "ENEMY", "monster_away", 15)
+    match:begin()
+    check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "the skill is cast")
+    match:steps(15)
+    check(awayLast.unit.IsDead and session.Phase == "RESULT" and session.Result == "WIN", "the skill's hit takes the last enemy and the home side wins: " .. session.Result)
+    local receipts = session:GetExperienceResults()
+    check(receipts.away.monsters.monster_away ~= nil and receipts.away.monsters.monster_away.gained == 1, "the fallen monster's own side earns its experience, once")
+    check(next(receipts.home.monsters) == nil, "the side that cast the killing skill earns nothing for it")
+    check(#settled == 2, "both human sides were settled once")
+end
+
+-- CAST EFFECT: the effect plays where the caster's avatar stands in each viewer's own view, once per accepted cast, mirrored for the viewer on the other side.
+do
+    local castRuid = string.rep("a", 32)
+    local rows = { copyRow(SHIPPED.rows[1], { CastEffectRUID = castRuid }) }
+    _DataService = { GetTable = function() return dataset(SHIPPED.columns, rows) end }
+    local played = {}
+    _EffectService = { PlayEffect = function(_, ruid, entity, position, rotation, scale, loop)
+        table.insert(played, { ruid = ruid, entity = entity, x = position.x, y = position.y, scale = scale, loop = loop })
+        return #played
+    end }
+    local function view(viewerProfile, homeAtX, awayAtX, offsetSign)
+        local match = newMatch()
+        local home = match:user("u-home", "home")
+        local away = match:user("u-away", "away")
+        match:user("u-spectator", "spectator")
+        match:unit("home_1", "PLAYER", "monster_home", 400)
+        match:unit("away_1", "ENEMY", "monster_away", 400)
+        match:begin()
+        local avatars = {
+            { entity = { Name = "ViewAvatar_1", TransformComponent = { WorldPosition = { x = homeAtX, y = 4.2, z = 0 } } } },
+            { entity = { Name = "ViewAvatar_2", TransformComponent = { WorldPosition = { x = awayAtX, y = 4.2, z = 0 } } } },
+        }
+        local shown = instance(_BattleView, match.map)
+        shown._T.avatars = avatars
+        match.map.components["script.BattleView"] = shown
+        local viewer = viewerProfile == "home" and home or (viewerProfile == "away" and away or match.users[3])
+        _UserService.LocalPlayer = viewer
+        return match, avatars
+    end
+    local function lastEffect() return played[#played] end
+
+    -- The home player's view: its own avatar on the left, the opponent's mirrored to the right.
+    local match, avatars = view("home", -6.5, 7.5)
+    check(match.session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "home casts")
+    check(#played == 1 and lastEffect().ruid == castRuid and lastEffect().entity == avatars[1].entity, "its effect is on the home avatar")
+    check(lastEffect().x == -6.5 and lastEffect().y == 4.2, "exactly where the avatar stands, with no offset registered")
+    check(lastEffect().scale.x == 1 and lastEffect().scale.y == 1 and lastEffect().loop == false, "upright, full size, once: an avatar drawn mirrored cannot flip it")
+    check(match.session:TryCastPlayerSkillForUser("u-home", 1).accepted == false and #played == 1, "a refused press plays no effect")
+    check(match.session:TryCastPlayerSkillForUser("u-away", 1).accepted == true and lastEffect().entity == avatars[2].entity and lastEffect().x == 7.5, "the opponent's cast shows on the opponent's avatar")
+    match.session:PlaySkillCastEffect("home", castRuid, 0.4, 0.3)
+    check(math.abs(lastEffect().x - (-6.1)) < 0.0001 and math.abs(lastEffect().y - 4.5) < 0.0001, "a registered offset moves it to the right and up for the unmirrored viewer")
+    match.session:PlaySkillCastEffect("away", castRuid, 0.4, 0.3)
+    check(math.abs(lastEffect().x - 7.9) < 0.0001, "and for the opponent's avatar too")
+
+    -- The away player's view of the same match: the field is mirrored, so the avatars swap sides and an offset runs the other way.
+    local mirrored, mirroredAvatars = view("away", 7.5, -6.5)
+    played = {}
+    mirrored.session:PlaySkillCastEffect("home", castRuid, 0.4, 0.3)
+    check(lastEffect().entity == mirroredAvatars[1].entity and math.abs(lastEffect().x - 7.1) < 0.0001, "the mirrored viewer sees the home avatar on the right and the offset mirrored")
+    mirrored.session:PlaySkillCastEffect("away", castRuid, 0.4, 0.3)
+    check(lastEffect().entity == mirroredAvatars[2].entity and math.abs(lastEffect().x - (-6.9)) < 0.0001, "and its own avatar on the left with the offset mirrored")
+
+    -- A spectator, a blank RUID and a stranger's profile play nothing.
+    local watching = view("spectator", -6.5, 7.5)
+    played = {}
+    watching.session:PlaySkillCastEffect("home", castRuid, 0, 0)
+    check(#played == 0, "a spectator is on neither side and sees no cast effect")
+    local own = view("home", -6.5, 7.5)
+    own.session:PlaySkillCastEffect("home", "", 0, 0)
+    own.session:PlaySkillCastEffect("someone-else", castRuid, 0, 0)
+    check(#played == 0, "a blank RUID and a profile that is not a side play nothing")
+    _DataService = { GetTable = function(_, name) if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end return nil end }
 end
 
 -- WHO: the sender decides who casts, and only a side of this match, standing in this room, during the battle.
@@ -262,4 +357,4 @@ do
     check(enemy.unit.Hp == 400, "and the old cast never lands")
 end
 
-print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checks))
+print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

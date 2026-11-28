@@ -126,7 +126,6 @@ script BattleSession extends Component
         self._T.deaths = { PLAYER = {}, ENEMY = {} }
         self._T.settlements = {}
         self._T.experienceSent = {}
-        self:ResetPlayerSkills()
         self.ExperienceResult = {}
         self.ResultDeaths = ""
         self._T.configurationErrorDetail = ""
@@ -187,7 +186,6 @@ script BattleSession extends Component
         end
         self:ClearConfigurationUsers()
         self:ClearUnits()
-        self:ResetPlayerSkills()
         self._T.pendingDamage = {}
         self._T.pendingKnockbacks = {}
         self._T.monsterCatalog = nil
@@ -314,6 +312,8 @@ script BattleSession extends Component
         self.EnemyAlive = 0
         self._T.pendingDamage = {}
         self._T.pendingKnockbacks = {}
+        -- Queued combat work includes the player skills still waiting to hit, and the uses and cooldowns of the match that is ending.
+        self:ResetPlayerSkills()
     end
 
     @ExecSpace("ServerOnly")
@@ -379,7 +379,6 @@ script BattleSession extends Component
         self._T.pendingKnockbacks = {}
         self._T.dataReady = false
         self:ClearUnits()
-        self:ResetPlayerSkills()
         self:ClearConfigurationUsers()
         for _, player in ipairs(_UserService.UserEntities.Values) do
             if isvalid(player) and player.CurrentMap == self:GetMapEntity() then self:WatchConfigurationUser(player) end
@@ -391,11 +390,7 @@ script BattleSession extends Component
 
     method boolean LoadMonsterData()
         -- Delegate the whole data contract to one map-scoped catalog component.
-        local catalog = self.Entity:GetComponent("script.MonsterCatalog")
-        if not isvalid(catalog) then
-            self.Entity:AddComponent("script.MonsterCatalog")
-            catalog = self.Entity:GetComponent("script.MonsterCatalog")
-        end
+        local catalog = self:GetOrAddComponent("script.MonsterCatalog")
         if not isvalid(catalog) then return self:FailConfiguration("MonsterCatalog component unavailable") end
         self._T.monsterCatalog = catalog
         local allowedModelIds = { [self.PlayerModelId] = true, [self.EnemyModelId] = true }
@@ -406,19 +401,21 @@ script BattleSession extends Component
         return true
     end
 
+    method any GetOrAddComponent(string typeName)
+        -- The one component of a script type on the map entity: the one already there, or a new one.
+        local component = self.Entity:GetComponent(typeName)
+        if not isvalid(component) then
+            self.Entity:AddComponent(typeName)
+            component = self.Entity:GetComponent(typeName)
+        end
+        return component
+    end
+
     @ExecSpace("ServerOnly")
     method boolean LoadPlayerSkills()
         -- A matched battle lets its participants cast the table's skills: one component validates the data, one runs the casting rules.
-        local catalog = self.Entity:GetComponent("script.PlayerSkillCatalog")
-        if not isvalid(catalog) then
-            self.Entity:AddComponent("script.PlayerSkillCatalog")
-            catalog = self.Entity:GetComponent("script.PlayerSkillCatalog")
-        end
-        local caster = self.Entity:GetComponent("script.PlayerSkillCaster")
-        if not isvalid(caster) then
-            self.Entity:AddComponent("script.PlayerSkillCaster")
-            caster = self.Entity:GetComponent("script.PlayerSkillCaster")
-        end
+        local catalog = self:GetOrAddComponent("script.PlayerSkillCatalog")
+        local caster = self:GetOrAddComponent("script.PlayerSkillCaster")
         if not isvalid(catalog) or not isvalid(caster) then return self:FailConfiguration("PlayerSkill components unavailable") end
         if catalog:Load(self.PlayerSkillDataSetName) == false then return self:FailConfiguration(catalog.ErrorMessage) end
         catalog:ResolveEffectOffsets(self._T.monsterCatalog)

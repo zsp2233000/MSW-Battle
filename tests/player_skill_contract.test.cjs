@@ -51,8 +51,9 @@ test('skills load for matched battles only, a bad table stops the match like Mon
   assert.match(loader, /catalog:ResolveEffectOffsets\(self\._T\.monsterCatalog\)/);
   assert.match(loader, /caster:Configure\(catalog, self\)/);
   assert.match(session, /property string PlayerSkillDataSetName = "PlayerSkillData"/);
+  assert.match(body(session, 'ClearUnits'), /self:ResetPlayerSkills\(\)/, 'clearing the roster drops the state, with the damage and knockbacks that are queued with it');
   for (const [name, why] of [['ResetRosterState', 'a new roster is a new match'], ['FailConfiguration', 'a stopped session'], ['OnEndPlay', 'an aborted room']]) {
-    assert.match(body(session, name), /self:ResetPlayerSkills\(\)/, why);
+    assert.match(body(session, name), /self:ClearUnits\(\)/, why);
   }
   const step = body(session, 'StepSimulation');
   assert.ok(step.indexOf('self.Phase = "RESULT"') < step.indexOf('self:ResetPlayerSkills()'), 'the result leaves no skill waiting to hit');

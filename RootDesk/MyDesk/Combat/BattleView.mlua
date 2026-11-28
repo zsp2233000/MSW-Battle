@@ -136,7 +136,7 @@ script BattleView extends Component
     @ExecSpace("Multicast")
     method void PlayCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
         -- Play a player skill's cast effect where the caster's visible avatar stands, in each viewer's own mirrored view.
-        if effectRUID == nil or effectRUID == "" or effectRUID == "TBD" or effectRUID == "N/A" then return end
+        if effectRUID == nil or effectRUID == "" then return end
         local mine = self:GetLocalFaction()
         if mine == "" then return end
         local session = self.Entity:GetComponent("script.BattleSession")

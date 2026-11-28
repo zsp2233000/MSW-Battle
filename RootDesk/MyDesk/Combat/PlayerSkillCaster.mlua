@@ -29,7 +29,7 @@ script PlayerSkillCaster extends Component
         return count
     end
 
-    method any GetPlayerState(string profile)
+    method any EnsurePlayerState(string profile)
         -- One record per player: the shared cooldown's end and each skill's own cooldown end and uses left.
         local player = self._T.players[profile]
         if player == nil then
@@ -39,7 +39,7 @@ script PlayerSkillCaster extends Component
         return player
     end
 
-    method any GetSkillState(any player, any skill)
+    method any EnsureSkillState(any player, any skill)
         -- A skill's state starts full the first time the player touches it in this match.
         local state = player.skills[skill.SkillId]
         if state == nil then
@@ -88,8 +88,8 @@ script PlayerSkillCaster extends Component
         if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
         -- A row whose behaviour is not built yet (a point skill, a control effect) is valid data; it is refused, never cast as plain damage.
         if skill.TargetType ~= "FIELD" or skill.ControlType ~= "NONE" then return self:Reject("UNSUPPORTED", profile, slot) end
-        local player = self:GetPlayerState(profile)
-        local state = self:GetSkillState(player, skill)
+        local player = self:EnsurePlayerState(profile)
+        local state = self:EnsureSkillState(player, skill)
         if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
         if self:Remaining(player.sharedReadyAt) > 0 then return self:Reject("SHARED_COOLDOWN", profile, slot) end
         if self:Remaining(state.readyAt) > 0 then return self:Reject("SKILL_COOLDOWN", profile, slot) end

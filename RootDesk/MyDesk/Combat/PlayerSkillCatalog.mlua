@@ -129,6 +129,13 @@ script PlayerSkillCatalog extends Component
             return self:SetError("invalid ControlType " .. tostring(controlType) .. " for " .. skillId)
         end
         profile.ControlType = controlType
+        -- A number that belongs to another control type would be silently ignored: a typo in the type column must not turn a slow into nothing.
+        local owners = { StunSeconds = "STUN", KnockbackDistance = "KNOCKBACK", SlowRatio = "SLOW", SlowSeconds = "SLOW" }
+        for column, owner in pairs(owners) do
+            if owner ~= controlType and not self:IsBlank(row:GetItem(column)) then
+                return self:SetError(column .. " belongs to " .. owner .. " but " .. skillId .. " has ControlType " .. controlType)
+            end
+        end
         if controlType == "STUN" then
             profile.StunSeconds = self:ReadNumber(row:GetItem("StunSeconds"), "StunSeconds", skillId, 0.0001)
         elseif controlType == "KNOCKBACK" then
