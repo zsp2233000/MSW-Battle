@@ -133,6 +133,30 @@ script BattleView extends Component
         log("[VRF][BattleView] DAMAGE target=" .. visual.Name .. " amount=" .. tostring(amount))
     end
 
+    @ExecSpace("Multicast")
+    method void PlayCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
+        -- Attach a player skill's cast effect to the caster's visible avatar, in each viewer's own mirrored view.
+        if effectRUID == nil or effectRUID == "" or effectRUID == "TBD" or effectRUID == "N/A" then return end
+        local mine = self:GetLocalFaction()
+        if mine == "" then return end
+        local session = self.Entity:GetComponent("script.BattleSession")
+        -- The avatars are kept home first and away second; which one this profile owns comes from the one side rule, like every other display.
+        local side = session:ParticipantSide(profile)
+        local index = side == "PLAYER" and 1 or (side == "ENEMY" and 2 or 0)
+        local record = index > 0 and (self._T.avatars or {})[index] or nil
+        if record == nil or not isvalid(record.entity) then return end
+        -- The offset is in world units like a hit effect's: a viewer on the mirrored side sees the field, and so the offset, mirrored.
+        local localX = offsetX or 0
+        if mine == "ENEMY" then localX = -localX end
+        local serial = _EffectService:PlayEffectAttached(effectRUID, record.entity, Vector3(localX, offsetY or 0, 0), 0, Vector3(1, 1, 1), false, nil)
+        if serial == 0 then
+            log_error("[VRF][BattleView] CAST_EFFECT_FAILED profile=" .. profile .. " ruid=" .. effectRUID)
+            return
+        end
+        log("[VRF][BattleView] CAST_EFFECT profile=" .. profile .. " target=" .. record.entity.Name .. " ruid=" .. effectRUID
+            .. " serial=" .. tostring(serial) .. " position=" .. tostring(record.entity.TransformComponent.WorldPosition))
+    end
+
     @ExecSpace("ClientOnly")
     method string UserIdForProfile(string profile)
         if profile == nil or profile == "" or _UserService.UserEntities == nil then return "" end

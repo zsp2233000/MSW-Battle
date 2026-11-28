@@ -17,6 +17,18 @@ CSV 是方便編輯與檢視的檔案；執行時讀取的是 Maker 中的 UserD
 - 戰鬥端由伺服器解出偏移，連同特效 RUID 一起廣播（`BattleHitEffectPresentation:PlayHitEffect/PlayAttackEffect`），用戶端以 `PlayEffectAttached` 的 localPosition 套用；圖鑑列帶有 `attackEffectOffsetX/Y`、`hitEffectOffsetX/Y`、`projectileOffsetX/Y`，明細清單多一列「特效偏移」（三者全為零時顯示未設定）。
 - 目前只登記了三隻精靈的命中特效（`OffsetY = 0.4`），那是初估值，請在戰鬥中目視調整。修改 CSV 後同樣要同步到 Maker 的 `EffectOffsetData` UserDataSet。
 
+## 玩家技能（PlayerSkillData）
+
+配對對局（大廳配對、國戰真人戰、守衛戰）中，真人參戰者在戰鬥階段可從畫面下方按鈕或 `1` 鍵施放的技能，放在伺服器專用資料表 [`PlayerSkillData.csv`](RootDesk/MyDesk/Data/PlayerSkillData.csv)（資源描述 [`PlayerSkillData.userdataset`](RootDesk/MyDesk/Data/PlayerSkillData.userdataset)）。規格見 [#134](https://github.com/zsp2233000/MSW-Battle/issues/134)，第 1 招（全場純傷害）是 [#135](https://github.com/zsp2233000/MSW-Battle/issues/135)。
+
+- 欄位：`SkillId`（穩定 ID）、`Slot`（鍵位／順序，1–4，不可重複）、`DisplayName`、`IconRUID`、`CastEffectRUID`、`HitEffectRUID`、`TargetType`（目前只有 `FIELD` 全場；選點技能由後續票加入）、`Damage`（每個目標的固定傷害，整數，至少 1）、`HitDelaySeconds`（送出到命中，可為 0）、`CooldownSeconds`（該招個別冷卻，可為 0）、`UsesPerMatch`（每場次數上限，至少 1）。
+- 名稱與素材由設計者填：`DisplayName`、`IconRUID`、`CastEffectRUID`、`HitEffectRUID` 可以空白，缺少時傷害、冷卻與次數完全不變（沒有特效就不播）。非空的 RUID 必須是 32 位十六進位；施放和命中特效必須是動畫片段（`AnimationClip`），圖示只檢查格式。特效的位置修正沿用 `EffectOffsetData`（以特效素材登記）。
+- 共同冷卻固定 1 秒，不在表內，由 `PlayerSkillCaster.SharedCooldownSeconds` 決定；它與各招的個別冷卻並存，兩者都從成功送出的那一刻起算。
+- `BattleSession:LoadPlayerSkills` 只在配對對局載入這張表（`PlayerSkillCatalog:Load`）。欄位缺漏、重複的 `SkillId` 或 `Slot`、數值不合法、`TargetType` 不是 `FIELD`、RUID 格式或類型不符，整張表載入失敗，戰鬥停止並記錄 `CONFIG_ERROR`（和 `MonsterData` 同一條路徑）；資料表不存在也一樣。客戶端不提供任何數值。
+- 目前只有一列：`skill_field_damage`，每個敵方存活戰鬥單位 20 點、送出後 0.25 秒命中、個別冷卻 14 秒、每場 2 次。這是 #134 的初始測試值，不是最終平衡。名稱與四欄素材留空，請設計者填；修改後要同步到 Maker 的 `PlayerSkillData` UserDataSet，只改 CSV 不會改變已匯入的資料。
+
+施放入口是 `BattleSession:RequestCastPlayerSkill(slot)`（客戶端請求，施放者永遠是送出請求的玩家）和它呼叫的 `TryCastPlayerSkillForUser(userId, slot)`；規則在 `PlayerSkillCaster`，時鐘是戰鬥階段累積的步進時間（Maker 的 `BeginManualSimulation`／`AdvanceForTest` 同樣推進它）。驗收方式見 [tests/README.md](tests/README.md) 的「玩家技能 1（#135）」。
+
 ## 怪物圖鑑
 
 大廳的「怪物圖鑑」按鈕（只在 Maker Play 顯示）開啟一本書：左頁依資料表順序列出全部怪物，右頁上方是舞台、下方是所選怪物的資源明細，並可試播待機、移動、出手、受傷、死亡。設計取捨見 [ADR 0008](docs/adr/0008-monster-dex-local-playback.md)。

@@ -1,0 +1,85 @@
+@Logic
+script PlayerSkillInput extends Logic
+
+    property Entity skillBar = "3228a93c-7ed0-49e7-9f71-2dc4bdc588a3"
+    property Entity skill1Button = "bfb2c400-ef38-4843-8157-bb94fc51a203"
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- The bottom skill button and the number key are one operation: both ask the server to cast the slot's skill.
+        self._T.barVisible = nil
+        self._T.buttonHandler = nil
+        self._T.keyHandler = nil
+        self:SetBarEnabled(false)
+        if isvalid(self.skill1Button) then
+            self._T.buttonHandler = self.skill1Button:ConnectEvent(ButtonClickEvent, self.HandleSkill1Click)
+        end
+        self._T.keyHandler = _InputService:ConnectEvent(KeyDownEvent, self.HandleKey)
+        log("[VRF][PlayerSkillInput] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Release the input connections with the client session.
+        if self._T.keyHandler ~= nil then
+            _InputService:DisconnectEvent(KeyDownEvent, self._T.keyHandler)
+            self._T.keyHandler = nil
+        end
+        if self._T.buttonHandler ~= nil and isvalid(self.skill1Button) then
+            self.skill1Button:DisconnectEvent(ButtonClickEvent, self._T.buttonHandler)
+        end
+        self._T.buttonHandler = nil
+        self:SetBarEnabled(false)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- The skill button shows only while this client can cast: a participant of a matched battle, during its battle phase.
+        self:SetBarEnabled(self:GetCastableSession() ~= nil)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetBarEnabled(boolean enabled)
+        -- Change the bar's visibility only when it changes.
+        if self._T.barVisible == enabled then return end
+        self._T.barVisible = enabled
+        if isvalid(self.skillBar) then self.skillBar:SetEnable(enabled) end
+        log("[VRF][PlayerSkillInput] bar visible=" .. tostring(enabled))
+    end
+
+    @ExecSpace("ClientOnly")
+    method any GetCastableSession()
+        -- The battle session of the local player's map, only when that player is a side of its matched battle and the battle is running.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return nil end
+        local map = player.CurrentMap
+        local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if not isvalid(session) or not session.RequireMatchedFormations then return nil end
+        if session.Phase ~= "BATTLE" or session.Result ~= "" then return nil end
+        if session:ParticipantSide(player.PlayerComponent.ProfileCode) == "" then return nil end
+        return session
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Cast(integer slot)
+        -- The server decides: the client only asks, and only while it could be accepted at all.
+        local session = self:GetCastableSession()
+        if session == nil then return end
+        log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
+        session:RequestCastPlayerSkill(slot)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HandleSkill1Click(ButtonClickEvent event)
+        -- The bottom button of the first slot.
+        self:Cast(1)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HandleKey(KeyDownEvent event)
+        -- The number key of a slot, top row or keypad.
+        if event == nil then return end
+        if event.key == KeyboardKey.Alpha1 or event.key == KeyboardKey.Keypad1 then self:Cast(1) end
+    end
+
+end

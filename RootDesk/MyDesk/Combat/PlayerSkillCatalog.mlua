@@ -1,0 +1,186 @@
+@Component
+script PlayerSkillCatalog extends Component
+
+    property string ErrorMessage = ""
+    property boolean IsLoaded = false
+    property integer MaxSlot = 4
+
+    @ExecSpace("ServerOnly")
+    method void OnInitialize()
+        -- Start empty: a catalog without a successful load owns no skill.
+        self._T.bySlot = {}
+        self._T.byId = {}
+        self.ErrorMessage = ""
+        self.IsLoaded = false
+    end
+
+    method boolean IsBlank(any value)
+        -- Treat missing cells and empty CSV cells as absent values.
+        return value == nil or value == ""
+    end
+
+    method boolean SetError(string message)
+        -- Preserve the first validation failure for the session's server log.
+        if self.ErrorMessage == "" then self.ErrorMessage = message end
+        return false
+    end
+
+    method number ReadNumber(any raw, string fieldName, string skillId, number minimum)
+        -- Parse a finite numeric cell and enforce the field's minimum value.
+        if self:IsBlank(raw) then
+            self:SetError("invalid numeric value " .. fieldName .. " for " .. skillId)
+            return 0
+        end
+        local parsed = tonumber(raw)
+        if parsed == nil or parsed ~= parsed or parsed == math.huge or parsed == -math.huge or parsed < minimum then
+            self:SetError("invalid numeric value " .. fieldName .. " for " .. skillId)
+            return 0
+        end
+        return parsed
+    end
+
+    method integer ReadInteger(any raw, string fieldName, string skillId, integer minimum)
+        -- Reject fractional values for fields requiring an integer.
+        local parsed = self:ReadNumber(raw, fieldName, skillId, minimum)
+        if self.ErrorMessage ~= "" then return 0 end
+        if parsed % 1 ~= 0 then
+            self:SetError("invalid numeric value " .. fieldName .. " for " .. skillId)
+            return 0
+        end
+        return math.floor(parsed)
+    end
+
+    method boolean ReadRUID(any row, string fieldName, string skillId, any expectedType, table profile)
+        -- A designer-owned RUID may stay blank; a filled one must be a 32 digit hex id of the resource type its use needs.
+        local ruid = row:GetItem(fieldName)
+        profile[fieldName] = ""
+        if self:IsBlank(ruid) then return true end
+        if type(ruid) ~= "string" or #ruid ~= 32 or string.find(ruid, "^%x+$") == nil then
+            return self:SetError("invalid RUID " .. fieldName .. " for " .. skillId)
+        end
+        if expectedType ~= nil then
+            local actualType = _ResourceService:GetTypeAndWait(ruid)
+            if actualType ~= expectedType then
+                return self:SetError(fieldName .. " has invalid resource type for " .. skillId
+                    .. " (expected=" .. tostring(expectedType) .. ", actual=" .. tostring(actualType) .. ")")
+            end
+        end
+        profile[fieldName] = ruid
+        return true
+    end
+
+    method any ParseRow(any row, integer rowIndex)
+        -- Validate one complete skill row and build its authoritative profile.
+        if row == nil then
+            self:SetError("PlayerSkillData row missing at index " .. tostring(rowIndex))
+            return nil
+        end
+        local skillId = row:GetItem("SkillId")
+        if self:IsBlank(skillId) then
+            self:SetError("PlayerSkillData row " .. tostring(rowIndex) .. " missing SkillId")
+            return nil
+        end
+        if self._T.byId[skillId] ~= nil then
+            self:SetError("duplicate SkillId " .. skillId)
+            return nil
+        end
+        local targetType = row:GetItem("TargetType")
+        if targetType ~= "FIELD" then
+            self:SetError("unsupported TargetType " .. tostring(targetType) .. " for " .. skillId)
+            return nil
+        end
+
+        local profile = { SkillId = skillId, TargetType = targetType }
+        profile.Slot = self:ReadInteger(row:GetItem("Slot"), "Slot", skillId, 1)
+        if self.ErrorMessage == "" and profile.Slot > self.MaxSlot then self:SetError("invalid numeric value Slot for " .. skillId) end
+        if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
+        profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 1)
+        profile.HitDelaySeconds = self:ReadNumber(row:GetItem("HitDelaySeconds"), "HitDelaySeconds", skillId, 0)
+        profile.CooldownSeconds = self:ReadNumber(row:GetItem("CooldownSeconds"), "CooldownSeconds", skillId, 0)
+        profile.UsesPerMatch = self:ReadInteger(row:GetItem("UsesPerMatch"), "UsesPerMatch", skillId, 1)
+        if self.ErrorMessage ~= "" then return nil end
+
+        -- Name and art belong to the designer: blank never changes damage or cooldown.
+        profile.DisplayName = row:GetItem("DisplayName") or ""
+        self:ReadRUID(row, "IconRUID", skillId, nil, profile)
+        self:ReadRUID(row, "CastEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        self:ReadRUID(row, "HitEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        if self.ErrorMessage ~= "" then return nil end
+        profile.CastEffectOffsetX = 0
+        profile.CastEffectOffsetY = 0
+        profile.HitEffectOffsetX = 0
+        profile.HitEffectOffsetY = 0
+        return profile
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean Load(string datasetName)
+        -- Read the server's UserDataSet by name; the CSV on disk is never read at run time.
+        return self:LoadFrom(_DataService:GetTable(datasetName))
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean LoadFrom(any dataset)
+        -- Rebuild the catalog only when every row passes validation; a bad table leaves no skill behind.
+        self.ErrorMessage = ""
+        self.IsLoaded = false
+        self._T.bySlot = {}
+        self._T.byId = {}
+        if dataset == nil then return self:SetError("PlayerSkillData table unavailable") end
+        local requiredColumns = {
+            "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID",
+            "TargetType", "Damage", "HitDelaySeconds", "CooldownSeconds", "UsesPerMatch",
+        }
+        for _, columnName in ipairs(requiredColumns) do
+            if dataset:GetColumn(columnName) == nil then
+                return self:SetError("PlayerSkillData missing column " .. columnName)
+            end
+        end
+        local rowCount = dataset:GetRowCount()
+        if rowCount == nil or rowCount <= 0 then return self:SetError("PlayerSkillData has no rows") end
+        for rowIndex = 1, rowCount do
+            local profile = self:ParseRow(dataset:GetRow(rowIndex), rowIndex)
+            if profile == nil then
+                self._T.bySlot = {}
+                self._T.byId = {}
+                return false
+            end
+            self._T.bySlot[profile.Slot] = profile
+            self._T.byId[profile.SkillId] = profile
+        end
+        self.IsLoaded = true
+        log("[VRF][PlayerSkill] catalog loaded rows=" .. tostring(rowCount))
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ResolveEffectOffsets(any monsterCatalog)
+        -- Fold each effect's registered offset (EffectOffsetData, per effect clip) into the skill so combat reads plain numbers.
+        if monsterCatalog == nil then return end
+        for _, skill in pairs(self._T.byId) do
+            local cast = monsterCatalog:GetEffectOffset(skill.CastEffectRUID)
+            local hit = monsterCatalog:GetEffectOffset(skill.HitEffectRUID)
+            skill.CastEffectOffsetX, skill.CastEffectOffsetY = cast.x, cast.y
+            skill.HitEffectOffsetX, skill.HitEffectOffsetY = hit.x, hit.y
+        end
+    end
+
+    method any GetSkillBySlot(integer slot)
+        -- Resolve the skill a hotkey or button slot stands for; nil when the slot has none.
+        return self._T.bySlot[slot]
+    end
+
+    method any GetSkill(string skillId)
+        -- Resolve a validated skill by its stable id.
+        return self._T.byId[skillId]
+    end
+
+    method table GetSkills()
+        -- Every loaded skill in slot order.
+        local skills = {}
+        for _, skill in pairs(self._T.bySlot) do table.insert(skills, skill) end
+        table.sort(skills, function(left, right) return left.Slot < right.Slot end)
+        return skills
+    end
+
+end

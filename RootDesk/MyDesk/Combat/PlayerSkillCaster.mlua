@@ -1,0 +1,147 @@
+@Component
+script PlayerSkillCaster extends Component
+
+    property number SharedCooldownSeconds = 1
+    property number TimeTolerance = 0.000001
+
+    @ExecSpace("ServerOnly")
+    method void Configure(any catalog, any session)
+        -- Bind the validated skills and the match whose battlefield they act on; a new match starts clean.
+        self._T.catalog = catalog
+        self._T.session = session
+        self:Reset()
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Reset()
+        -- Forget every player's use and cooldown state and every skill still waiting to hit; the battle clock starts over.
+        self._T.clock = 0
+        self._T.sequence = 0
+        self._T.players = {}
+        self._T.pending = {}
+    end
+
+    method integer GetPendingCount()
+        -- Skills sent but not yet at their hit time; a pending skill never blocks the next cast.
+        return #self._T.pending
+    end
+
+    method any GetPlayerState(string profile)
+        -- One record per player: the shared cooldown's end and each skill's own cooldown end and uses left.
+        local player = self._T.players[profile]
+        if player == nil then
+            player = { sharedReadyAt = 0, skills = {} }
+            self._T.players[profile] = player
+        end
+        return player
+    end
+
+    method any GetSkillState(any player, any skill)
+        -- A skill's state starts full the first time the player touches it in this match.
+        local state = player.skills[skill.SkillId]
+        if state == nil then
+            state = { readyAt = 0, usesLeft = skill.UsesPerMatch }
+            player.skills[skill.SkillId] = state
+        end
+        return state
+    end
+
+    method number Remaining(number readyAt)
+        -- Seconds left until a ready time on the battle clock; a hair of float drift counts as ready.
+        local left = readyAt - self._T.clock
+        if left <= self.TimeTolerance then return 0 end
+        return left
+    end
+
+    method any GetStatus(string profile, integer slot)
+        -- Read a player's uses left and the two waits for one slot without touching any state; nil when the slot has no skill.
+        local skill = self._T.catalog:GetSkillBySlot(slot)
+        if skill == nil then return nil end
+        local player = self._T.players[profile]
+        local state = player ~= nil and player.skills[skill.SkillId] or nil
+        return {
+            skillId = skill.SkillId,
+            usesLeft = state ~= nil and state.usesLeft or skill.UsesPerMatch,
+            cooldownRemaining = state ~= nil and self:Remaining(state.readyAt) or 0,
+            sharedRemaining = player ~= nil and self:Remaining(player.sharedReadyAt) or 0,
+        }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Reject(string reason, string profile, integer slot)
+        -- A refused input is reported and leaves every counter and cooldown as it was.
+        log("[VRF][PlayerSkill] REJECT profile=" .. profile .. " slot=" .. tostring(slot) .. " reason=" .. reason)
+        return { accepted = false, reason = reason, skillId = "" }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCast(string profile, integer slot)
+        -- The one entry that sends a skill: accepted or rejected with a reason, and only an accepted cast changes any state.
+        local session = self._T.session
+        if not session:IsBattleActive() then return self:Reject("NOT_BATTLE", profile, slot) end
+        local side = session:ParticipantSide(profile)
+        if side == "" then return self:Reject("NOT_PARTICIPANT", profile, slot) end
+        local skill = self._T.catalog:GetSkillBySlot(slot)
+        if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
+        local player = self:GetPlayerState(profile)
+        local state = self:GetSkillState(player, skill)
+        if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
+        if self:Remaining(player.sharedReadyAt) > 0 then return self:Reject("SHARED_COOLDOWN", profile, slot) end
+        if self:Remaining(state.readyAt) > 0 then return self:Reject("SKILL_COOLDOWN", profile, slot) end
+
+        -- Accepted: one use, both cooldowns and the hit time start together from the moment of sending.
+        state.usesLeft = state.usesLeft - 1
+        state.readyAt = self._T.clock + skill.CooldownSeconds
+        player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds
+        self._T.sequence = self._T.sequence + 1
+        local hitAt = self._T.clock + skill.HitDelaySeconds
+        table.insert(self._T.pending, { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence })
+        if skill.CastEffectRUID ~= "" then
+            session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
+        end
+        log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
+            .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt))
+        return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Advance(number delta)
+        -- One battle step: move the clock, then hit with every skill whose delay has passed, earliest first.
+        if not self._T.session:IsBattleActive() then
+            self._T.pending = {}
+            return
+        end
+        self._T.clock = self._T.clock + delta
+        local due = {}
+        local waiting = {}
+        for _, shot in ipairs(self._T.pending) do
+            if shot.hitAt <= self._T.clock + self.TimeTolerance then
+                table.insert(due, shot)
+            else
+                table.insert(waiting, shot)
+            end
+        end
+        self._T.pending = waiting
+        table.sort(due, function(left, right)
+            if left.hitAt ~= right.hitAt then return left.hitAt < right.hitAt end
+            return left.sequence < right.sequence
+        end)
+        for _, shot in ipairs(due) do self:Strike(shot) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Strike(table shot)
+        -- Judge on the field as it is now: the opposing side's living units each take the skill's fixed damage.
+        local session = self._T.session
+        local enemyFaction = shot.side == "PLAYER" and "ENEMY" or "PLAYER"
+        local hit = 0
+        for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
+            session:QueueSkillDamage(target, shot.skill.Damage, shot.skill.HitEffectRUID,
+                shot.skill.HitEffectOffsetX, shot.skill.HitEffectOffsetY)
+            hit = hit + 1
+        end
+        log("[VRF][PlayerSkill] HIT skill=" .. shot.skill.SkillId .. " side=" .. shot.side .. " castAt=" .. tostring(shot.castAt) .. " hitAt=" .. tostring(shot.hitAt)
+            .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(shot.skill.Damage) .. " targets=" .. tostring(hit))
+    end
+
+end
