@@ -32,7 +32,7 @@ test('the table keeps stable id, key, presentation columns apart from the number
 
 test('the first skill carries the #134 test values: field damage 20, hits after 0.25 s, 14 s cooldown, 2 uses', () => {
   const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
-  assert.equal(rows.length, 1, 'only the field damage skill ships with #135');
+  assert.equal(rows.length, 2, 'the field damage skill (#135) and the point damage skill (#137) ship');
   const first = rows[0];
   assert.equal(first.SkillId, 'skill_field_damage');
   assert.equal(first.Slot, '1');
@@ -43,6 +43,21 @@ test('the first skill carries the #134 test values: field damage 20, hits after 
   assert.equal(Number(first.UsesPerMatch), 2);
   assert.equal(first.ControlType, 'NONE', 'a pure damage skill adds no control');
   assert.equal(first.Radius, '', 'a field skill has no radius');
+});
+
+test('the fourth slot ships as a point damage skill with no control yet (#137); the slow comes with a later ticket', () => {
+  const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
+  const point = rows[1];
+  assert.equal(point.SkillId, 'skill_point_damage');
+  assert.equal(point.Slot, '4');
+  assert.equal(point.TargetType, 'POINT');
+  assert.equal(point.ControlType, 'NONE', 'no slow, stun or knockback in this ticket');
+  assert.ok(Number(point.Radius) > 0, 'a point skill needs a radius in world units');
+  assert.ok(Number(point.Damage) > 0);
+  assert.ok(Number.isInteger(Number(point.HitDelayFrames)) && Number(point.HitDelayFrames) >= 0);
+  assert.equal(Number(point.CooldownSeconds), 8);
+  assert.equal(Number(point.UsesPerMatch), 3);
+  for (const column of ['StunSeconds', 'KnockbackDistance', 'SlowRatio', 'SlowSeconds']) assert.equal(point[column], '', `${column} belongs to a control type this skill does not have`);
 });
 
 test('the designer owns name and RUIDs: they may be blank, and a filled RUID is a 32 digit hex id', () => {

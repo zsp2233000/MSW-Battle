@@ -155,6 +155,13 @@ local function shippedCatalog()
     return catalog
 end
 
+-- The shipped table's first skill alone, for the bar texts that are checked line by line (the other slots have their own checks).
+local function slotOneCatalog()
+    local catalog = instance(_PlayerSkillCatalog)
+    assert(catalog:LoadFrom(dataset(SHIPPED.columns, { SHIPPED.rows[1] })), catalog.ErrorMessage)
+    return catalog
+end
+
 -- CAST: a sent skill hits every living enemy for the fixed damage once its delay has passed, and nobody else.
 do
     local world, caster = battlefield(shippedCatalog())
@@ -407,7 +414,7 @@ end
 -- player is the uses left and the moment the skill can really be cast again (the longer of the shared and the own cooldown), on the server's clock.
 do
     _UtilLogic = { ServerElapsedSeconds = 1000 }
-    local world, caster = battlefield(shippedCatalog())
+    local world, caster = battlefield(slotOneCatalog())
     world:add("enemy", "ENEMY", 1000)
     local definition = caster:BuildBarDefinition()
     local slot1 = SHIPPED.rows[1]
@@ -428,7 +435,7 @@ end
 -- BAR SYNC: the ready moments are on the wall clock, the cooldowns on the battle clock; when the two drift apart (a stalled step) the bar is told again.
 do
     _UtilLogic = { ServerElapsedSeconds = 1000 }
-    local world, caster = battlefield(shippedCatalog())
+    local world, caster = battlefield(slotOneCatalog())
     world:add("enemy", "ENEMY", 1000)
     check(caster:TryCast("home", 1).accepted == true and #world.published == 1, "cast")
     for _ = 1, 180 do
