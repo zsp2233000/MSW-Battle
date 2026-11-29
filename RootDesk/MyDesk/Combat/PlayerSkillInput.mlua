@@ -8,6 +8,7 @@ script PlayerSkillInput extends Logic
     method void OnBeginPlay()
         -- The bottom skill button and the number key are one operation: both ask the server to cast the slot's skill.
         self._T.barVisible = nil
+        self._T.iconApplied = nil
         self._T.buttonHandler = nil
         self._T.keyHandler = nil
         self:SetBarEnabled(false)
@@ -35,7 +36,19 @@ script PlayerSkillInput extends Logic
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
         -- The skill button shows only while this client can cast: a participant of a matched battle, during its battle phase.
-        self:SetBarEnabled(self:GetCastableSession() ~= nil)
+        local session = self:GetCastableSession()
+        self:SetBarEnabled(session ~= nil)
+        if session ~= nil then self:ApplyIcon(session.Skill1IconRUID) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ApplyIcon(string icon)
+        -- The designer's slot 1 icon replaces the button face; a blank one keeps the authored face.
+        if icon == nil or icon == "" or self._T.iconApplied == icon then return end
+        if not isvalid(self.skill1Button) or not isvalid(self.skill1Button.SpriteGUIRendererComponent) then return end
+        self.skill1Button.SpriteGUIRendererComponent.ImageRUID = icon
+        self._T.iconApplied = icon
+        log("[VRF][PlayerSkillInput] icon applied=" .. icon)
     end
 
     @ExecSpace("ClientOnly")

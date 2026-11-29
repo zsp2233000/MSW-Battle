@@ -88,7 +88,7 @@ test('the bottom button and the 1 key are one operation, and the bar shows only 
   assert.match(input, /ConnectEvent\(KeyDownEvent, self\.HandleKey\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(KeyDownEvent/, 'the key is released with the session');
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ButtonClickEvent/, 'and the button too');
-  assert.match(body(input, 'OnUpdate'), /SetBarEnabled\(self:GetCastableSession\(\) ~= nil\)/);
+  assert.match(body(input, 'OnUpdate'), /SetBarEnabled\(session ~= nil\)/);
 });
 
 test('the authored bar sits at the bottom with a touch-sized first button, and the script points at exactly those entities', () => {
@@ -128,3 +128,13 @@ test('the catalog asks for every column of the table, so a column added to the C
   assert.deepEqual([...required].sort(), [...header].sort());
 });
 
+
+test('the first skill icon travels to the clients as a synced property and fills the button face, a blank one leaves the default', () => {
+  const session = source(SESSION);
+  assert.match(session, /@Sync property string Skill1IconRUID = ""/);
+  assert.match(body(session, 'LoadPlayerSkills'), /self.Skill1IconRUID = /, 'the server publishes the slot 1 icon when it loads the table');
+  const input = source(INPUT);
+  assert.match(body(input, 'ApplyIcon'), /skill1Button\.SpriteGUIRendererComponent\.ImageRUID = /);
+  assert.match(body(input, 'ApplyIcon'), /icon == ""/, 'a blank icon keeps the authored face');
+  assert.match(body(input, 'OnUpdate'), /self:ApplyIcon\(/);
+});

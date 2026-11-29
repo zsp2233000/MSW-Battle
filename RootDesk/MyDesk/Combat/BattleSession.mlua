@@ -25,6 +25,7 @@ script BattleSession extends Component
     property string PlayerSkillDataSetName = "PlayerSkillData"
     property boolean RequireMatchedFormations = false
     @Sync property string MatchKey = ""
+    @Sync property string Skill1IconRUID = ""
     @Sync property string HomeProfile = ""
     @Sync property string AwayProfile = ""
     @Sync property string ResultDeaths = ""
@@ -419,6 +420,8 @@ script BattleSession extends Component
         if not isvalid(catalog) or not isvalid(caster) then return self:FailConfiguration("PlayerSkill components unavailable") end
         if catalog:Load(self.PlayerSkillDataSetName) == false then return self:FailConfiguration(catalog.ErrorMessage) end
         catalog:ResolveEffectOffsets(self._T.monsterCatalog)
+        local first = catalog:GetSkillBySlot(1)
+        self.Skill1IconRUID = first ~= nil and first.IconRUID or ""
         caster:Configure(catalog, self)
         self._T.skillCaster = caster
         return true
