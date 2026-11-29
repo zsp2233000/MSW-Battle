@@ -28,9 +28,13 @@ if (b.find('SkillBar')) b.remove('SkillBar');
 b.empty('SkillBar', { anchor: 'bottom-center', pos: [0, 24], rect_size: [SLOT, SLOT], enable: false });
 b.button('SkillBar/Skill1', '1', {
   anchor: 'middle-left', pos: [0, 0], rect_size: [SLOT, SLOT], font_size: 44,
-  image_ruid: face.ImageRUID.DataId, bg_color: face.Color, color: label.FontColor,
+  image_ruid: face.ImageRUID.DataId, bg_color: '#FFFFFF', color: label.FontColor,
 });
-b.patchComponent('SkillBar/Skill1', 'MOD.Core.ButtonComponent', { Colors: button.Colors });
+// The button shows its picture as it is: no tint in any state (the icon from PlayerSkillData replaces the face at run time).
+const white = { r: 1, g: 1, b: 1, a: 1 };
+b.patchComponent('SkillBar/Skill1', 'MOD.Core.ButtonComponent', {
+  Colors: { ...button.Colors, NormalColor: white, HighlightedColor: white, PressedColor: white, SelectedColor: white, DisabledColor: white, ColorMultiplier: 1 },
+});
 b.patchComponent('SkillBar/Skill1', 'MOD.Core.TextGUIRendererComponent', { FontStyle: label.FontStyle });
 b.write(uiFile, {
   lint_verbose: true,
