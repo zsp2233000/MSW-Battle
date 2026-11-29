@@ -6,7 +6,7 @@
 // matched battle. Every part is a direct child of SkillBar (one level, so Maker imports it in one go), drawn in this order for each slot N:
 //   AimN (a bright ring behind the slot, shown by the later aiming ticket), SlotN (the only button), IconN, MaskN (a cover while cooling, used up or not built; under the
 //   texts, so the key, name and count stay readable), KeyN (top left), NameN (bottom), CountN (uses left, bottom right), CdN (the seconds left, or the used-up word).
-// Only SlotN takes clicks: SkillBar and every other part let the battlefield input through. The look is the deployment panel's start button face, untinted.
+// Only SlotN takes clicks: SkillBar and every other part let the battlefield input through. The look is the deployment panel's start button (brown face); only the skill picture itself is never tinted.
 //
 //   node assets/battle/build_skill_bar.cjs
 //
@@ -33,7 +33,6 @@ if (b.find('SkillBar')) b.remove('SkillBar');
 
 b.empty('SkillBar', { anchor: 'bottom-center', pos: [0, 24], rect_size: [WIDTH, SLOT], enable: false });
 
-const white = { r: 1, g: 1, b: 1, a: 1 };
 const textOptions = { outline: true, outline_color: '#000000', color: '#FFFFFF' };
 for (let slot = 1; slot <= SLOTS; slot++) {
   const x = (slot - 1) * (SLOT + GAP);
@@ -41,12 +40,10 @@ for (let slot = 1; slot <= SLOTS; slot++) {
   b.sprite(`SkillBar/Aim${slot}`, { ...at(-4, 0), rect_size: [SLOT + 8, SLOT + 8], color: '#FFD54A', raycast: false, enable: false });
   b.button(`SkillBar/Slot${slot}`, '', {
     ...at(0, 0), rect_size: [SLOT, SLOT], font_size: 24,
-    image_ruid: face.ImageRUID.DataId, bg_color: '#FFFFFF', color: label.FontColor,
+    image_ruid: face.ImageRUID.DataId, bg_color: face.Color, color: label.FontColor,
   });
-  // The button shows its picture as it is: no tint in any state.
-  b.patchComponent(`SkillBar/Slot${slot}`, 'MOD.Core.ButtonComponent', {
-    Colors: { ...button.Colors, NormalColor: white, HighlightedColor: white, PressedColor: white, SelectedColor: white, DisabledColor: white, ColorMultiplier: 1 },
-  });
+  // The slot is the deployment panel's brown button: its face and its state colours. The skill's own picture is a separate, untinted IconN above it.
+  b.patchComponent(`SkillBar/Slot${slot}`, 'MOD.Core.ButtonComponent', { Colors: button.Colors });
   b.sprite(`SkillBar/Icon${slot}`, { ...at(16, 6), rect_size: [64, 64], raycast: false, enable: false });
   b.sprite(`SkillBar/Mask${slot}`, { ...at(0, 0), rect_size: [SLOT, SLOT], color: '#000000', alpha: 0.6, raycast: false, enable: false });
   b.text(`SkillBar/Key${slot}`, String(slot), { ...at(6, 34), rect_size: [26, 26], size: 24, bold: true, alignment: 4, ...textOptions });
