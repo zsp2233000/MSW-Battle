@@ -1112,6 +1112,14 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method void PlaySkillPreHitEffect(Entity target, string effectRUID, number offsetX, number offsetY)
+        -- Show the effect of a skill that has not hit yet on one enemy, in every viewer's own mirrored view, like a hit effect.
+        if not isvalid(target) then return end
+        local presentation = target:GetComponent("script.BattleHitEffectPresentation")
+        if isvalid(presentation) then presentation:PlayHitEffect(effectRUID, offsetX or 0, offsetY or 0) end
+    end
+
+    @ExecSpace("ServerOnly")
     method void PlaySkillCastSound(string profile, string soundRUID)
         -- Play the cast sound at the caster's visible avatar for every viewer.
         local view = self.Entity:GetComponent("script.BattleView")

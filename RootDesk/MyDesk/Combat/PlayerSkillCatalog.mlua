@@ -106,12 +106,15 @@ script PlayerSkillCatalog extends Component
         self:ReadRUID(row, "IconRUID", skillId, nil, profile)
         self:ReadRUID(row, "CastEffectRUID", skillId, ResourceType.AnimationClip, profile)
         self:ReadRUID(row, "HitEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        self:ReadRUID(row, "PreHitEffectRUID", skillId, ResourceType.AnimationClip, profile)
         self:ReadRUID(row, "CastSoundRUID", skillId, ResourceType.AudioClip, profile)
         if self.ErrorMessage ~= "" then return nil end
         profile.CastEffectOffsetX = 0
         profile.CastEffectOffsetY = 0
         profile.HitEffectOffsetX = 0
         profile.HitEffectOffsetY = 0
+        profile.PreHitEffectOffsetX = 0
+        profile.PreHitEffectOffsetY = 0
         return profile
     end
 
@@ -165,7 +168,7 @@ script PlayerSkillCatalog extends Component
         self._T.byId = {}
         if dataset == nil then return self:SetError("PlayerSkillData table unavailable") end
         local requiredColumns = {
-            "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "CastSoundRUID",
+            "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "PreHitEffectRUID", "CastSoundRUID",
             "TargetType", "Damage", "HitDelaySeconds", "CooldownSeconds", "UsesPerMatch",
             "Radius", "ControlType", "StunSeconds", "KnockbackDistance", "SlowRatio", "SlowSeconds",
         }
@@ -200,6 +203,8 @@ script PlayerSkillCatalog extends Component
             local hit = monsterCatalog:GetEffectOffset(skill.HitEffectRUID)
             skill.CastEffectOffsetX, skill.CastEffectOffsetY = cast.x, cast.y
             skill.HitEffectOffsetX, skill.HitEffectOffsetY = hit.x, hit.y
+            local pre = monsterCatalog:GetEffectOffset(skill.PreHitEffectRUID)
+            skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY = pre.x, pre.y
         end
     end
 

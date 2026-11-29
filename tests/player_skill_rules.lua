@@ -14,6 +14,7 @@ do
         for _, column in ipairs({ "CastEffectRUID", "HitEffectRUID" }) do
             if row[column] ~= "" then resourceTypes[row[column]] = ResourceType.AnimationClip end
         end
+        if row.PreHitEffectRUID ~= "" then resourceTypes[row.PreHitEffectRUID] = ResourceType.AnimationClip end
         if row.CastSoundRUID ~= "" then resourceTypes[row.CastSoundRUID] = ResourceType.AudioClip end
     end
     local catalog = instance(_PlayerSkillCatalog)
@@ -121,6 +122,7 @@ local function battlefield(catalog)
         target.effects = (target.effects or 0) + (effectRUID ~= "" and 1 or 0)
     end
     function world:PlaySkillCastEffect(profile, effectRUID, offsetX, offsetY) table.insert(self.casts, { profile = profile, ruid = effectRUID }) end
+    function world:PlaySkillPreHitEffect(target, effectRUID) target.pre = (target.pre or 0) + 1; target.preRuid = effectRUID end
     function world:PlaySkillCastSound(profile, soundRUID) table.insert(self.sounds, { profile = profile, ruid = soundRUID }) end
     function world:add(name, faction, hp)
         local unit = { name = name, faction = faction, hp = hp or 100 }
@@ -297,6 +299,29 @@ do
     elapse(caster, 1)
     check(enemy.hp == 80 and enemy.effects == 1, "one hit and one hit effect, not two")
     check(#world.casts == 1, "still the one cast effect")
+end
+
+-- PRE-HIT: an effect near every living enemy while the skill is on its way; it follows the send, not the hit.
+do
+    local preRuid = string.rep("7", 32)
+    resourceTypes[preRuid] = ResourceType.AnimationClip
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, { copyRow(SHIPPED.rows[1], { PreHitEffectRUID = preRuid }) })), "table with a pre-hit effect: " .. catalog.ErrorMessage)
+    local sprite = string.rep("8", 32)
+    resourceTypes[sprite] = ResourceType.Sprite
+    check(instance(_PlayerSkillCatalog):LoadFrom(dataset(SHIPPED.columns, { copyRow(SHIPPED.rows[1], { PreHitEffectRUID = sprite }) })) == false, "a pre-hit effect that is not an animation clip is refused")
+    local world, caster = battlefield(catalog)
+    local a, b, down = world:add("a", "ENEMY", 100), world:add("b", "ENEMY", 100), world:add("down", "ENEMY", 0)
+    local own = world:add("own", "PLAYER", 100)
+    check(caster:TryCast("home", 1).accepted == true, "cast")
+    check(a.pre == 1 and b.pre == 1 and a.preRuid == preRuid, "each living enemy gets the effect at the send")
+    check(down.pre == nil and own.pre == nil, "a fallen enemy and the caster's own side get none")
+    check(a.hp == 100, "it is only a show: nothing is hit yet")
+    check(caster:TryCast("home", 1).accepted == false and a.pre == 1, "a refused press shows nothing")
+    caster:Advance(0.3)
+    check(a.hp == 80 and a.pre == 1, "the hit follows and the effect is not shown again")
+    local quiet = battlefield(shippedCatalog())
+    check(quiet.units[1] == nil, "(a blank column shows nothing)")
 end
 
 -- SOUND: a cast sound plays once per accepted cast, for the caster's profile, and a blank one plays nothing.

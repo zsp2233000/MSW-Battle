@@ -105,6 +105,12 @@ script PlayerSkillCaster extends Component
         if skill.CastEffectRUID ~= "" then
             session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
         end
+        if skill.PreHitEffectRUID ~= "" then
+            -- The skill is on its way: every enemy standing now shows it near itself until the hit. Who is struck is still judged at the hit.
+            for _, target in ipairs(session:GetLivingUnits(side == "PLAYER" and "ENEMY" or "PLAYER")) do
+                session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+            end
+        end
         if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
             .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt))
