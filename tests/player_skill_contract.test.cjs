@@ -117,8 +117,8 @@ test('the authored bar is four equal touch-sized slots at the bottom, only the b
     assert.equal(battle.getComponent(`SkillBar/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
     for (const part of ['Aim', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key']) assert.ok(battle.find(`SkillBar/${part}${slot}`), `${part}${slot} exists`);
     // Only the button takes clicks: every other part lets the battlefield input through.
-    for (const part of ['Aim', 'Icon', 'Mask']) assert.equal(battle.getComponent(`SkillBar/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
-    for (const part of ['Key', 'Name', 'Count', 'Cd', 'Slot']) assert.equal(battle.getComponent(`SkillBar/${part}${slot}`, 'MOD.Core.TextGUIRendererComponent').RaycastTarget, false, `${part}${slot} text does not take clicks`);
+    // The click lives on the sprite component (a text part carries one too; the text component itself has no such property).
+    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`SkillBar/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
     for (const part of ['Aim', 'Icon', 'Mask', 'Cd']) assert.equal(battle.find(`SkillBar/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
   }
   assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 104), [0, 0, 0, 0], 'four equal slots, 8 apart, in order');
