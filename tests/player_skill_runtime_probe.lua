@@ -120,9 +120,10 @@ local ok, detail = pcall(function()
     battle:AdvanceForTest(0.1)
     expectDelta(peerFaction, afterSend, -20, "the hit at 0.25 s")
     expectDelta(ownFaction, ownBefore, 0, "the caster's own side")
-    for _, unit in ipairs(units(peerFaction)) do assert(unit.CombatState ~= "ON_HIT", "a skill hit adds no stagger: " .. unit.Entity.Name) end
+    -- A skill hit staggers its target like a monster hit: a unit that is not mid-attack is in ON_HIT right after.
+    for _, unit in ipairs(units(peerFaction)) do assert(unit.CombatState == "ON_HIT" or unit.AttackPoiseActive == true, "a skill hit staggers its target: " .. unit.Entity.Name .. " " .. unit.CombatState) end
     assert(caster:GetPendingCount() == 0, "the skill has hit and nothing waits")
-    log("[VRF][PlayerSkillProbe] CAST1_PASS key; -20 on the enemy at 0.25 s; own side untouched; no hit stop; after " .. string.format("%.1f", _UtilLogic.ElapsedSeconds - startedAt) .. " s")
+    log("[VRF][PlayerSkillProbe] CAST1_PASS key; -20 on the enemy at 0.25 s; own side untouched; target staggered; after " .. string.format("%.1f", _UtilLogic.ElapsedSeconds - startedAt) .. " s")
 
     -- From here the match runs live: AdvanceForTest costs about half a second of real time per step in Maker (every unit logs), so the long waits use the
     -- caster's own clock, which the live session advances, and the checks below are made against its status, not against sleeps.

@@ -36,7 +36,7 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
   const damage = body(source(SESSION), 'QueueSkillDamage');
   assert.match(damage, /self:IsBattleActive\(\)/, 'nothing is queued outside the battle');
   assert.match(damage, /table\.insert\(self\._T\.pendingDamage/, 'the same pending batch as every other hit');
-  assert.match(damage, /allowHitStop = false/, 'a skill hit is not a monster hit: no hit stop');
+  assert.match(damage, /allowHitStop = true/, 'a skill hit staggers its target like a monster hit (a unit mid-attack keeps its poise)');
   assert.match(damage, /targetUnit:IsAlive\(\)/, 'a unit that is down takes no more');
   assert.match(body(source(SESSION), 'GetLivingUnits'), /record\.dead ~= true[^\n]*record\.unit:IsAlive\(\)/, 'only units that are alive when the skill hits');
 });

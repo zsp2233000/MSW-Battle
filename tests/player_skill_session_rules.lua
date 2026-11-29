@@ -1,8 +1,12 @@
 -- Player skills inside the production BattleSession (#135): run through player_skill_session_local.cjs. Fakes only: users, battle units that take the damage they
 -- are handed, the storage that would settle monster experience. StepSimulation, the damage batch, the death count, the result and the cast entry are the shipped ones.
 Environment = { IsMakerPlay = function() return true end }
--- Whatever effect RUIDs the designer has filled into the shipped table are taken as animation clips here.
-_ResourceService = { GetTypeAndWait = function() return ResourceType.AnimationClip end }
+-- Whatever RUIDs the designer has filled into the shipped table: effects are animation clips, the cast sound an audio clip.
+_SoundService = { PlaySoundAtPos = function() end }
+_EffectService = { PlayEffect = function() return 1 end }
+local soundRuids = {}
+for _, row in ipairs(SHIPPED.rows) do if row.CastSoundRUID ~= "" then soundRuids[row.CastSoundRUID] = true end end
+_ResourceService = { GetTypeAndWait = function(_, ruid) return soundRuids[ruid] and ResourceType.AudioClip or ResourceType.AnimationClip end }
 
 local prototypes = { ["script.PlayerSkillCatalog"] = _PlayerSkillCatalog, ["script.PlayerSkillCaster"] = _PlayerSkillCaster }
 local function instance(proto, entity)
@@ -148,7 +152,7 @@ do
     check(session.Phase == "RESULT" and session.Result == "DRAW", "the verdict is a draw, decided after the whole batch: " .. session.Result)
     check(session.PlayerAlive == 0 and session.EnemyAlive == 0, "no unit is left on either side")
     check(session._T.deaths.PLAYER.monster_home == 1 and session._T.deaths.ENEMY.monster_away == 1, "each death is counted once, under the side of the monster that died")
-    check(lastAway.unit.applied[1].amount == 20 and lastAway.unit.applied[1].allowHitStop == false and lastAway.unit.applied[1].attacker == nil, "the skill's hit is the fixed 20, with no attacker and no hit stop")
+    check(lastAway.unit.applied[1].amount == 20 and lastAway.unit.applied[1].allowHitStop == true and lastAway.unit.applied[1].attacker == nil, "the skill's hit is the fixed 20, with no attacker, and it asks for the hit stop")
     check(lastHome.unit.applied[1].amount == 30 and lastHome.unit.applied[1].attacker == lastAway.entity, "the monster's hit keeps its attacker")
     check(session.ResultDeaths == '{"PLAYER":{"monster_home":1},"ENEMY":{"monster_away":1}}', "the result deaths of both sides: " .. session.ResultDeaths)
     check(#settled == 2, "each human side is settled once")

@@ -14,6 +14,7 @@ do
         for _, column in ipairs({ "CastEffectRUID", "HitEffectRUID" }) do
             if row[column] ~= "" then resourceTypes[row[column]] = ResourceType.AnimationClip end
         end
+        if row.CastSoundRUID ~= "" then resourceTypes[row.CastSoundRUID] = ResourceType.AudioClip end
     end
     local catalog = instance(_PlayerSkillCatalog)
     check(catalog:LoadFrom(dataset(SHIPPED.columns, SHIPPED.rows)) == true, "the shipped table loads: " .. catalog.ErrorMessage)

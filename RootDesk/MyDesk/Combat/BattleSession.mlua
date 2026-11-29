@@ -1103,11 +1103,11 @@ script BattleSession extends Component
     end
 
     method void QueueSkillDamage(Entity target, integer amount, string hitEffectRUID, number offsetX, number offsetY)
-        -- A player skill's fixed damage joins the same batch as the monsters' hits: no attacker unit, no hit stop, the skill's own hit effect.
+        -- A player skill's fixed damage joins the same batch as the monsters' hits: no attacker unit, the target's usual hit stop (a unit mid-attack keeps its poise), the skill's own hit effect.
         if not self:IsBattleActive() or amount == nil or amount <= 0 or not isvalid(target) then return end
         local targetUnit = target:GetComponent("script.BattleUnit")
         if not isvalid(targetUnit) or not targetUnit:IsAlive() then return end
-        table.insert(self._T.pendingDamage, { target = target, amount = amount, attacker = nil, allowHitStop = false,
+        table.insert(self._T.pendingDamage, { target = target, amount = amount, attacker = nil, allowHitStop = true,
             hitEffectRUID = hitEffectRUID or "", hitEffectOffsetX = offsetX or 0, hitEffectOffsetY = offsetY or 0 })
     end
 
