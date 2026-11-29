@@ -894,3 +894,23 @@ Observed standing distances, read from a read-only observer appended to the same
 ### 底部技能列（#136）
 
 `ui/BattleGroup.ui` 的 `SkillBar` 由 `assets/battle/build_skill_bar.cjs` 建立（四格，每格 `AimN`、`SlotN`、`IconN`、`KeyN`、`NameN`、`CountN`、`MaskN`、`CdN`，全是 `SkillBar` 的直接子節點；只有 `SlotN` 接受點擊）。`PlayerSkillInput` 的 `ParseBarDefinition`、`ParseBarState`、`BuildSlotView` 是純函式，由 `player_skill_rules.lua` 的 BAR VIEW 區塊（fengari）檢查：備援名稱、空圖示、冷卻進位、用完、空格；`PlayerSkillCaster:BuildBarDefinition` / `BuildStateText` 與 `BattleSession:PublishSkillState` 由 BAR DATA、BAR 區塊檢查。Maker 內只確認過：匯入後 32 個子節點齊全、用假的同步文字呼叫 `Refresh` 後名稱、次數、倒數、遮罩、「用完」、備援名稱都對。**沒有看過實際畫面**（`BattleGroup` 在戰鬥外會被 `BattleUIController` 關閉，無法擷取畫面），也沒有用真實 `1` 鍵跑完整對局（對局夾具仍有「fixture saved for round 1」的環境問題）。
+
+### 選點技能（#137）
+
+Node／Lua：`/tmp/runlocal.sh`（`player_skill_rules.lua`：`POINT SEND`、`POINT CENTRE`、`POINT HIT`、`POINT EFFECTS`、`POINT AND FIELD TOGETHER` 驗伺服器規則與命中幾何，`AIM` 驗客戶端瞄準狀態機、客場座標轉換與過期回覆），`/tmp/runsession.sh`（`player_skill_session_rules.lua` 的 `POINT`、`POINT EFFECT`：正式 BattleSession 與 BattleView 對假地面、假使用者），`node --test tests/player_skill_*.test.cjs`（契約）。
+
+Maker（Play，不需要對局）：
+- `player_skill_point_runtime_probe.lua`（`server_main`）：出貨的 `PlayerSkillData` 在真引擎載入（第 4 格是可施放的選點技，RUID 與命中前特效影格都通過），並用 `template` 地圖真實的 RectTileMap 驗證圓心：中央、最小邊、最大邊前一點、客方半場可用；外牆、缺地面、frame 外與非數字無效。預期 `[VRF][PointProbe] SERVER PASS`。
+- `player_skill_point_client_runtime_probe.lua`（`client`）：瞄準圈實體（圖、尺寸為半徑兩倍、位置、著色、與單位同圖層且在其後）與第 4 格亮框。預期 `[VRF][PointProbe] CLIENT PASS`。圈的顯示與隱藏、瞄準狀態會被真正的 OnUpdate 在戰鬥外每幀清掉，而且每一次 `log()` 或跨環境呼叫都可能讓一幀過去，所以探針在畫完的同一口氣先讀狀態再回報；`Enable` 要先讀。
+
+Maker 端到端（Play，一個真人、不需要大廳配對）：
+1. 把真人傳到 `template`：`_TeleportService:TeleportToMapPosition(user, Vector3(0, 0, 0), "template")`（`server_main`）。
+2. `player_skill_point_e2e_runtime_probe.lua`（`server_main`，`SIDE = "HOME"` 或 `"AWAY"`）：把 template 地圖自己的 BattleSession 變成安靜的配對戰（單位不動、不攻擊），真人是主場或客場，敵方三個單位在 `in` (3, 1)、`edge` (4.6, 1)（距圓心剛好一個半徑）、`out` (6, -2)。預期 `SETUP PASS`。
+3. 在 `template` 地圖加 `script.BattleView`（`map:AddComponent`，會複製到客戶端），才會有鏡射的單位視覺與特效。
+4. 在客戶端把 `session.RequireMatchedFormations = true`（這個屬性不同步，template 地圖客戶端是 false），技能列就會出現。
+5. 真按 `4`（`maker_keyboard_input`）進入瞄準；`maker_mouse_input` 的 click 會送 `ScreenTouchEvent`，點位置用 `_UILogic:WorldToScreenPosition`（客場要用鏡射後的畫面座標：戰場 x → 1 - x）；`Esc` 取消。用 `STEP = "STATE"` 看每個單位的 HP，結束用 `STEP = "TEARDOWN"`。
+6. 被拒絕：緊接著再確認一次（共同冷卻中），或直接呼叫 `PressSlot`／`ConfirmAt`／`RequestCastPlayerSkillAt`。
+
+已在 Maker 驗證（2026-11-30，build 0 Error）：主場與客場各一次完整流程（`4` → 亮框與圈 → 點擊 → `CONFIRM` → `CAST` 與 `CAST_EFFECT`、落點的命中前 `POINT_EFFECT`、`CAST_SOUND` → `REPLY accepted` → `HIT targets=1` → 落點的命中 `POINT_EFFECT` → `DAMAGE`）；客場畫面點 (4, -2) 送出的是戰場座標 (-3.0, -2.0)，特效在 (4.0, -2.0) 播；第 2 次確認在共同冷卻中被拒絕（`REJECT SHARED_COOLDOWN`、`REPLY accepted=false`、亮框滅、回到未瞄準，沒有施放或命中特效）；`Esc` 取消；離開戰鬥時瞄準與技能列一併清除；伺服器直接送圓心 (3, 1)，距離剛好 1.6 的 `edge`（float32 的 4.5999999）命中（`targets=2`）。
+
+沒有驗證：右鍵取消（Maker 的滑鼠模擬器不送 `KeyDownEvent` 的 `Mouse1`，要在真的 PC 上試）、在 HUD 上點擊與隱藏圈（`IsPointerOverUI` 讀的是真實滑鼠，模擬點擊時使用者的滑鼠若在視窗外就恆為 true，所以這輪的模擬點擊要在真實滑鼠位於視窗內時才會通過）、瞄準圈在真實戰場上的顏色與層次（圈只在真實游標在視窗內時顯示，沒有截圖）、發布環境與兩個真實帳號、延遲與斷線重連。

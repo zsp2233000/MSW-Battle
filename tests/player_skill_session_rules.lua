@@ -60,6 +60,18 @@ function _MonsterLevelStorage:Settle(profile, matchKey, deaths)
     return shippedSettle(self, profile, matchKey, deaths)
 end
 
+-- The ground of the field as the native tile map answers it: a cell is walkable unless a test marks it blocked or missing. A cell is the whole number step of a world position.
+local function groundTiles(blocked, missing)
+    local tiles = {}
+    function tiles:ToCellPosition(position) return { x = math.floor(position.x), y = math.floor(position.y) } end
+    function tiles:GetTile(cell)
+        local key = tostring(cell.x) .. "," .. tostring(cell.y)
+        if missing[key] then return nil end
+        return { IsCollidable = blocked[key] == true }
+    end
+    return tiles
+end
+
 -- A match room: the map entity that owns the components, the users that stand in it, and the session built the way production builds it.
 local function newMatch(options)
     options = options or {}
@@ -70,6 +82,12 @@ local function newMatch(options)
     map.CurrentMap = map
     function map:GetComponent(typeName) return self.components[typeName] end
     function map:AddComponent(typeName) self.components[typeName] = instance(prototypes[typeName], self) end
+    map.blocked, map.missing = {}, {}
+    map.tiles = groundTiles(map.blocked, map.missing)
+    function map:GetChildByName(name)
+        if name ~= "RectTileMap" then return nil end
+        return { GetComponent = function(_, typeName) if typeName == "RectTileMapComponent" then return map.tiles end return nil end }
+    end
     local users = {}
     _UserService = {
         UserEntities = { Values = users },
@@ -111,6 +129,7 @@ local function newMatch(options)
             if self.fire ~= nil and self.stepCount == self.fire.step then session:QueueDamage(self.fire.target.entity, self.fire.amount, entity) end
         end
         local transform = { WorldPosition = { x = 0, y = 0 } }
+        entity.TransformComponent = transform
         function entity:Destroy() end
         function entity:GetComponent(typeName)
             if typeName == "script.BattleUnit" then return unit end
@@ -391,6 +410,110 @@ do
     again.session:ResetRosterState()
     check(againCaster:GetPendingCount() == 0 and againCaster:GetStatus("home", 1).usesLeft == 2 and againCaster:GetStatus("home", 1).cooldownRemaining == 0, "the new roster starts with the full uses and no cooldown")
     check(enemy.unit.Hp == 400, "and the old cast never lands")
+end
+
+-- POINT (#137): the session judges the centre with the field's own placement rule over the native ground, takes a point skill from either side at the same field
+-- coordinates, strikes only the other side's units that stand in the circle when the hit comes, and tells the sender what became of the request.
+do
+    local match = newMatch()
+    local session = match.session
+    match:user("u-home", "home")
+    match:user("u-away", "away")
+    match:user("u-spectator", "spectator")
+    local mine = match:unit("home_1", "PLAYER", "monster_home", 400)
+    local near = match:unit("away_near", "ENEMY", "monster_away", 400)
+    local far = match:unit("away_far", "ENEMY", "monster_away", 400)
+    mine.entity.TransformComponent.WorldPosition = { x = 3.2, y = 1 }
+    near.entity.TransformComponent.WorldPosition = { x = 3, y = 1 }
+    far.entity.TransformComponent.WorldPosition = { x = -6, y = 0 }
+    match.map.blocked["2,2"] = true
+    match.map.missing["5,5"] = true
+    match:begin()
+
+    check(session:CheckSkillPoint(0, 0) == "", "ordinary ground is a legal centre")
+    check(session:CheckSkillPoint(-15, -8) == "" and session:CheckSkillPoint(14.99, 7.99) == "", "the smallest edge of the field is inside, up to just short of the largest")
+    check(session:CheckSkillPoint(15, 0) == "OUT_OF_BOUNDS" and session:CheckSkillPoint(0, 8) == "OUT_OF_BOUNDS", "the largest edge is outside")
+    check(session:CheckSkillPoint(-15.01, 0) == "OUT_OF_BOUNDS" and session:CheckSkillPoint(0, -8.01) == "OUT_OF_BOUNDS", "so is anything past the smallest edge")
+    check(session:CheckSkillPoint(0 / 0, 0) == "OUT_OF_BOUNDS", "a number that is not a number is outside")
+    check(session:CheckSkillPoint(2.5, 2.5) == "BLOCKED", "an obstacle cell is not a centre")
+    check(session:CheckSkillPoint(5.5, 5.5) == "BLOCKED", "a cell with no ground is not a centre")
+    check(session:CheckSkillPoint(7, 0) == "" and session:CheckSkillPoint(-7, 0) == "", "either half of the field is open: the point is not bound to the caster's side")
+    check(session:CheckSkillPoint(3, 1) == "" and session:CheckSkillPoint(3.2, 1) == "", "standing on or near a unit does not make it illegal")
+
+    local home = session:TryCastPlayerSkillAtForUser("u-home", 4, 3, 1)
+    check(home.accepted == true and home.skillId == "skill_point_damage", "the home player sends the point skill: " .. tostring(home.reason))
+    match:steps(1)
+    check(near.unit.Hp == 385 and far.unit.Hp == 400 and mine.unit.Hp == 400, "it hits the enemy in the circle for the table's damage and nobody else")
+    check(near.unit.applied[1].amount == 15 and near.unit.applied[1].attacker == nil and near.unit.applied[1].allowHitStop == true, "with no attacker, and the usual hit stop")
+    -- The away side's centre is the same field coordinate; its enemy is the home side.
+    local away = session:TryCastPlayerSkillAtForUser("u-away", 4, 3, 1)
+    check(away.accepted == true, "the away player sends at the same field coordinates: " .. tostring(away.reason))
+    match:steps(1)
+    check(mine.unit.Hp == 385 and near.unit.Hp == 385, "it hits the home unit in the circle and spares its own side")
+    for _, who in ipairs({ "u-home", "u-away" }) do
+        local refused = session:TryCastPlayerSkillAtForUser(who, 4, 2.5, 2.5)
+        check(refused.accepted == false and refused.reason == "BAD_POINT", who .. " is refused the obstacle cell by the same rule: " .. tostring(refused.reason))
+    end
+    local stranger = session:TryCastPlayerSkillAtForUser("u-spectator", 4, 3, 1)
+    check(stranger.accepted == false and stranger.reason == "NOT_PARTICIPANT", "a spectator casts nothing")
+
+    -- The sender is told what became of every confirmation, once, with the match and the serial it sent.
+    local replies = {}
+    local function record(_, matchKey, serial, accepted, reason, targetUserId)
+        table.insert(replies, { matchKey = matchKey, serial = serial, accepted = accepted, reason = reason, to = targetUserId })
+    end
+    local fresh = newMatch()
+    fresh:user("u-home", "home")
+    fresh:user("u-away", "away")
+    fresh:user("u-spectator", "spectator")
+    fresh:unit("home_1", "PLAYER", "monster_home", 400)
+    fresh:unit("away_1", "ENEMY", "monster_away", 400)
+    fresh.map.blocked["2,2"] = true
+    fresh:begin()
+    fresh.session.ReceiveCastReply = record
+    senderUserId = "u-home"
+    fresh.session:RequestCastPlayerSkillAt(4, 3, 1, 7)
+    check(#replies == 1 and replies[1].serial == 7 and replies[1].accepted == true and replies[1].reason == "" and replies[1].matchKey == "match-1" and replies[1].to == "u-home", "an accepted confirmation is answered to its sender with its serial")
+    senderUserId = "u-away"
+    fresh.session:RequestCastPlayerSkillAt(4, 2.5, 2.5, 3)
+    check(#replies == 2 and replies[2].serial == 3 and replies[2].accepted == false and replies[2].reason == "BAD_POINT" and replies[2].to == "u-away", "a refused one is answered with the reason, to its sender only")
+    check(fresh.session._T.skillCaster:GetStatus("away", 4).usesLeft == 3, "and it cost nothing")
+    senderUserId = "u-spectator"
+    fresh.session:RequestCastPlayerSkillAt(4, 3, 1, 1)
+    check(#replies == 3 and replies[3].accepted == false and replies[3].reason == "NOT_PARTICIPANT" and replies[3].to == "u-spectator", "a spectator is answered too")
+    fresh.session.Phase = "RESULT"
+    senderUserId = "u-away"
+    fresh.session:RequestCastPlayerSkillAt(4, 3, 1, 9)
+    check(#replies == 4 and replies[4].accepted == false and replies[4].reason == "NOT_BATTLE" and replies[4].serial == 9, "a confirmation that arrives after the battle is over is refused, and answered")
+end
+
+-- POINT EFFECT (#137): an effect at a field point plays in each viewer's own view, mirrored for the viewer on the other side, and only for the sides of the match.
+do
+    local ruid = string.rep("c", 32)
+    local played = {}
+    _EffectService = { PlayEffect = function(_, effectRuid, instigator, position, rotation, scale, loop)
+        table.insert(played, { ruid = effectRuid, x = position.x, y = position.y, scale = scale, loop = loop })
+        return #played
+    end }
+    local function viewer(profile)
+        local match = newMatch()
+        local home = match:user("u-home", "home")
+        local away = match:user("u-away", "away")
+        local spectator = match:user("u-spectator", "spectator")
+        match.map.components["script.BattleView"] = instance(_BattleView, match.map)
+        _UserService.LocalPlayer = profile == "home" and home or (profile == "away" and away or spectator)
+        return match
+    end
+    local function last() return played[#played] end
+    viewer("home").session:PlaySkillPointEffect(3, 1, ruid, 0.4, 0.3)
+    check(#played == 1 and last().ruid == ruid and math.abs(last().x - 3.4) < 0.0001 and math.abs(last().y - 1.3) < 0.0001, "the home viewer sees it at the point, the offset to the right and up")
+    check(last().scale.x == 1 and last().scale.y == 1 and last().loop == false, "upright, full size, once")
+    viewer("away").session:PlaySkillPointEffect(3, 1, ruid, 0.4, 0.3)
+    check(math.abs(last().x - (-2.4)) < 0.0001 and math.abs(last().y - 1.3) < 0.0001, "the away viewer sees the field mirrored: the point at 1 - x and the offset turned with it")
+    played = {}
+    viewer("spectator").session:PlaySkillPointEffect(3, 1, ruid, 0, 0)
+    viewer("home").session:PlaySkillPointEffect(3, 1, "", 0, 0)
+    check(#played == 0, "a spectator and a blank RUID play nothing")
 end
 
 -- BAR: the session publishes the slots once and each side's state after its own accepted cast; a reset empties it.

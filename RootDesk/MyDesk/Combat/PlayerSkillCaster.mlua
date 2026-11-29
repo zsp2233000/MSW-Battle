@@ -3,6 +3,7 @@ script PlayerSkillCaster extends Component
 
     property number SharedCooldownSeconds = 1
     property number TimeTolerance = 0.000001
+    property number PointTolerance = 0.000001
     property number ResyncSeconds = 1
     property number ResyncTolerance = 0.1
 
@@ -75,18 +76,18 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method boolean IsCastable(table skill)
-        -- A row whose behaviour is not built yet (a point skill, a control effect) is valid data; the bar shows it, but it is never cast as plain damage.
-        return skill.TargetType == "FIELD" and skill.ControlType == "NONE"
+        -- A row whose behaviour is not built yet (a control effect) is valid data; the bar shows it, but it is never cast as plain damage.
+        return (skill.TargetType == "FIELD" or skill.TargetType == "POINT") and skill.ControlType == "NONE"
     end
 
     @ExecSpace("ServerOnly")
     method string BuildBarDefinition()
-        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon, uses a match and whether the skill can be cast (1 or 0), tab separated, names and icons exactly as authored.
+        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon, uses a match, whether the skill can be cast (1 or 0), what it aims at (FIELD or POINT) and its radius in world units, tab separated, names and icons exactly as authored.
         local rows = {}
         for slot = 1, self._T.catalog.MaxSlot do
             local skill = self._T.catalog:GetSkillBySlot(slot)
             if skill ~= nil then
-                table.insert(rows, string.format("%d\t%s\t%s\t%d\t%d", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch, self:IsCastable(skill) and 1 or 0))
+                table.insert(rows, string.format("%d\t%s\t%s\t%d\t%d\t%s\t%g", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch, self:IsCastable(skill) and 1 or 0, skill.TargetType, skill.Radius))
             end
         end
         return table.concat(rows, "\n")
@@ -161,6 +162,18 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method table TryCast(string profile, integer slot)
+        -- Send a field skill, which has no centre.
+        return self:Send(profile, slot, nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastAt(string profile, integer slot, number x, number y)
+        -- Send a point skill with its centre in the battlefield's own coordinates.
+        return self:Send(profile, slot, { x = x, y = y })
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Send(string profile, integer slot, any point)
         -- The one entry that sends a skill: accepted or rejected with a reason, and only an accepted cast changes any state.
         local session = self._T.session
         if not session:IsBattleActive() then return self:Reject("NOT_BATTLE", profile, slot) end
@@ -168,8 +181,12 @@ script PlayerSkillCaster extends Component
         if side == "" then return self:Reject("NOT_PARTICIPANT", profile, slot) end
         local skill = self._T.catalog:GetSkillBySlot(slot)
         if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
-        -- A row whose behaviour is not built yet (a point skill, a control effect) is valid data; it is refused, never cast as plain damage.
+        -- A row whose behaviour is not built yet (a control effect) is valid data; it is refused, never cast as plain damage.
         if not self:IsCastable(skill) then return self:Reject("UNSUPPORTED", profile, slot) end
+        if skill.TargetType == "POINT" and point == nil then return self:Reject("NEEDS_POINT", profile, slot) end
+        if skill.TargetType ~= "POINT" and point ~= nil then return self:Reject("NOT_POINT_SKILL", profile, slot) end
+        -- Anywhere the field allows, empty ground included; nothing about where the caster or the units stand.
+        if point ~= nil and session:CheckSkillPoint(point.x, point.y) ~= "" then return self:Reject("BAD_POINT", profile, slot) end
         local player = self:EnsurePlayerState(profile)
         local state = self:EnsureSkillState(player, skill)
         if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
@@ -183,14 +200,19 @@ script PlayerSkillCaster extends Component
         self._T.sequence = self._T.sequence + 1
         local hitAt = self._T.clock + skill.HitDelaySeconds
         -- Kept by sequence number, so a step that settles other casts never rewrites the container this one was just added to.
-        self._T.pending[self._T.sequence] = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence }
+        self._T.pending[self._T.sequence] = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence, point = point }
         if skill.CastEffectRUID ~= "" then
             session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
         end
         if skill.PreHitEffectRUID ~= "" then
-            -- The skill is on its way: every enemy standing now shows it near itself until the hit. Who is struck is still judged at the hit.
-            for _, target in ipairs(session:GetLivingUnits(side == "PLAYER" and "ENEMY" or "PLAYER")) do
-                session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+            if point ~= nil then
+                -- The skill is on its way to its centre: it shows there, once.
+                session:PlaySkillPointEffect(point.x, point.y, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+            else
+                -- The skill is on its way: every enemy standing now shows it near itself until the hit. Who is struck is still judged at the hit.
+                for _, target in ipairs(session:GetLivingUnits(side == "PLAYER" and "ENEMY" or "PLAYER")) do
+                    session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+                end
             end
         end
         if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
@@ -228,15 +250,34 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean IsInsideCircle(any unit, table centre, number radius)
+        -- Where the unit's centre stands now, on or inside the circle: the line counts, and a hair of float rounding does not take it away; the picture's size never matters.
+        local position = unit.TransformComponent.WorldPosition
+        local dx = position.x - centre.x
+        local dy = position.y - centre.y
+        return dx * dx + dy * dy <= radius * radius + self.PointTolerance
+    end
+
+    @ExecSpace("ServerOnly")
     method void Strike(table pendingCast)
         -- Judge on the field as it is now: the opposing side's living units each take the skill's fixed damage.
         local session = self._T.session
         local enemyFaction = pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER"
         local hit = 0
         for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
-            session:QueueSkillDamage(target, pendingCast.skill.Damage, pendingCast.skill.HitEffectRUID,
+            if pendingCast.point == nil then
+                session:QueueSkillDamage(target, pendingCast.skill.Damage, pendingCast.skill.HitEffectRUID,
+                    pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
+                hit = hit + 1
+            elseif self:IsInsideCircle(target, pendingCast.point, pendingCast.skill.Radius) then
+                -- A point skill's hit effect belongs to the centre, so no target carries one.
+                session:QueueSkillDamage(target, pendingCast.skill.Damage, "", 0, 0)
+                hit = hit + 1
+            end
+        end
+        if pendingCast.point ~= nil and pendingCast.skill.HitEffectRUID ~= "" then
+            session:PlaySkillPointEffect(pendingCast.point.x, pendingCast.point.y, pendingCast.skill.HitEffectRUID,
                 pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
-            hit = hit + 1
         end
         log("[VRF][PlayerSkill] HIT skill=" .. pendingCast.skill.SkillId .. " side=" .. pendingCast.side .. " castAt=" .. tostring(pendingCast.castAt) .. " hitAt=" .. tostring(pendingCast.hitAt)
             .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(pendingCast.skill.Damage) .. " targets=" .. tostring(hit))

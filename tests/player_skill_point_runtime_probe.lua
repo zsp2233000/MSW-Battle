@@ -1,0 +1,62 @@
+-- Point skill probe (#137), server side. Dispatch in `server` (Play, any map; no match needed):
+--   * the shipped PlayerSkillData loads with the real engine (slot 4 is a castable point skill, its RUIDs and its clip frames are accepted);
+--   * the field's own placement rule, asked through the real BattleSession over the real native ground of the template map (the terrain every battlefield shares), judges centres as the ticket says.
+-- Expect `[VRF][PointProbe] SERVER PASS`.
+local failures = 0
+local function check(condition, message)
+    if condition then return end
+    failures = failures + 1
+    log_error("[VRF][PointProbe] FAIL " .. message)
+end
+
+local map = _EntityService:GetEntityByPath("/maps/template")
+check(isvalid(map), "template is loaded")
+if isvalid(map) then
+    local session = map:GetComponent("script.BattleSession")
+    check(isvalid(session), "template carries a BattleSession")
+    if isvalid(session) then
+        local function judge(x, y, expected, label)
+            local reason = session:CheckSkillPoint(x, y)
+            log("[VRF][PointProbe] centre " .. label .. " (" .. tostring(x) .. "," .. tostring(y) .. ") -> '" .. tostring(reason) .. "'")
+            check(reason == expected, label .. " expected '" .. expected .. "' got '" .. tostring(reason) .. "'")
+        end
+        judge(0, 0, "", "middle of the ground")
+        judge(-8, -4, "", "the smallest walkable corner (the minimum edge counts)")
+        judge(8.99, 4.99, "", "the far walkable corner, just short of the maximum")
+        judge(7, 0, "", "the opponent's half")
+        judge(-7, 0, "", "own half")
+        judge(9, 0, "BLOCKED", "the wall column past the walkable ground")
+        judge(-9, 0, "BLOCKED", "the wall column on the other side")
+        judge(0, 5, "BLOCKED", "the wall row above")
+        judge(0, -5, "BLOCKED", "the wall row below")
+        judge(-15, -8, "BLOCKED", "the smallest edge of the safe frame has no ground")
+        judge(15, 0, "OUT_OF_BOUNDS", "the largest edge of the frame is outside")
+        judge(0, 8, "OUT_OF_BOUNDS", "the largest edge of the frame is outside (y)")
+        judge(20, 0, "OUT_OF_BOUNDS", "far outside")
+        judge(0 / 0, 0, "OUT_OF_BOUNDS", "not a number")
+
+        -- The table the match will load: it is validated here by the production catalog, with the real resource service.
+        local catalog = map:AddComponent("script.PlayerSkillCatalog")
+        catalog = map:GetComponent("script.PlayerSkillCatalog")
+        check(isvalid(catalog), "the catalog component is added")
+        if isvalid(catalog) then
+            local loaded = catalog:Load("PlayerSkillData")
+            check(loaded == true, "the shipped table loads: " .. tostring(catalog.ErrorMessage))
+            local point = catalog:GetSkillBySlot(4)
+            check(point ~= nil, "slot 4 exists")
+            if point ~= nil then
+                log("[VRF][PointProbe] slot 4 id=" .. point.SkillId .. " target=" .. point.TargetType .. " radius=" .. tostring(point.Radius) .. " damage=" .. tostring(point.Damage)
+                    .. " frames=" .. tostring(point.HitDelayFrames) .. " seconds=" .. tostring(point.HitDelaySeconds) .. " cooldown=" .. tostring(point.CooldownSeconds) .. " uses=" .. tostring(point.UsesPerMatch))
+                check(point.TargetType == "POINT" and point.ControlType == "NONE" and point.Radius == 1.6, "a point skill of radius 1.6 without control")
+            end
+            local caster = map:AddComponent("script.PlayerSkillCaster")
+            caster = map:GetComponent("script.PlayerSkillCaster")
+            if isvalid(caster) and loaded then
+                caster._T.catalog = catalog
+                log("[VRF][PointProbe] bar definition=" .. string.gsub(caster:BuildBarDefinition(), "\n", ";"))
+                check(caster:IsCastable(catalog:GetSkillBySlot(4)), "slot 4 is castable")
+            end
+        end
+    end
+end
+if failures == 0 then log("[VRF][PointProbe] SERVER PASS") else log_error("[VRF][PointProbe] SERVER FAIL failures=" .. tostring(failures)) end

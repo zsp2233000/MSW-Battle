@@ -4,6 +4,14 @@ script PlayerSkillInput extends Logic
     property Entity skillBar = "22c1c3e8-b752-4da0-9181-3e888f4cc018"
     property integer SlotCount = 4
     property number ReadyFlashSeconds = 0.28
+    property number ConfirmTimeoutSeconds = 2
+    @Description("The aiming ring: a bright outline with a faint fill, drawn at the radius of the skill in world units.")
+    property string RingRUID = "bc38b01926b948d2a719bcd4bb9db883"
+    @Description("Optional ring for a centre the field refuses. Blank: the ring above, tinted red.")
+    property string InvalidRingRUID = ""
+    property number RingPixelsPerUnit = 100
+    @Description("The ring sits this far behind the units (a smaller z is drawn in front), on the units' own layer, and far in front of the ground.")
+    property number RingDepth = 1
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
@@ -17,9 +25,14 @@ script PlayerSkillInput extends Logic
         self._T.stateText = nil
         self._T.keyHandler = nil
         self._T.partsReady = false
+        self._T.aim = nil
+        self._T.serial = 0
+        self._T.aimLit = {}
+        self._T.ring = nil
         self:SetBarEnabled(false)
         self:EnsureParts()
         self._T.keyHandler = _InputService:ConnectEvent(KeyDownEvent, self.HandleKey)
+        self._T.touchHandler = _InputService:ConnectEvent(ScreenTouchEvent, self.HandleScreenTouch)
         log("[VRF][PlayerSkillInput] ready")
     end
 
@@ -57,6 +70,11 @@ script PlayerSkillInput extends Logic
             _InputService:DisconnectEvent(KeyDownEvent, self._T.keyHandler)
             self._T.keyHandler = nil
         end
+        if self._T.touchHandler ~= nil then
+            _InputService:DisconnectEvent(ScreenTouchEvent, self._T.touchHandler)
+            self._T.touchHandler = nil
+        end
+        self:DestroyRing()
         for slot, connection in pairs(self._T.buttonHandlers or {}) do
             local parts = self._T.parts[slot]
             if parts ~= nil and isvalid(parts.Slot) then parts.Slot:DisconnectEvent(ButtonClickEvent, connection) end
@@ -70,7 +88,11 @@ script PlayerSkillInput extends Logic
         -- The bar shows only while this client can cast: a participant of a matched battle, during its battle phase. What it shows is the server's word.
         local session = self:GetCastableSession()
         self:SetBarEnabled(session ~= nil)
+        -- Leaving the battle or a new match ends the pointing, and a confirmation whose answer never came is let go.
+        self:SyncAim(session)
+        self:ExpireAim(_UtilLogic.ElapsedSeconds)
         if session ~= nil then self:Refresh(session) end
+        self:ApplyAim(session)
     end
 
     @ExecSpace("ClientOnly")
@@ -172,9 +194,110 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void SetAiming(integer slot, boolean aiming)
-        -- The bright ring behind a slot, for the aiming state the point-skill ticket adds; nothing in this ticket turns it on.
+        -- The bright frame behind a slot, lit while that slot is being aimed.
         local parts = self._T.parts ~= nil and self._T.parts[slot] or nil
-        if parts ~= nil and isvalid(parts.Aim) then parts.Aim:SetEnable(aiming) end
+        if parts == nil or not isvalid(parts.Aim) then return end
+        if self._T.aimLit[slot] == aiming then return end
+        self._T.aimLit[slot] = aiming
+        parts.Aim:SetEnable(aiming)
+        log("[VRF][PlayerSkillInput] aim frame slot=" .. tostring(slot) .. " lit=" .. tostring(aiming))
+    end
+
+    @ExecSpace("ClientOnly")
+    method string GetLocalFaction(any session)
+        -- Which side of the match the local player is: the field is drawn mirrored for the away side.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return "" end
+        return session:ParticipantSide(player.PlayerComponent.ProfileCode)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ApplyAim(any session)
+        -- Draw the pointing: the lit frame of the aimed slot, and the ring under the cursor. Nothing here is sent; the state of the pointing decides what shows.
+        local aim = self:GetAim()
+        for slot = 1, self.SlotCount do self:SetAiming(slot, aim.mode ~= "NONE" and aim.slot == slot) end
+        local judged = nil
+        if aim.mode == "AIMING" and session ~= nil then
+            local world = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
+            judged = self:JudgeCursor(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI())
+        end
+        self:ShowRing(judged, aim)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ShowRing(any judged, table aim)
+        -- The ring is a local picture on the battlefield: hidden off the field's reach (over the HUD) and when nothing is being aimed, otherwise cyan or red.
+        if judged == nil or not judged.shown then
+            if self._T.ring ~= nil and isvalid(self._T.ring.entity) and self._T.ring.shown then
+                self._T.ring.entity:SetEnable(false)
+                self._T.ring.shown = false
+            end
+            return
+        end
+        local view = self._T.views ~= nil and self._T.views[aim.slot] or nil
+        if view == nil or view.radius <= 0 then return end
+        local ring = self:EnsureRing()
+        if ring == nil or ring.loading then return end
+        local entity = ring.entity
+        local renderer = entity.SpriteRendererComponent
+        local ruid = (not judged.valid and self.InvalidRingRUID ~= "") and self.InvalidRingRUID or self.RingRUID
+        if ring.ruid ~= ruid then
+            -- The picture's size is read once per picture. Loading may wait a frame, so the ring is left alone meanwhile and drawn from the next frame on.
+            ring.loading = true
+            ring.ruid = ruid
+            renderer.SpriteRUID = ruid
+            local sprite = _ResourceService:LoadSpriteAndWait(ruid)
+            ring.loading = false
+            ring.pixels = (isvalid(sprite) and sprite.Width > 0) and sprite.Width or 0
+            if ring.pixels <= 0 then log_error("[VRF][PlayerSkillInput] RING_SPRITE_FAILED ruid=" .. ruid) end
+            return
+        end
+        if ring.pixels <= 0 then return end
+        -- The ring's width is the skill's diameter in world units, whatever the picture's own size.
+        local scale = (view.radius * 2) / (ring.pixels / self.RingPixelsPerUnit)
+        entity.TransformComponent.WorldPosition = Vector3(judged.shownX, judged.shownY, self.RingDepth)
+        entity.TransformComponent.Scale = Vector3(scale, scale, 1)
+        if judged.valid then
+            renderer.Color = Color(1, 1, 1, 1)
+        else
+            renderer.Color = self.InvalidRingRUID ~= "" and Color(1, 1, 1, 1) or Color(1, 0.25, 0.25, 1)
+        end
+        if not ring.shown then
+            entity:SetEnable(true)
+            ring.shown = true
+        end
+        if ring.lastValid ~= judged.valid then
+            ring.lastValid = judged.valid
+            log("[VRF][PlayerSkillInput] ring valid=" .. tostring(judged.valid) .. " reason=" .. tostring(judged.reason) .. " field=" .. tostring(judged.x) .. "," .. tostring(judged.y) .. " scale=" .. tostring(scale))
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method any EnsureRing()
+        -- One local ring entity for the pointing, made when first needed and dropped with the bar.
+        local ring = self._T.ring
+        if ring ~= nil and isvalid(ring.entity) then return ring end
+        local player = _UserService.LocalPlayer
+        local map = isvalid(player) and player.CurrentMap or nil
+        if not isvalid(map) then return nil end
+        local entity = _SpawnService:SpawnByModelId("battleviewvisual", "SkillAimRing", Vector3(0, 0, 0), map)
+        if not isvalid(entity) then
+            log_error("[VRF][PlayerSkillInput] RING_FAILED")
+            return nil
+        end
+        -- The visual model's own layer is the units' layer; only the depth keeps the ring behind the units and in front of the ground.
+        entity:SetEnable(false)
+        ring = { entity = entity, ruid = "", pixels = 0, shown = false, loading = false, lastValid = nil }
+        self._T.ring = ring
+        log("[VRF][PlayerSkillInput] ring created")
+        return ring
+    end
+
+    @ExecSpace("ClientOnly")
+    method void DestroyRing()
+        -- The ring belongs to one battle: it goes with the bar.
+        if self._T.ring ~= nil and isvalid(self._T.ring.entity) then self._T.ring.entity:Destroy() end
+        self._T.ring = nil
     end
 
     @ExecSpace("ClientOnly")
@@ -203,7 +326,7 @@ script PlayerSkillInput extends Logic
             local slot = tonumber(cells[1])
             local maxUses = tonumber(cells[4])
             if slot ~= nil and maxUses ~= nil then
-                definition[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1" }
+                definition[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1", target = cells[6] == "POINT" and "POINT" or "FIELD", radius = tonumber(cells[7]) or 0 }
             end
         end
         return definition
@@ -229,7 +352,7 @@ script PlayerSkillInput extends Logic
     @ExecSpace("ClientOnly")
     method table BuildSlotView(integer slot, table definition, table state, number now)
         -- Everything one slot shows, from the server's two texts and the server clock; nothing here comes from a local guess.
-        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", mask = "", cooldownText = "", exhaustedText = "", canRequest = false }
+        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", mask = "", cooldownText = "", exhaustedText = "", canRequest = false, aims = false, radius = 0 }
         local skill = definition[slot]
         if skill == nil then return view end
         local row = state[slot]
@@ -238,6 +361,8 @@ script PlayerSkillInput extends Logic
         view.hasSkill = true
         view.name = skill.name ~= "" and skill.name or ("技能 " .. view.key)
         view.icon = skill.icon
+        view.aims = skill.target == "POINT"
+        view.radius = skill.radius
         view.count = string.format("%d", usesLeft)
         if not skill.castable then
             -- Valid data whose behaviour is not built yet: shown, never sent.
@@ -266,11 +391,115 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method table FieldPoint(number shownX, number shownY, string faction)
+        -- A point as this viewer sees it, in the field's own coordinates: the away viewer sees the field mirrored about x = 0.5, so its point is turned back.
+        if faction == "ENEMY" then return { x = _FormationMapLayout:MirrorX(shownX), y = shownY } end
+        return { x = shownX, y = shownY }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table JudgeCursor(any session, string faction, number shownX, number shownY, boolean overUi)
+        -- What the cursor shows while aiming: nothing over the HUD, otherwise the ring where the viewer sees the cursor, legal or not by the field's own rule.
+        if overUi then return { shown = false, valid = false, reason = "", x = 0, y = 0, shownX = shownX, shownY = shownY } end
+        local point = self:FieldPoint(shownX, shownY, faction)
+        local reason = session:CheckSkillPoint(point.x, point.y)
+        return { shown = true, valid = reason == "", reason = reason, x = point.x, y = point.y, shownX = shownX, shownY = shownY }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table GetAim()
+        -- The pointing as the client keeps it: NONE, AIMING a slot, or CONFIRMING a sent point while the server's word is awaited.
+        local aim = self._T.aim
+        if aim == nil then
+            aim = { mode = "NONE", slot = 0, serial = 0, matchKey = "", sentAt = 0 }
+            self._T.aim = aim
+        end
+        return aim
+    end
+
+    @ExecSpace("ClientOnly")
+    method table PressSlot(integer slot, string matchKey)
+        -- A key or a button: a slot that aims starts the pointing, any other available slot is sent at once (and closes the pointing). The server judges the rest.
+        local aim = self:GetAim()
+        if aim.mode == "CONFIRMING" then return { kind = "IGNORE" } end
+        local view = self._T.views ~= nil and self._T.views[slot] or nil
+        if view == nil or view.canRequest == false then return { kind = "IGNORE" } end
+        if view.aims then
+            if aim.mode == "AIMING" and aim.slot == slot then return { kind = "IGNORE" } end
+            aim.mode = "AIMING"
+            aim.slot = slot
+            aim.matchKey = matchKey
+            return { kind = "AIM", slot = slot }
+        end
+        aim.mode = "NONE"
+        aim.slot = 0
+        return { kind = "CAST_FIELD", slot = slot }
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Cancel()
+        -- Esc or the right button: the pointing ends without a use spent. A confirmation already sent is the server's to answer.
+        local aim = self:GetAim()
+        if aim.mode ~= "AIMING" then return false end
+        aim.mode = "NONE"
+        aim.slot = 0
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method table ConfirmAt(any session, string faction, number shownX, number shownY, boolean overUi, number now)
+        -- A left click while aiming: sent only from legal ground off the HUD. The point is fixed here, and the client then waits for the server's word.
+        local aim = self:GetAim()
+        if aim.mode ~= "AIMING" then return { kind = "IGNORE" } end
+        local judged = self:JudgeCursor(session, faction, shownX, shownY, overUi)
+        if not judged.shown or not judged.valid then return { kind = "IGNORE" } end
+        self._T.serial = (self._T.serial or 0) + 1
+        aim.mode = "CONFIRMING"
+        aim.serial = self._T.serial
+        aim.matchKey = session.MatchKey
+        aim.sentAt = now
+        return { kind = "SEND", slot = aim.slot, x = judged.x, y = judged.y, serial = aim.serial }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnCastReply(string matchKey, integer serial, boolean accepted, string reason)
+        -- The server's word on the confirmation in flight: only that one, from the match it was sent in, ends the wait. An old or foreign answer opens nothing.
+        local aim = self:GetAim()
+        if aim.mode ~= "CONFIRMING" or aim.serial ~= serial or aim.matchKey ~= matchKey then return end
+        aim.mode = "NONE"
+        aim.slot = 0
+        log("[VRF][PlayerSkillInput] REPLY serial=" .. tostring(serial) .. " accepted=" .. tostring(accepted) .. " reason=" .. tostring(reason))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ExpireAim(number now)
+        -- A word that never comes does not hold the pointing for ever.
+        local aim = self:GetAim()
+        if aim.mode == "CONFIRMING" and now - aim.sentAt > self.ConfirmTimeoutSeconds then
+            aim.mode = "NONE"
+            aim.slot = 0
+            log("[VRF][PlayerSkillInput] REPLY timed out serial=" .. tostring(aim.serial))
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SyncAim(any session)
+        -- Leaving the battle, or another match, ends whatever was being pointed at.
+        local aim = self:GetAim()
+        if aim.mode == "NONE" then return end
+        if session == nil or session.MatchKey ~= aim.matchKey then
+            aim.mode = "NONE"
+            aim.slot = 0
+        end
+    end
+
+    @ExecSpace("ClientOnly")
     method void SetBarEnabled(boolean enabled)
         -- Change the bar's visibility only when it changes.
         if self._T.barVisible == enabled then return end
         self._T.barVisible = enabled
         if not enabled then
+            self:DestroyRing()
             -- Nothing of one match may be read in the next: the next frame draws from the new match's texts, and a press waits for it.
             self._T.views = {}
             self._T.shown = {}
@@ -296,20 +525,42 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
-        -- The server decides: the client only asks, and only while it could be accepted at all. Nothing is deducted here; the bar changes when the server publishes.
+        -- A key or a button. A field skill is sent at once; a point skill starts the pointing and is sent only by a click on the field. Nothing is deducted here.
         local session = self:GetCastableSession()
         if session == nil then return end
-        local view = self._T.views ~= nil and self._T.views[slot] or nil
-        if view == nil or view.canRequest == false then return end
-        log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
-        session:RequestCastPlayerSkill(slot)
+        local action = self:PressSlot(slot, session.MatchKey)
+        if action.kind == "CAST_FIELD" then
+            log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
+            session:RequestCastPlayerSkill(slot)
+        elseif action.kind == "AIM" then
+            log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(slot))
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HandleScreenTouch(ScreenTouchEvent event)
+        -- The left click that fixes the point: only while aiming, only the first touch, and only off the HUD.
+        if event == nil or event.TouchId ~= 1 then return end
+        if self:GetAim().mode ~= "AIMING" then return end
+        local session = self:GetCastableSession()
+        if session == nil then return end
+        local world = _UILogic:ScreenToWorldPosition(event.TouchPoint)
+        local action = self:ConfirmAt(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI(event.TouchId), _UtilLogic.ElapsedSeconds)
+        if action.kind == "SEND" then
+            log("[VRF][PlayerSkillInput] CONFIRM slot=" .. tostring(action.slot) .. " field=" .. tostring(action.x) .. "," .. tostring(action.y) .. " serial=" .. tostring(action.serial))
+            session:RequestCastPlayerSkillAt(action.slot, action.x, action.y, action.serial)
+        end
     end
 
     @ExecSpace("ClientOnly")
     method void HandleKey(KeyDownEvent event)
-        -- The number key of a slot, top row or keypad.
+        -- The number key of a slot, top row or keypad; Esc or the right button cancels the pointing.
         if event == nil then return end
         local key = event.key
+        if key == KeyboardKey.Escape or key == KeyboardKey.Mouse1 then
+            if self:Cancel() then log("[VRF][PlayerSkillInput] CANCEL aim") end
+            return
+        end
         if key == KeyboardKey.Alpha1 or key == KeyboardKey.Keypad1 then self:Cast(1)
         elseif key == KeyboardKey.Alpha2 or key == KeyboardKey.Keypad2 then self:Cast(2)
         elseif key == KeyboardKey.Alpha3 or key == KeyboardKey.Keypad3 then self:Cast(3)

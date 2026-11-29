@@ -62,12 +62,14 @@ test('skills load for matched battles only, a bad table stops the match like Mon
 test('the caster owns the rules: shared second, own cooldown and uses start at the send, after every refusal has been checked', () => {
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
   assert.match(caster, /property number SharedCooldownSeconds = 1\b/);
-  const cast = body(caster, 'TryCast');
+  const cast = body(caster, 'Send');
+  assert.match(body(caster, 'TryCast'), /self:Send\(profile, slot, nil\)/, 'a field skill is sent with no centre');
+  assert.match(body(caster, 'TryCastAt'), /self:Send\(profile, slot, \{ x = x, y = y \}\)/, 'a point skill is sent with its centre');
   const spend = cast.indexOf('state.usesLeft = state.usesLeft - 1');
   const own = cast.indexOf('state.readyAt = self._T.clock + skill.CooldownSeconds');
   const shared = cast.indexOf('player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds');
   const queued = cast.indexOf('self._T.pending[self._T.sequence] =');
-  for (const refusal of ['NOT_BATTLE', 'NOT_PARTICIPANT', 'NO_SKILL', 'UNSUPPORTED', 'NO_USES', 'SHARED_COOLDOWN', 'SKILL_COOLDOWN']) {
+  for (const refusal of ['NOT_BATTLE', 'NOT_PARTICIPANT', 'NO_SKILL', 'UNSUPPORTED', 'NEEDS_POINT', 'NOT_POINT_SKILL', 'BAD_POINT', 'NO_USES', 'SHARED_COOLDOWN', 'SKILL_COOLDOWN']) {
     assert.ok(cast.indexOf(`"${refusal}"`) > 0 && cast.indexOf(`"${refusal}"`) < spend, `${refusal} is refused before anything is spent`);
   }
   assert.ok(spend > 0 && own > spend && shared > own && queued > shared, 'one accepted cast spends, starts both cooldowns and queues the hit');
@@ -85,8 +87,9 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
   }
   const cast = body(input, 'Cast');
   assert.match(cast, /self:GetCastableSession\(\)/);
-  assert.match(cast, /view\.canRequest == false then return/, 'a used-up or empty slot sends nothing');
-  assert.match(cast, /session:RequestCastPlayerSkill\(slot\)/);
+  assert.match(body(input, 'PressSlot'), /view == nil or view\.canRequest == false then return \{ kind = "IGNORE" \}/, 'a used-up or empty slot sends nothing');
+  assert.match(cast, /self:PressSlot\(slot, session\.MatchKey\)/, 'the key and the button go through the one press');
+  assert.match(cast, /action\.kind == "CAST_FIELD"[^]*session:RequestCastPlayerSkill\(slot\)/, 'only a field skill is sent by the press');
   assert.doesNotMatch(cast, /usesLeft|UsesLeft/, 'the press deducts nothing: the bar changes only when the server publishes');
   const gate = body(input, 'GetCastableSession');
   for (const term of ['RequireMatchedFormations', 'session.Phase ~= "BATTLE"', 'session.Result ~= ""', 'ParticipantSide(player.PlayerComponent.ProfileCode) == ""']) {
@@ -171,7 +174,7 @@ test('the bar helpers carry their execution space, the client reads its side thr
     assert.match(caster, new RegExp(`@ExecSpace\\("ServerOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is server only`);
   }
   assert.match(body(caster, 'Advance'), /self:Resync\(\)/, 'the battle step checks for drift');
-  assert.match(body(caster, 'TryCast'), /not self:IsCastable\(skill\)/, 'one rule says what can be cast, for the refusal and for the bar');
+  assert.match(body(caster, 'Send'), /not self:IsCastable\(skill\)/, 'one rule says what can be cast, for the refusal and for the bar');
   const input = source(INPUT);
   for (const name of ['SplitText', 'ParseBarDefinition', 'ParseBarState', 'BuildSlotView']) {
     assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
@@ -189,9 +192,50 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
   const input = source(INPUT);
   const hide = body(input, 'SetBarEnabled');
   assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}[^]*self\._T\.stateText = nil/, 'a hidden bar drops the views and texts of the last match');
-  assert.match(body(input, 'Cast'), /view == nil or view\.canRequest == false then return/, 'a press before the bar has drawn the new match sends nothing');
+  assert.match(body(input, 'PressSlot'), /view == nil or view\.canRequest == false then return/, 'a press before the bar has drawn the new match sends nothing');
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
   const session = source(SESSION);
   assert.match(body(session, 'PublishSkillState'), /ParticipantSide\(profile\)/, 'the side comes from the one place that knows it');
+});
+
+test('the point skill: the click belongs to the client, the judgement to the server, and both ask the one rule of the field', () => {
+  const session = source(SESSION);
+  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial\)/);
+  const request = body(session, 'RequestCastPlayerSkillAt');
+  assert.match(request, /self:TryCastPlayerSkillAtForUser\(senderUserId, slot, x, y\)/, 'who casts is the sender, never an argument');
+  assert.match(request, /self:ReceiveCastReply\(self\.MatchKey, serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
+  assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
+  assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(matchKey, serial, accepted, reason\)/);
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
+  assert.match(body(session, 'TryCastPlayerSkillAtForUser'), /ParticipantProfileForUser\(userId\)[^]*TryCastAt\(profile, slot, x, y\)/);
+  assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PlaySkillPointEffect/);
+  const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
+  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY\)/);
+  assert.match(body(view, 'PlayPointEffect'), /_FormationMapLayout:MirrorX\(x\)/, 'the away viewer sees the point mirrored');
+
+  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
+  assert.match(body(caster, 'Send'), /session:CheckSkillPoint\(point\.x, point\.y\) ~= ""/, 'the server judges the centre with the same rule the preview uses');
+  assert.match(body(caster, 'IsInsideCircle'), /<= radius \* radius \+ self\.PointTolerance/, 'the line counts');
+  assert.doesNotMatch(body(caster, 'IsInsideCircle'), /Size|Bound|Collider|Sprite/, 'the picture never decides a hit');
+
+  const input = source(INPUT);
+  assert.match(body(input, 'JudgeCursor'), /session:CheckSkillPoint\(point\.x, point\.y\)/, 'the preview asks the same rule as the server');
+  assert.match(body(input, 'ConfirmAt'), /session:RequestCastPlayerSkillAt|aim\.mode = "CONFIRMING"/, 'a click fixes the point and waits');
+  const touch = body(input, 'HandleScreenTouch');
+  assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
+  assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
+  assert.match(touch, /session:RequestCastPlayerSkillAt\(action\.slot, action\.x, action\.y, action\.serial\)/);
+  assert.match(touch, /GetLocalFaction\(session\)/, 'the click is turned back into field coordinates for the away side');
+  assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
+  assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');
+  const keys = body(input, 'HandleKey');
+  assert.match(keys, /KeyboardKey\.Escape or key == KeyboardKey\.Mouse1[^]*self:Cancel\(\)/, 'Esc and the right button cancel');
+  assert.match(body(input, 'OnUpdate'), /self:SyncAim\(session\)[^]*self:ExpireAim\([^)]*\)[^]*self:ApplyAim\(session\)/, 'leaving the battle ends the pointing every frame');
+  assert.match(body(input, 'ApplyAim'), /self:SetAiming\(slot, aim\.mode ~= "NONE" and aim\.slot == slot\)/, 'the aimed slot is lit');
+  assert.match(body(input, 'ShowRing'), /view\.radius \* 2/, 'the ring is the skill\'s diameter in world units, not a fixed size');
+  for (const name of ['FieldPoint', 'JudgeCursor', 'GetAim', 'PressSlot', 'Cancel', 'ConfirmAt', 'OnCastReply', 'ExpireAim', 'SyncAim', 'ApplyAim', 'ShowRing', 'EnsureRing', 'DestroyRing', 'HandleScreenTouch']) {
+    assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
+  }
 });

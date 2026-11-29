@@ -136,11 +136,18 @@ local function battlefield(catalog)
     end
     function world:PlaySkillCastEffect(profile, effectRUID, offsetX, offsetY) table.insert(self.casts, { profile = profile, ruid = effectRUID }) end
     function world:PlaySkillPreHitEffect(target, effectRUID) target.pre = (target.pre or 0) + 1; target.preRuid = effectRUID end
+    -- A point skill's centre is judged by the session's one placement rule; the fake blocks whatever a test says is blocked. Its effects play at the point.
+    world.pointEffects = {}
+    function world:CheckSkillPoint(x, y)
+        if self.blocked ~= nil and self.blocked(x, y) then return "BLOCKED" end
+        return ""
+    end
+    function world:PlaySkillPointEffect(x, y, effectRUID, offsetX, offsetY) table.insert(self.pointEffects, { x = x, y = y, ruid = effectRUID, offsetX = offsetX, offsetY = offsetY }) end
     world.published = {}
     function world:PublishSkillState(profile, text) table.insert(self.published, { profile = profile, text = text }) end
     function world:PlaySkillCastSound(profile, soundRUID) table.insert(self.sounds, { profile = profile, ruid = soundRUID }) end
-    function world:add(name, faction, hp)
-        local unit = { name = name, faction = faction, hp = hp or 100 }
+    function world:add(name, faction, hp, x, y)
+        local unit = { name = name, faction = faction, hp = hp or 100, TransformComponent = { WorldPosition = { x = x or 0, y = y or 0 } } }
         table.insert(self.units, unit)
         return unit
     end
@@ -410,6 +417,139 @@ do
     check(enemy.hp == 80, "and does its own plain damage")
 end
 
+-- POINT SEND (#137): a point skill with no control is built. It is sent with a centre; a press without one asks for the centre and costs nothing.
+local function pointRow(changes)
+    return copyRow(SHIPPED.rows[1], copyRow({ SkillId = "skill_point_damage", Slot = "4", TargetType = "POINT", Damage = "15", HitDelayFrames = "24", CooldownSeconds = "8", UsesPerMatch = "3", Radius = "1.6",
+        ControlType = "NONE", CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" }, changes))
+end
+local function pointCatalog(changes, extraRows)
+    local rows = { copyRow(SHIPPED.rows[1], { CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" }), pointRow(changes) }
+    for _, row in ipairs(extraRows or {}) do table.insert(rows, row) end
+    local catalog = instance(_PlayerSkillCatalog)
+    assert(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), catalog.ErrorMessage)
+    return catalog
+end
+do
+    local world, caster = battlefield(pointCatalog())
+    world:add("enemy", "ENEMY", 100, 3, 1)
+    local lines = {}
+    for line in string.gmatch(caster:BuildBarDefinition(), "[^\n]+") do table.insert(lines, line) end
+    check(string.sub(lines[2], -12) == "\t1\tPOINT\t1.6", "the point skill is shown as castable, as one that aims, with its radius in world units: " .. tostring(lines[2]))
+    local noCentre = caster:TryCast("home", 4)
+    check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "a point skill pressed without a centre asks for one: " .. tostring(noCentre.reason))
+    check(caster:GetStatus("home", 4).usesLeft == 3 and caster:GetStatus("home", 4).cooldownRemaining == 0, "and costs nothing")
+    local sent = caster:TryCastAt("home", 4, 3, 1)
+    check(sent.accepted == true and sent.skillId == "skill_point_damage", "a centre on the field is accepted: " .. tostring(sent.reason))
+    local status = caster:GetStatus("home", 4)
+    check(status.usesLeft == 2 and approx(status.cooldownRemaining, 8) and approx(status.sharedRemaining, 1), "one use, the own 8 s and the shared second start at the send")
+    check(caster:GetPendingCount() == 1 and approx(sent.hitAt, 0.4), "the hit waits its 24 frames")
+    local field = caster:TryCastAt("home", 1, 3, 1)
+    check(field.accepted == false and field.reason == "NOT_POINT_SKILL", "a field skill takes no centre: " .. tostring(field.reason))
+end
+
+-- POINT CENTRE (#137): the centre is judged by the battlefield's one placement rule; a centre that is not legal is refused and costs nothing, a legal one is taken wherever it is.
+do
+    local world, caster = battlefield(pointCatalog())
+    world:add("enemy", "ENEMY", 100, 3, 1)
+    world.blocked = function(x, y) return x < 0 or y > 4 end
+    for _, centre in ipairs({ { -1, 0 }, { 2, 5 } }) do
+        local refused = caster:TryCastAt("home", 4, centre[1], centre[2])
+        check(refused.accepted == false and refused.reason == "BAD_POINT", "a centre the field does not allow is refused: " .. tostring(refused.reason))
+    end
+    local status = caster:GetStatus("home", 4)
+    check(status.usesLeft == 3 and status.cooldownRemaining == 0 and status.sharedRemaining == 0, "refused centres cost nothing and start no cooldown")
+    check(caster:GetPendingCount() == 0 and #world.published == 0 and #world.pointEffects == 0, "nothing waits, nothing is published, nothing plays")
+    check(caster:TryCastAt("home", 4, 0, 4).accepted == true, "a centre on the very edge of what is allowed is taken")
+    local away = caster:TryCastAt("away", 4, -3, 0)
+    check(away.accepted == false and away.reason == "BAD_POINT", "the away side's centre is judged by the same rule, in the same field coordinates")
+    check(caster:TryCastAt("away", 4, 3, 0).accepted == true, "and the same coordinates are legal for it")
+end
+
+-- POINT HIT (#137): the circle is judged where the enemies stand when the hit comes, not where they stood at the send; the centre is fixed and follows nobody.
+do
+    local world, caster = battlefield(pointCatalog())
+    local own = world:add("own", "PLAYER", 100, 3.2, 1)
+    local inside = world:add("inside", "ENEMY", 100, 3.5, 1.5)
+    local outside = world:add("outside", "ENEMY", 100, 6, 1)
+    local online = world:add("online", "ENEMY", 100, 4.6, 1)
+    local hair = world:add("hair", "ENEMY", 100, 4.6000001, 1)
+    local justOut = world:add("justOut", "ENEMY", 100, 4.601, 1)
+    local down = world:add("down", "ENEMY", 0, 3, 1)
+    local walksIn = world:add("walksIn", "ENEMY", 100, 7, 1)
+    local walksOut = world:add("walksOut", "ENEMY", 100, 3, 1.2)
+    local sent = caster:TryCastAt("home", 4, 3, 1)
+    check(sent.accepted == true, "sent: " .. tostring(sent.reason))
+    check(inside.hp == 100 and walksOut.hp == 100, "nothing is hit at the send")
+    caster:Advance(0.2)
+    walksIn.TransformComponent.WorldPosition = { x = 3.2, y = 0.8 }
+    walksOut.TransformComponent.WorldPosition = { x = 8, y = 1 }
+    caster:Advance(0.2)
+    check(inside.hp == 85, "an enemy inside the circle loses the fixed 15")
+    check(online.hp == 85, "standing on the line counts as hit")
+    check(hair.hp == 85, "so does a hair of float rounding past it")
+    check(justOut.hp == 100 and outside.hp == 100, "just outside the line, or far away, is not hit")
+    check(walksIn.hp == 85, "an enemy that walked in before the hit is struck, though it was outside when the skill was sent")
+    check(walksOut.hp == 100, "an enemy that walked out before the hit escapes, though it was inside when the skill was sent")
+    check(own.hp == 100 and down.hp == 0, "the caster's own side and a fallen enemy are never hit, inside or not")
+    caster:Advance(1)
+    check(inside.hp == 85, "the circle hits once, and does not follow anyone")
+    -- The same coordinates serve the away side: its enemies are the home side's units.
+    local home = world:add("homeUnit", "PLAYER", 100, 3, 1)
+    check(caster:TryCastAt("away", 4, 3, 1).accepted == true, "the away side casts at the same field point")
+    caster:Advance(0.5)
+    check(home.hp == 85 and inside.hp == 85, "it strikes the home side and leaves its own side alone")
+end
+
+-- POINT EFFECTS (#137): the pre-hit effect plays once at the centre when the skill is sent, the hit effect once at the centre when it hits, even if it hits nobody; neither lands on the enemies.
+do
+    local preRuid, hitRuid = string.rep("1", 32), string.rep("2", 32)
+    resourceTypes[preRuid], resourceTypes[hitRuid] = ResourceType.AnimationClip, ResourceType.AnimationClip
+    local world, caster = battlefield(pointCatalog({ PreHitEffectRUID = preRuid, HitEffectRUID = hitRuid }))
+    local inside = world:add("inside", "ENEMY", 100, 3, 1)
+    local far = world:add("far", "ENEMY", 100, 9, 1)
+    check(caster:TryCastAt("home", 4, 3, 1).accepted == true, "sent")
+    check(#world.pointEffects == 1 and world.pointEffects[1].ruid == preRuid and world.pointEffects[1].x == 3 and world.pointEffects[1].y == 1, "the pre-hit effect plays once at the centre at the send")
+    check(inside.pre == nil and far.pre == nil, "and not on the enemies")
+    check(caster:TryCastAt("home", 4, 5, 1).accepted == false and #world.pointEffects == 1, "a refused press shows nothing")
+    caster:Advance(0.5)
+    check(#world.pointEffects == 2 and world.pointEffects[2].ruid == hitRuid and world.pointEffects[2].x == 3 and world.pointEffects[2].y == 1, "the hit effect plays once at the centre at the hit")
+    check(inside.hp == 85 and (inside.effects or 0) == 0, "the enemy in the circle takes the damage but carries no hit effect of its own")
+    check(far.hp == 100, "an enemy out of the circle is untouched")
+    -- An empty circle: the hit effect still plays, and the use is spent.
+    elapse(caster, 8)
+    check(caster:TryCastAt("home", 4, -5, -2).accepted == true, "an empty patch of ground can be chosen")
+    caster:Advance(0.5)
+    check(#world.pointEffects == 4 and world.pointEffects[4].ruid == hitRuid and world.pointEffects[4].x == -5, "hitting nobody still plays the hit effect at the centre")
+    check(caster:GetStatus("home", 4).usesLeft == 1, "and the use is not given back")
+    -- A blank effect column shows nothing.
+    local quiet, quietCaster = battlefield(pointCatalog())
+    quiet:add("enemy", "ENEMY", 100, 3, 1)
+    quietCaster:TryCastAt("home", 4, 3, 1)
+    quietCaster:Advance(0.5)
+    check(#quiet.pointEffects == 0, "no effects are asked for when the columns are blank")
+end
+
+-- POINT AND FIELD TOGETHER (#137): a point skill that takes longer than the shared second to hit locks nothing after that second, and does not wait for the next skill.
+do
+    local world, caster = battlefield(pointCatalog({ HitDelayFrames = "90" }))
+    local target = world:add("target", "ENEMY", 100, 3, 1)
+    check(caster:TryCastAt("home", 4, 3, 1).accepted == true, "the slow point skill is sent")
+    elapse(caster, 0.5)
+    local early = caster:TryCast("home", 1)
+    check(early.accepted == false and early.reason == "SHARED_COOLDOWN", "inside the shared second another skill cannot be sent")
+    check(caster:GetStatus("home", 1).usesLeft == 2, "and keeps its use")
+    elapse(caster, 0.5)
+    check(caster:GetPendingCount() == 1 and target.hp == 100, "after the shared second the point skill is still on its way")
+    check(caster:TryCast("home", 1).accepted == true, "the field skill, with uses and its own cooldown ready, is sent while the point skill is pending")
+    elapse(caster, 0.3)
+    check(target.hp == 80, "the field skill hits first, at its own delay")
+    elapse(caster, 0.3)
+    check(target.hp == 65 and caster:GetPendingCount() == 0, "the point skill hits at its own 1.5 s")
+    elapse(caster, 0.5)
+    local again = caster:TryCastAt("home", 4, 3, 1)
+    check(again.accepted == false and again.reason == "SKILL_COOLDOWN", "once the second the field skill started is over, its own 8 s keeps it from being sent again")
+end
+
 -- BAR DATA: what the server publishes for the bottom bar. The definition is the table's slots (names and icons exactly as authored, blank stays blank); the state of a
 -- player is the uses left and the moment the skill can really be cast again (the longer of the shared and the own cooldown), on the server's clock.
 do
@@ -418,7 +558,7 @@ do
     world:add("enemy", "ENEMY", 1000)
     local definition = caster:BuildBarDefinition()
     local slot1 = SHIPPED.rows[1]
-    check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1", "the definition lists slot, name, icon, uses a match and whether the skill can be cast: " .. definition)
+    check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1\tFIELD\t0", "the definition lists slot, name, icon, uses a match, whether the skill can be cast, what it aims at and its radius: " .. definition)
     check(caster:BuildStateText("home") == "1\t2\t0.000", "a fresh player: two uses, ready now (a ready skill has no moment to wait for)")
     check(#world.published == 0, "nothing is published before a cast")
     check(caster:TryCast("home", 1).accepted == true, "cast")
@@ -504,7 +644,7 @@ do
     local _, caster = battlefield(catalog)
     local lines = {}
     for line in string.gmatch(caster:BuildBarDefinition(), "[^\n]+") do table.insert(lines, line) end
-    check(string.sub(lines[1], -2) == "\t1" and string.sub(lines[2], -2) == "\t0", "the built skill is castable and the point skill is not: " .. tostring(lines[2]))
+    check(string.sub(lines[1], -10) == "\t1\tFIELD\t0" and string.sub(lines[2], -12) == "\t0\tPOINT\t1.4", "the built skill is castable and the point skill with a control effect is not: " .. tostring(lines[2]))
     local tabbed = instance(_PlayerSkillCatalog)
     check(tabbed:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { DisplayName = "a\tb" }) })) == false and string.find(tabbed.ErrorMessage, "DisplayName", 1, true) ~= nil, "a name with a tab would break the bar's rows: " .. tabbed.ErrorMessage)
     local lined = instance(_PlayerSkillCatalog)
@@ -535,6 +675,112 @@ do
     check(ready.mask == "" and cooling.mask == "DARK" and spent.mask == "GRAY" and none.mask == "", "a cooling slot is covered dark, a used-up one grey, a ready or empty one not at all")
     local locked = view(4, "", 100)
     check(locked.hasSkill and locked.name == "點選技" and locked.status == "UNAVAILABLE" and locked.canRequest == false and locked.mask == "GRAY" and locked.cooldownText == "", "a skill that is not built shows but sends nothing")
+end
+
+-- AIM (#137): the point skill's aiming as the client keeps it. The server is the one that decides; this is only the state of the pointing and what the cursor shows.
+do
+    local input = instance(_PlayerSkillInput)
+    local def = input:ParseBarDefinition("1\t天怒\ticonA\t2\t1\tFIELD\t0\n4\t高空箭\t\t3\t1\tPOINT\t1.6\n2\t舊技\t\t2\t1")
+    check(def[1].target == "FIELD" and def[4].target == "POINT" and def[2].target == "FIELD", "the definition says what each skill aims at; a row without it is a field skill")
+    check(def[4].radius == 1.6 and def[1].radius == 0 and def[2].radius == 0, "and the radius of a point skill in world units; a row without it has none")
+    local function views(stateText, now)
+        local state = input:ParseBarState(stateText)
+        local shown = {}
+        for slot = 1, 4 do shown[slot] = input:BuildSlotView(slot, def, state, now) end
+        return shown
+    end
+    check(views("", 100)[4].aims == true and views("", 100)[1].aims == false, "a point skill is a slot that aims")
+    check(views("", 100)[4].radius == 1.6, "and its slot carries the radius the ring is drawn with")
+
+    -- Where the cursor is, in the field's own coordinates: the home viewer sees the field as it is, the away viewer sees it mirrored about x = 0.5.
+    local home = input:FieldPoint(3, 1, "PLAYER")
+    check(home.x == 3 and home.y == 1, "the home viewer's point is the field's point")
+    local away = input:FieldPoint(-2, 1, "ENEMY")
+    check(away.x == 3 and away.y == 1, "the away viewer's point is turned back about x = 0.5 into the same field point")
+
+    -- What the cursor shows: nothing over the HUD, the ring over the field, red where the field's rule refuses the centre.
+    local calls = {}
+    local session = { MatchKey = "match-1", CheckSkillPoint = function(_, x, y)
+        table.insert(calls, { x = x, y = y })
+        if x < 0 then return "OUT_OF_BOUNDS" end
+        if x == 2.5 then return "BLOCKED" end
+        return ""
+    end }
+    local over = input:JudgeCursor(session, "PLAYER", 3, 1, true)
+    check(over.shown == false and over.valid == false and #calls == 0, "over the HUD the ring is hidden and the field is not asked")
+    local good = input:JudgeCursor(session, "PLAYER", 3, 1, false)
+    check(good.shown and good.valid and good.x == 3 and good.y == 1 and good.shownX == 3 and good.shownY == 1, "over legal ground the ring shows, legal")
+    local outside = input:JudgeCursor(session, "PLAYER", -1, 0, false)
+    check(outside.shown and outside.valid == false and outside.reason == "OUT_OF_BOUNDS", "outside the field the ring shows, red")
+    check(input:JudgeCursor(session, "PLAYER", 2.5, 1, false).valid == false, "an obstacle is red as well")
+    local mirrored = input:JudgeCursor(session, "ENEMY", -2, 1, false)
+    check(calls[#calls].x == 3 and calls[#calls].y == 1, "the away viewer's cursor is asked of the field at the turned-back point")
+    check(mirrored.shown and mirrored.valid and mirrored.x == 3 and mirrored.shownX == -2, "and the ring stays where the viewer sees the cursor")
+
+    -- The pointing: a slot that aims starts it, any other available slot sends at once, and nothing is sent until the field is clicked.
+    input._T.views = views("", 100)
+    local function aim() return input:GetAim() end
+    check(aim().mode == "NONE", "nothing is being aimed at the start")
+    local pressed = input:PressSlot(4, "match-1")
+    check(pressed.kind == "AIM" and aim().mode == "AIMING" and aim().slot == 4 and aim().matchKey == "match-1", "pressing the point skill starts aiming at it")
+    check(input:PressSlot(4, "match-1").kind == "IGNORE" and aim().mode == "AIMING", "pressing it again changes nothing")
+    check(input:Cancel() == true and aim().mode == "NONE", "Esc or the right button cancels the aiming")
+    check(input:Cancel() == false, "and has nothing to cancel the second time")
+    input:PressSlot(4, "match-1")
+    local cast = input:PressSlot(1, "match-1")
+    check(cast.kind == "CAST_FIELD" and cast.slot == 1 and aim().mode == "NONE", "the field skill's key closes the aiming and sends at once")
+    check(input:PressSlot(1, "match-1").kind == "CAST_FIELD" and aim().mode == "NONE", "and sends at once when nothing was being aimed at")
+    check(input:PressSlot(3, "match-1").kind == "IGNORE", "an empty slot does nothing")
+    input._T.views = views("4\t0\t0", 100)
+    check(input:PressSlot(4, "match-1").kind == "IGNORE" and aim().mode == "NONE", "a used-up point skill cannot be aimed")
+    input._T.views = views("", 100)
+
+    -- The click: only on legal ground and only off the HUD; the others change nothing and keep the aiming.
+    input:PressSlot(4, "match-1")
+    check(input:ConfirmAt(session, "PLAYER", 3, 1, true, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on the HUD sends nothing and keeps aiming")
+    check(input:ConfirmAt(session, "PLAYER", -1, 0, false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click outside the field sends nothing and keeps aiming")
+    check(input:ConfirmAt(session, "PLAYER", 2.5, 1, false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on an obstacle sends nothing and keeps aiming")
+    local sent = input:ConfirmAt(session, "PLAYER", 3, 1, false, 10)
+    check(sent.kind == "SEND" and sent.slot == 4 and sent.x == 3 and sent.y == 1 and sent.serial == 1, "a click on legal ground sends the field point with a serial")
+    check(aim().mode == "CONFIRMING" and aim().serial == 1 and aim().matchKey == "match-1", "and waits for the server's word")
+    check(input:ConfirmAt(session, "PLAYER", 3, 1, false, 10.1).kind == "IGNORE", "a second click while waiting sends nothing")
+    check(input:PressSlot(1, "match-1").kind == "IGNORE" and input:Cancel() == false and aim().mode == "CONFIRMING", "nor does a key, nor a cancel")
+
+    -- The server's word: only the answer to the confirmation in flight, from the match it was sent in, counts.
+    input:OnCastReply("match-1", 7, false, "BAD_POINT")
+    check(aim().mode == "CONFIRMING", "an answer to another confirmation is ignored")
+    input:OnCastReply("old-match", 1, false, "NOT_BATTLE")
+    check(aim().mode == "CONFIRMING", "so is an answer from another match")
+    input:OnCastReply("match-1", 1, true, "")
+    check(aim().mode == "NONE", "the accepted answer ends the pointing")
+    input:OnCastReply("match-1", 1, false, "NOT_BATTLE")
+    check(aim().mode == "NONE", "an answer that arrives with nothing in flight never opens the pointing again")
+    input:PressSlot(4, "match-1")
+    input:OnCastReply("match-1", 1, false, "BAD_POINT")
+    check(aim().mode == "AIMING", "an old answer does not touch a new pointing either")
+    local second = input:ConfirmAt(session, "PLAYER", 3, 1, false, 20)
+    check(second.kind == "SEND" and second.serial == 2, "the next confirmation has the next serial")
+    input:OnCastReply("match-1", 2, false, "BAD_POINT")
+    check(aim().mode == "NONE", "a refusal returns to not aiming, so the skill can be chosen again")
+    check(input:PressSlot(4, "match-1").kind == "AIM", "and it can")
+    check(input:ConfirmAt(session, "ENEMY", -2, 1, false, 30).x == 3, "the away viewer's click is sent at the turned-back field point")
+    check(aim().serial == 3, "serial 3")
+
+    -- A word that never comes does not hold the pointing for ever.
+    input:ExpireAim(31.9)
+    check(aim().mode == "CONFIRMING", "inside the wait nothing changes")
+    input:ExpireAim(32.1)
+    check(aim().mode == "NONE", "after the wait the pointing is released")
+
+    -- Leaving the battle, or a new match, ends whatever was being pointed at.
+    input:PressSlot(4, "match-1")
+    input:SyncAim(session)
+    check(aim().mode == "AIMING", "the same match keeps it")
+    input:SyncAim({ MatchKey = "match-2" })
+    check(aim().mode == "NONE", "another match drops it")
+    input:PressSlot(4, "match-2")
+    input:SyncAim(nil)
+    check(aim().mode == "NONE", "leaving the battle drops it")
 end
 
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

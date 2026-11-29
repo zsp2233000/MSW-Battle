@@ -468,6 +468,35 @@ script BattleSession extends Component
         return self._T.skillCaster:TryCast(profile, slot)
     end
 
+    @ExecSpace("Server")
+    method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial)
+        -- A point skill's confirmation from a client: who casts is the sender, the centre is in the field's own coordinates. The sender is told what became of it.
+        local result = self:TryCastPlayerSkillAtForUser(senderUserId, slot, x, y)
+        self:ReceiveCastReply(self.MatchKey, serial, result.accepted, result.reason, senderUserId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveCastReply(string matchKey, integer serial, boolean accepted, string reason)
+        -- The server's answer to one confirmation, handed to the aiming input, which ignores an answer that is not for its own pending confirmation.
+        _PlayerSkillInput:OnCastReply(matchKey, serial, accepted, reason)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastPlayerSkillAtForUser(string userId, integer slot, number x, number y)
+        -- The formal point cast behind the client confirmation: a real participant standing in this map, during the battle, at a centre the field allows.
+        if not self.RequireMatchedFormations or not isvalid(self._T.skillCaster) then
+            return { accepted = false, reason = "NO_SKILLS", skillId = "" }
+        end
+        local profile = self:ParticipantProfileForUser(userId)
+        if profile == "" then return self._T.skillCaster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
+        return self._T.skillCaster:TryCastAt(profile, slot, x, y)
+    end
+
+    method string CheckSkillPoint(number x, number y)
+        -- A point skill's centre is judged by the field's one placement rule: inside the battlefield and on walkable ground, and nothing else. "" when legal.
+        return _FormationMapLayout:CheckPlacement(x, y, {}, "ARENA", self:GetRectTileMapComponent()).reason
+    end
+
     method string ParticipantProfileForUser(string userId)
         -- The match profile of a real player standing in this map, or "" for anyone who is not a side of it (a spectator, a stranger, nobody).
         if userId == nil or userId == "" then return "" end
@@ -1145,6 +1174,13 @@ script BattleSession extends Component
         -- Play the cast sound at the caster's visible avatar for every viewer.
         local view = self.Entity:GetComponent("script.BattleView")
         if isvalid(view) then view:PlayCastSound(profile, soundRUID) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PlaySkillPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY)
+        -- Show a point skill's effect at its centre in every viewer's own view.
+        local view = self.Entity:GetComponent("script.BattleView")
+        if isvalid(view) then view:PlayPointEffect(x, y, effectRUID, offsetX or 0, offsetY or 0) end
     end
 
     @ExecSpace("ServerOnly")

@@ -160,6 +160,22 @@ script BattleView extends Component
     end
 
     @ExecSpace("Multicast")
+    method void PlayPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY)
+        -- Play an effect at a field point in each viewer's own view: the viewer on the mirrored side sees the field, and so the point and the offset, mirrored.
+        if effectRUID == nil or effectRUID == "" then return end
+        local mine = self:GetLocalFaction()
+        if mine == "" then return end
+        local shownX = x + (offsetX or 0)
+        if mine == "ENEMY" then shownX = _FormationMapLayout:MirrorX(x) - (offsetX or 0) end
+        local serial = _EffectService:PlayEffect(effectRUID, self.Entity, Vector3(shownX, y + (offsetY or 0), 0), 0, Vector3(1, 1, 1), false, nil)
+        if serial == 0 then
+            log_error("[VRF][BattleView] POINT_EFFECT_FAILED ruid=" .. effectRUID)
+            return
+        end
+        log("[VRF][BattleView] POINT_EFFECT ruid=" .. effectRUID .. " serial=" .. tostring(serial) .. " at=" .. tostring(shownX) .. "," .. tostring(y + (offsetY or 0)))
+    end
+
+    @ExecSpace("Multicast")
     method void PlayCastSound(string profile, string soundRUID)
         -- Play a player skill's cast sound at the caster's visible avatar, heard by the viewers who are a side of the match.
         if soundRUID == nil or soundRUID == "" then return end
