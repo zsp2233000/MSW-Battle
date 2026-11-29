@@ -222,7 +222,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
 
   const input = source(INPUT);
   assert.match(body(input, 'JudgeCursor'), /session:CheckSkillPoint\(point\.x, point\.y\)/, 'the preview asks the same rule as the server');
-  assert.match(body(input, 'ConfirmAt'), /session:RequestCastPlayerSkillAt|aim\.mode = "CONFIRMING"/, 'a click fixes the point and waits');
+  assert.match(body(input, 'ConfirmAt'), /aim\.mode = "CONFIRMING"[^]*aim\.serial = self\._T\.serial/, 'a click fixes the point, takes the next serial and waits');
   const touch = body(input, 'HandleScreenTouch');
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');

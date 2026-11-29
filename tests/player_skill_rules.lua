@@ -733,6 +733,12 @@ do
     check(input:PressSlot(3, "match-1").kind == "IGNORE", "an empty slot does nothing")
     input._T.views = views("4\t0\t0", 100)
     check(input:PressSlot(4, "match-1").kind == "IGNORE" and aim().mode == "NONE", "a used-up point skill cannot be aimed")
+    -- Only an available field skill closes the aiming: one still cooling would only be refused, so it leaves the pointing alone; with nothing aimed it still goes to the server.
+    input._T.views = views("1\t1\t114", 100)
+    input:PressSlot(4, "match-1")
+    check(input:PressSlot(1, "match-1").kind == "IGNORE" and aim().mode == "AIMING" and aim().slot == 4, "a field skill that is still cooling leaves the aiming alone")
+    input:Cancel()
+    check(input:PressSlot(1, "match-1").kind == "CAST_FIELD", "with nothing aimed, a press a hair early still goes to the server")
     input._T.views = views("", 100)
 
     -- The click: only on legal ground and only off the HUD; the others change nothing and keep the aiming.

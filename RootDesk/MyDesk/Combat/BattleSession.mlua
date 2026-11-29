@@ -193,6 +193,7 @@ script BattleSession extends Component
         self._T.pendingKnockbacks = {}
         self._T.monsterCatalog = nil
         self._T.skillCaster = nil
+        self._T.rectTileMap = nil
         self._T.placedRoster = {}
         self._T.dataReady = false
         self._T.initialized = false
@@ -1203,11 +1204,15 @@ script BattleSession extends Component
 
     method any GetRectTileMapComponent()
         -- Resolve the current map's RectTileMap so knockback can respect blocking tiles.
+        -- Found once: the aiming asks it every frame, and the search is through the whole map.
+        local cached = self._T.rectTileMap
+        if isvalid(cached) then return cached end
         local map = self:GetMapEntity()
         if not isvalid(map) then return nil end
         local tileMapEntity = map:GetChildByName("RectTileMap", true)
         if not isvalid(tileMapEntity) then return nil end
-        return tileMapEntity:GetComponent("RectTileMapComponent")
+        self._T.rectTileMap = tileMapEntity:GetComponent("RectTileMapComponent")
+        return self._T.rectTileMap
     end
 
     method boolean IsRectTilePositionBlocked(any tileMap, Vector3 position)

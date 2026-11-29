@@ -219,7 +219,8 @@ script PlayerSkillCaster extends Component
         -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
         self:PublishState(profile)
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
-            .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt))
+            .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt)
+            .. (point ~= nil and (" point=" .. tostring(point.x) .. "," .. tostring(point.y)) or ""))
         return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }
     end
 
@@ -280,7 +281,8 @@ script PlayerSkillCaster extends Component
                 pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
         end
         log("[VRF][PlayerSkill] HIT skill=" .. pendingCast.skill.SkillId .. " side=" .. pendingCast.side .. " castAt=" .. tostring(pendingCast.castAt) .. " hitAt=" .. tostring(pendingCast.hitAt)
-            .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(pendingCast.skill.Damage) .. " targets=" .. tostring(hit))
+            .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(pendingCast.skill.Damage) .. " targets=" .. tostring(hit)
+            .. (pendingCast.point ~= nil and (" point=" .. tostring(pendingCast.point.x) .. "," .. tostring(pendingCast.point.y)) or ""))
     end
 
 end

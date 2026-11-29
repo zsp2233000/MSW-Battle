@@ -457,6 +457,20 @@ do
     local stranger = session:TryCastPlayerSkillAtForUser("u-spectator", 4, 3, 1)
     check(stranger.accepted == false and stranger.reason == "NOT_PARTICIPANT", "a spectator casts nothing")
 
+    -- An obstacle between the centre and an enemy inside the circle blocks nothing: the damage has no line of sight.
+    local walled = newMatch()
+    walled:user("u-home", "home")
+    walled:user("u-away", "away")
+    walled:unit("home_1", "PLAYER", "monster_home", 400)
+    local behind = walled:unit("away_behind", "ENEMY", "monster_away", 400)
+    behind.entity.TransformComponent.WorldPosition = { x = 4.4, y = 1.5 }
+    walled.map.blocked["3,1"] = true
+    walled:begin()
+    check(walled.session:CheckSkillPoint(2.9, 1.5) == "" and walled.session:CheckSkillPoint(3.5, 1.5) == "BLOCKED", "the centre is on open ground, the cell between it and the enemy is an obstacle")
+    check(walled.session:TryCastPlayerSkillAtForUser("u-home", 4, 2.9, 1.5).accepted == true, "the cast is accepted")
+    walled:steps(1)
+    check(behind.unit.Hp == 385, "an enemy inside the circle behind an obstacle is struck all the same")
+
     -- The sender is told what became of every confirmation, once, with the match and the serial it sent.
     local replies = {}
     local function record(_, matchKey, serial, accepted, reason, targetUserId)
