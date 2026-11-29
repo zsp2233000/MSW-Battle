@@ -411,7 +411,7 @@ do
     world:add("enemy", "ENEMY", 1000)
     local definition = caster:BuildBarDefinition()
     local slot1 = SHIPPED.rows[1]
-    check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2", "the definition lists slot, name, icon and uses a match: " .. definition)
+    check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1", "the definition lists slot, name, icon, uses a match and whether the skill can be cast: " .. definition)
     check(caster:BuildStateText("home") == "1\t2\t1000.000", "a fresh player: two uses, ready now")
     check(#world.published == 0, "nothing is published before a cast")
     check(caster:TryCast("home", 1).accepted == true, "cast")
@@ -425,10 +425,56 @@ do
     check(caster:BuildStateText("away") == "1\t2\t1000.500", "the other player's state is their own")
 end
 
+-- BAR SYNC: the ready moments are on the wall clock, the cooldowns on the battle clock; when the two drift apart (a stalled step) the bar is told again.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000 }
+    local world, caster = battlefield(shippedCatalog())
+    world:add("enemy", "ENEMY", 1000)
+    check(caster:TryCast("home", 1).accepted == true and #world.published == 1, "cast")
+    for _ = 1, 180 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    check(#world.published == 1, "clocks that agree send nothing more while it cools: " .. tostring(#world.published))
+    _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 2
+    for _ = 1, 120 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    check(#world.published == 2 and world.published[2].profile == "home", "a drift of seconds publishes the corrected state once")
+    check(world.published[2].text == caster:BuildStateText("home"), "and it is the current one: " .. world.published[2].text)
+    for _ = 1, 180 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    check(#world.published == 2, "and it is quiet again once they agree")
+end
+
+-- BAR CASTABLE: only a skill that is built can be requested; a point skill or a control effect is valid data and is shown, but marked not castable.
+do
+    local base = SHIPPED.rows[1]
+    local rows = {
+        copyRow(base, {}),
+        copyRow(base, { SkillId = "skill_point_stun", Slot = "2", TargetType = "POINT", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" }),
+    }
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
+    local _, caster = battlefield(catalog)
+    local lines = {}
+    for line in string.gmatch(caster:BuildBarDefinition(), "[^\n]+") do table.insert(lines, line) end
+    check(string.sub(lines[1], -2) == "\t1" and string.sub(lines[2], -2) == "\t0", "the built skill is castable and the point skill is not: " .. tostring(lines[2]))
+    local tabbed = instance(_PlayerSkillCatalog)
+    check(tabbed:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { DisplayName = "a\tb" }) })) == false and string.find(tabbed.ErrorMessage, "DisplayName", 1, true) ~= nil, "a name with a tab would break the bar's rows: " .. tabbed.ErrorMessage)
+    local lined = instance(_PlayerSkillCatalog)
+    check(lined:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { DisplayName = "a\nb" }) })) == false, "and so would a line break")
+    local iconed = instance(_PlayerSkillCatalog)
+    check(iconed:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { IconRUID = "a\tb" }) })) == false, "or an icon with one")
+end
+
 -- BAR VIEW: one slot as the client shows it, from the published texts and the server clock.
 do
     local input = instance(_PlayerSkillInput)
-    local def = input:ParseBarDefinition("1\t天怒\ticonA\t2\n3\t\t\t1")
+    local def = input:ParseBarDefinition("1\t天怒\ticonA\t2\t1\n3\t\t\t1\t1\n4\t點選技\t\t2\t0")
     local function view(slot, stateText, now) return input:BuildSlotView(slot, def, input:ParseBarState(stateText), now) end
     local ready = view(1, "", 100)
     check(ready.hasSkill and ready.key == "1" and ready.name == "天怒" and ready.icon == "iconA", "a ready slot shows key, name and icon")
@@ -444,6 +490,9 @@ do
     local none = view(2, "", 100)
     check(none.hasSkill == false and none.canRequest == false, "a slot with no skill is empty and casts nothing")
     check(view(1, "garbage", 100).status == "READY", "an unreadable state falls back to the full definition")
+    check(ready.mask == "" and cooling.mask == "DARK" and spent.mask == "GRAY" and none.mask == "", "a cooling slot is covered dark, a used-up one grey, a ready or empty one not at all")
+    local locked = view(4, "", 100)
+    check(locked.hasSkill and locked.name == "點選技" and locked.status == "UNAVAILABLE" and locked.canRequest == false and locked.mask == "GRAY" and locked.cooldownText == "", "a skill that is not built shows but sends nothing")
 end
 
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

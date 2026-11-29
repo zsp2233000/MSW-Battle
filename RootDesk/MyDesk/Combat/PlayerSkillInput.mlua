@@ -58,14 +58,16 @@ script PlayerSkillInput extends Logic
     method void Refresh(any session)
         -- Draw every slot from the two synced texts of this player's side and the server clock; the texts are parsed only when they change.
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
-        local stateText = profile == session.HomeProfile and session.HomeSkillState or session.AwaySkillState
+        local stateText = session:SkillStateForProfile(profile)
         if self._T.definitionText ~= session.SkillBarDefinition then
             self._T.definitionText = session.SkillBarDefinition
             self._T.definition = self:ParseBarDefinition(session.SkillBarDefinition)
+            log("[VRF][PlayerSkillInput] bar definition rows=" .. tostring(#self:SplitText(session.SkillBarDefinition, "\n")))
         end
         if self._T.stateText ~= stateText then
             self._T.stateText = stateText
             self._T.state = self:ParseBarState(stateText)
+            log("[VRF][PlayerSkillInput] bar state=" .. (string.gsub(stateText, "\n", ";")))
         end
         local now = _UtilLogic.ServerElapsedSeconds
         for slot = 1, self.SlotCount do
@@ -78,12 +80,11 @@ script PlayerSkillInput extends Logic
     @ExecSpace("ClientOnly")
     method void ApplyView(integer slot, table view)
         -- Write only what changed since the last frame, so a countdown that is still the same second touches nothing.
-        local signature = table.concat({ view.name, view.icon, view.count, view.status, view.cooldownText, view.exhaustedText }, "|")
+        local signature = table.concat({ view.name, view.icon, view.count, view.status, view.mask, view.cooldownText, view.exhaustedText }, "|")
         if self._T.shown[slot] == signature then return end
         self._T.shown[slot] = signature
         local parts = self._T.parts[slot]
         if parts == nil then return end
-        local covered = view.status ~= "READY"
         if isvalid(parts.Name) then parts.Name.TextGUIRendererComponent.Text = view.name end
         if isvalid(parts.Count) then parts.Count.TextGUIRendererComponent.Text = view.hasSkill and ("x" .. view.count) or "" end
         if isvalid(parts.Icon) then
@@ -95,7 +96,12 @@ script PlayerSkillInput extends Logic
                 parts.Icon.SpriteGUIRendererComponent.Color = Color(tone, tone, tone, 1)
             end
         end
-        if isvalid(parts.Mask) then parts.Mask:SetEnable(covered) end
+        if isvalid(parts.Mask) then
+            parts.Mask:SetEnable(view.mask ~= "")
+            -- Cooling is a dark cover; used up or not built is a grey one, so a spent slot reads as grey whether or not it has a picture.
+            local tone = view.mask == "GRAY" and 0.55 or 0
+            parts.Mask.SpriteGUIRendererComponent.Color = Color(tone, tone, tone, view.mask == "GRAY" and 0.8 or 0.6)
+        end
         if isvalid(parts.Cd) then
             local text = view.status == "EXHAUSTED" and view.exhaustedText or view.cooldownText
             parts.Cd:SetEnable(text ~= "")
@@ -110,6 +116,7 @@ script PlayerSkillInput extends Logic
         if parts ~= nil and isvalid(parts.Aim) then parts.Aim:SetEnable(aiming) end
     end
 
+    @ExecSpace("ClientOnly")
     method table SplitText(string text, string separator)
         -- Split on a one character separator and keep empty fields, so a blank name or icon stays a blank cell.
         local parts = {}
@@ -125,8 +132,9 @@ script PlayerSkillInput extends Logic
         end
     end
 
+    @ExecSpace("ClientOnly")
     method table ParseBarDefinition(string text)
-        -- The server's slot rows (slot, name, icon, uses a match) by slot; a row that does not read is skipped.
+        -- The server's slot rows (slot, name, icon, uses a match, castable) by slot; a row that does not read is skipped.
         local definition = {}
         if text == nil or text == "" then return definition end
         for _, line in ipairs(self:SplitText(text, "\n")) do
@@ -134,12 +142,13 @@ script PlayerSkillInput extends Logic
             local slot = tonumber(cells[1])
             local maxUses = tonumber(cells[4])
             if slot ~= nil and maxUses ~= nil then
-                definition[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses }
+                definition[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1" }
             end
         end
         return definition
     end
 
+    @ExecSpace("ClientOnly")
     method table ParseBarState(string text)
         -- The server's state rows (slot, uses left, the moment the skill can be cast again) by slot; a row that does not read is skipped.
         local state = {}
@@ -156,9 +165,10 @@ script PlayerSkillInput extends Logic
         return state
     end
 
+    @ExecSpace("ClientOnly")
     method table BuildSlotView(integer slot, table definition, table state, number now)
         -- Everything one slot shows, from the server's two texts and the server clock; nothing here comes from a local guess.
-        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", cooldownText = "", exhaustedText = "", canRequest = false }
+        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", mask = "", cooldownText = "", exhaustedText = "", canRequest = false }
         local skill = definition[slot]
         if skill == nil then return view end
         local row = state[slot]
@@ -168,8 +178,15 @@ script PlayerSkillInput extends Logic
         view.name = skill.name ~= "" and skill.name or ("技能 " .. view.key)
         view.icon = skill.icon
         view.count = string.format("%d", usesLeft)
+        if not skill.castable then
+            -- Valid data whose behaviour is not built yet: shown, never sent.
+            view.status = "UNAVAILABLE"
+            view.mask = "GRAY"
+            return view
+        end
         if usesLeft <= 0 then
             view.status = "EXHAUSTED"
+            view.mask = "GRAY"
             view.exhaustedText = "用完"
             return view
         end
@@ -178,6 +195,7 @@ script PlayerSkillInput extends Logic
         local remaining = readyAt - now
         if remaining > 0 then
             view.status = "COOLDOWN"
+            view.mask = "DARK"
             view.cooldownText = string.format("%d", math.ceil(remaining))
         else
             view.status = "READY"

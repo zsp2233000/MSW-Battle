@@ -3,6 +3,8 @@ script PlayerSkillCaster extends Component
 
     property number SharedCooldownSeconds = 1
     property number TimeTolerance = 0.000001
+    property number ResyncSeconds = 1
+    property number ResyncTolerance = 0.1
 
     @ExecSpace("ServerOnly")
     method void Configure(any catalog, any session)
@@ -17,6 +19,7 @@ script PlayerSkillCaster extends Component
         -- Forget every player's use and cooldown state and every skill still waiting to hit; the battle clock starts over.
         self._T.clock = 0
         self._T.sequence = 0
+        self._T.syncElapsed = 0
         self._T.players = {}
         self._T.pending = {}
         log("[VRF][PlayerSkill] RESET")
@@ -70,30 +73,71 @@ script PlayerSkillCaster extends Component
         }
     end
 
+    @ExecSpace("ServerOnly")
+    method boolean IsCastable(table skill)
+        -- A row whose behaviour is not built yet (a point skill, a control effect) is valid data; the bar shows it, but it is never cast as plain damage.
+        return skill.TargetType == "FIELD" and skill.ControlType == "NONE"
+    end
+
+    @ExecSpace("ServerOnly")
     method string BuildBarDefinition()
-        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon and uses a match, tab separated, exactly as authored.
+        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon, uses a match and whether the skill can be cast (1 or 0), tab separated, names and icons exactly as authored.
         local rows = {}
         for slot = 1, self._T.catalog.MaxSlot do
             local skill = self._T.catalog:GetSkillBySlot(slot)
             if skill ~= nil then
-                table.insert(rows, string.format("%d\t%s\t%s\t%d", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch))
+                table.insert(rows, string.format("%d\t%s\t%s\t%d\t%d", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch, self:IsCastable(skill) and 1 or 0))
             end
         end
         return table.concat(rows, "\n")
     end
 
-    method string BuildStateText(string profile)
+    @ExecSpace("ServerOnly")
+    method table BuildStateRows(string profile)
         -- One player's bar state: per slot the uses left and the moment (server elapsed seconds) the skill can really be cast again, the longer of the shared and the own wait.
         local rows = {}
         local now = _UtilLogic.ServerElapsedSeconds
         for slot = 1, self._T.catalog.MaxSlot do
             local status = self:GetStatus(profile, slot)
             if status ~= nil then
-                local wait = math.max(status.cooldownRemaining, status.sharedRemaining)
-                table.insert(rows, string.format("%d\t%d\t%.3f", slot, status.usesLeft, now + wait))
+                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = now + math.max(status.cooldownRemaining, status.sharedRemaining) })
             end
         end
-        return table.concat(rows, "\n")
+        return rows
+    end
+
+    @ExecSpace("ServerOnly")
+    method string BuildStateText(string profile)
+        -- The rows as the bar reads them: slot, uses left and ready moment, tab separated, one line per slot.
+        local lines = {}
+        for _, row in ipairs(self:BuildStateRows(profile)) do
+            table.insert(lines, string.format("%d\t%d\t%.3f", row.slot, row.usesLeft, row.readyAt))
+        end
+        return table.concat(lines, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PublishState(string profile)
+        -- Tell the bar this player's state, and remember what it was told so a drift can be noticed later.
+        local player = self:EnsurePlayerState(profile)
+        player.published = self:BuildStateRows(profile)
+        self._T.session:PublishSkillState(profile, self:BuildStateText(profile))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Resync()
+        -- The ready moments were computed on the wall clock and the cooldowns run on the battle clock: when a stalled or uneven step makes them drift apart, tell the bar again.
+        for profile, player in pairs(self._T.players) do
+            if player.published ~= nil then
+                local current = self:BuildStateRows(profile)
+                local drifted = false
+                for index, row in ipairs(current) do
+                    local old = player.published[index]
+                    if old == nil or old.usesLeft ~= row.usesLeft or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then drifted = true end
+                end
+                if drifted then self:PublishState(profile) end
+            end
+        end
     end
 
     @ExecSpace("ServerOnly")
@@ -113,7 +157,7 @@ script PlayerSkillCaster extends Component
         local skill = self._T.catalog:GetSkillBySlot(slot)
         if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
         -- A row whose behaviour is not built yet (a point skill, a control effect) is valid data; it is refused, never cast as plain damage.
-        if skill.TargetType ~= "FIELD" or skill.ControlType ~= "NONE" then return self:Reject("UNSUPPORTED", profile, slot) end
+        if not self:IsCastable(skill) then return self:Reject("UNSUPPORTED", profile, slot) end
         local player = self:EnsurePlayerState(profile)
         local state = self:EnsureSkillState(player, skill)
         if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
@@ -139,7 +183,7 @@ script PlayerSkillCaster extends Component
         end
         if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
         -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
-        session:PublishSkillState(profile, self:BuildStateText(profile))
+        self:PublishState(profile)
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
             .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt))
         return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }
@@ -154,6 +198,11 @@ script PlayerSkillCaster extends Component
             return
         end
         self._T.clock = self._T.clock + delta
+        self._T.syncElapsed = self._T.syncElapsed + delta
+        if self._T.syncElapsed >= self.ResyncSeconds then
+            self._T.syncElapsed = 0
+            self:Resync()
+        end
         local due = {}
         for _, pendingCast in pairs(self._T.pending) do
             if pendingCast.hitAt <= self._T.clock + self.TimeTolerance then table.insert(due, pendingCast) end

@@ -442,6 +442,14 @@ script BattleSession extends Component
         if profile == self.HomeProfile then self.HomeSkillState = text else self.AwaySkillState = text end
     end
 
+    method string SkillStateForProfile(string profile)
+        -- The published bar state of the side this profile plays; a stranger or a spectator reads nothing.
+        local side = self:ParticipantSide(profile)
+        if side == "PLAYER" then return self.HomeSkillState end
+        if side == "ENEMY" then return self.AwaySkillState end
+        return ""
+    end
+
     @ExecSpace("Server")
     method void RequestCastPlayerSkill(integer slot)
         -- A hotkey or button press from a client: who casts is the sender, never an argument.

@@ -409,6 +409,8 @@ do
     local published = session.HomeSkillState
     check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == false and session.HomeSkillState == published, "a refusal leaves the published state as it was")
     check(session:TryCastPlayerSkillForUser("u-away", 1).accepted == true and string.sub(session.AwaySkillState, 1, 3) == "1\t1", "the opponent's state is its own")
+    check(session:SkillStateForProfile("home") == session.HomeSkillState and session:SkillStateForProfile("away") == session.AwaySkillState, "each profile reads its own side's state")
+    check(session:SkillStateForProfile("stranger") == "" and session:SkillStateForProfile("") == "", "a stranger reads nothing, never the away side's")
     session:ResetRosterState()
     check(session.HomeSkillState == "" and session.AwaySkillState == "", "a new roster empties both")
 end

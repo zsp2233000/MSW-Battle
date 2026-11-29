@@ -156,10 +156,25 @@ test('the server publishes the slots once and its own state after its accepted c
   assert.match(body(session, 'ResetPlayerSkills'), /self\.HomeSkillState = ""[^]*self\.AwaySkillState = ""/);
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
   const accepted = caster.slice(caster.indexOf('-- Accepted:'), caster.indexOf('return { accepted = true'));
-  assert.match(accepted, /session:PublishSkillState\(profile, self:BuildStateText\(profile\)\)/);
+  assert.match(accepted, /self:PublishState\(profile\)/);
   const reject = body(caster, 'Reject');
   assert.doesNotMatch(reject, /PublishSkillState/, 'a refusal publishes nothing');
   const refresh = body(source(INPUT), 'Refresh');
   assert.match(refresh, /ProfileCode/, 'a client reads the state of its own profile');
   assert.match(refresh, /_UtilLogic\.ServerElapsedSeconds/, 'the wait runs on the server clock');
+});
+
+test('the bar helpers carry their execution space, the client reads its side through the session, and a drift is re-announced from the battle step', () => {
+  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
+  for (const name of ['IsCastable', 'BuildBarDefinition', 'BuildStateRows', 'BuildStateText', 'PublishState', 'Resync']) {
+    assert.match(caster, new RegExp(`@ExecSpace\\("ServerOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is server only`);
+  }
+  assert.match(body(caster, 'Advance'), /self:Resync\(\)/, 'the battle step checks for drift');
+  assert.match(body(caster, 'TryCast'), /not self:IsCastable\(skill\)/, 'one rule says what can be cast, for the refusal and for the bar');
+  const input = source(INPUT);
+  for (const name of ['SplitText', 'ParseBarDefinition', 'ParseBarState', 'BuildSlotView']) {
+    assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
+  }
+  assert.match(body(input, 'Refresh'), /session:SkillStateForProfile\(profile\)/);
+  assert.match(body(input, 'Refresh'), /\[VRF\]\[PlayerSkillInput\] bar state=/, 'a changed state leaves a trace');
 });
