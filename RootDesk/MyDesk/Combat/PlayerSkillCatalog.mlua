@@ -4,6 +4,7 @@ script PlayerSkillCatalog extends Component
     property string ErrorMessage = ""
     property boolean IsLoaded = false
     property integer MaxSlot = 4
+    property number FallbackFramesPerSecond = 60
 
     @ExecSpace("ServerOnly")
     method void OnInitialize()
@@ -95,7 +96,7 @@ script PlayerSkillCatalog extends Component
         if self.ErrorMessage == "" and profile.Slot > self.MaxSlot then self:SetError("invalid numeric value Slot for " .. skillId) end
         if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
         profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 0)
-        profile.HitDelaySeconds = self:ReadNumber(row:GetItem("HitDelaySeconds"), "HitDelaySeconds", skillId, 0)
+        profile.HitDelayFrames = self:ReadInteger(row:GetItem("HitDelayFrames"), "HitDelayFrames", skillId, 0)
         profile.CooldownSeconds = self:ReadNumber(row:GetItem("CooldownSeconds"), "CooldownSeconds", skillId, 0)
         profile.UsesPerMatch = self:ReadInteger(row:GetItem("UsesPerMatch"), "UsesPerMatch", skillId, 1)
         if self.ErrorMessage ~= "" then return nil end
@@ -109,6 +110,7 @@ script PlayerSkillCatalog extends Component
         self:ReadRUID(row, "PreHitEffectRUID", skillId, ResourceType.AnimationClip, profile)
         self:ReadRUID(row, "CastSoundRUID", skillId, ResourceType.AudioClip, profile)
         if self.ErrorMessage ~= "" then return nil end
+        if self:ResolveHitDelay(profile) == false then return nil end
         profile.CastEffectOffsetX = 0
         profile.CastEffectOffsetY = 0
         profile.HitEffectOffsetX = 0
@@ -116,6 +118,32 @@ script PlayerSkillCatalog extends Component
         profile.PreHitEffectOffsetX = 0
         profile.PreHitEffectOffsetY = 0
         return profile
+    end
+
+    method boolean ResolveHitDelay(table profile)
+        -- The hit lands after HitDelayFrames frames of the pre-hit effect clip (their own delays); without that effect a frame is 1/60 s.
+        if profile.PreHitEffectRUID == "" then
+            profile.HitDelaySeconds = profile.HitDelayFrames / self.FallbackFramesPerSecond
+            return true
+        end
+        local clip = _ResourceService:LoadAnimationClipAndWait(profile.PreHitEffectRUID)
+        if not isvalid(clip) then
+            return self:SetError("PreHitEffectRUID clip failed to load for " .. profile.SkillId)
+        end
+        local frames = clip.Frames:ToTable()
+        if frames == nil or profile.HitDelayFrames > #frames then
+            return self:SetError("HitDelayFrames " .. tostring(profile.HitDelayFrames) .. " is past the last frame of the pre-hit effect for " .. profile.SkillId)
+        end
+        local seconds = 0
+        for index = 1, profile.HitDelayFrames do
+            local delay = frames[index].Delay
+            if delay == nil or not (delay >= 0) or not (delay < math.huge) then
+                return self:SetError("PreHitEffectRUID clip has an invalid frame delay for " .. profile.SkillId)
+            end
+            seconds = seconds + delay
+        end
+        profile.HitDelaySeconds = seconds
+        return true
     end
 
     method boolean ReadTargeting(any row, string skillId, table profile)
@@ -169,7 +197,7 @@ script PlayerSkillCatalog extends Component
         if dataset == nil then return self:SetError("PlayerSkillData table unavailable") end
         local requiredColumns = {
             "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "PreHitEffectRUID", "CastSoundRUID",
-            "TargetType", "Damage", "HitDelaySeconds", "CooldownSeconds", "UsesPerMatch",
+            "TargetType", "Damage", "HitDelayFrames", "CooldownSeconds", "UsesPerMatch",
             "Radius", "ControlType", "StunSeconds", "KnockbackDistance", "SlowRatio", "SlowSeconds",
         }
         for _, columnName in ipairs(requiredColumns) do

@@ -6,7 +6,7 @@ _SoundService = { PlaySoundAtPos = function() end }
 _EffectService = { PlayEffect = function() return 1 end }
 local soundRuids = {}
 for _, row in ipairs(SHIPPED.rows) do if row.CastSoundRUID ~= "" then soundRuids[row.CastSoundRUID] = true end end
-_ResourceService = { GetTypeAndWait = function(_, ruid) return soundRuids[ruid] and ResourceType.AudioClip or ResourceType.AnimationClip end }
+_ResourceService = { LoadAnimationClipAndWait = function() local frames = {} for _ = 1, 60 do table.insert(frames, { Delay = 1 / 60 }) end return { Frames = { ToTable = function() return frames end } } end, GetTypeAndWait = function(_, ruid) return soundRuids[ruid] and ResourceType.AudioClip or ResourceType.AnimationClip end }
 
 local prototypes = { ["script.PlayerSkillCatalog"] = _PlayerSkillCatalog, ["script.PlayerSkillCaster"] = _PlayerSkillCaster }
 local function instance(proto, entity)

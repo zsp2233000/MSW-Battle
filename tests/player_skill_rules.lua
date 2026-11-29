@@ -1,6 +1,18 @@
 -- Player skill rules (#135): run through player_skill_local.cjs. Fakes only: the production PlayerSkillCatalog and PlayerSkillCaster bodies run unchanged.
 local resourceTypes = {}
-_ResourceService = { GetTypeAndWait = function(_, ruid) return resourceTypes[ruid] end }
+local clipDelays = {}
+_ResourceService = {
+    GetTypeAndWait = function(_, ruid) return resourceTypes[ruid] end,
+    LoadAnimationClipAndWait = function(_, ruid)
+        local delays = clipDelays[ruid]
+        if delays == nil and ruid:match("^f+$") then return nil end
+        if delays == nil and ruid:match("^5+$") then return nil end
+        if delays == nil then delays = {} for _ = 1, 60 do table.insert(delays, 1 / 60) end end
+        local frames = {}
+        for _, delay in ipairs(delays) do table.insert(frames, { Delay = delay }) end
+        return { Frames = { ToTable = function() return frames end } }
+    end,
+}
 
 local function instance(proto)
     local object = setmetatable({ _T = {} }, { __index = proto })
@@ -21,7 +33,7 @@ do
     check(catalog:LoadFrom(dataset(SHIPPED.columns, SHIPPED.rows)) == true, "the shipped table loads: " .. catalog.ErrorMessage)
     local skill = catalog:GetSkillBySlot(1)
     check(skill ~= nil and skill.SkillId == "skill_field_damage", "slot 1 is the field damage skill")
-    check(skill.TargetType == "FIELD" and skill.Damage == 20 and skill.HitDelaySeconds == 0.25, "field, 20 damage, 0.25 s to hit")
+    check(skill.TargetType == "FIELD" and skill.Damage == 20 and skill.HitDelayFrames == 15 and math.abs(skill.HitDelaySeconds - 0.25) < 1e-9, "field, 20 damage, 15 frames (0.25 s at 60 FPS) to hit")
     check(skill.CooldownSeconds == 14 and skill.UsesPerMatch == 2, "14 s own cooldown, 2 uses a match")
     check(catalog:GetSkill("skill_field_damage") == skill, "found by its stable id too")
     check(skill.ControlType == "NONE" and skill.Radius == 0, "a pure damage skill: no control, no radius")
@@ -34,14 +46,14 @@ do
     local function row(changes) return copyRow(base, changes) end
     local rows = {
         row({}),
-        row({ SkillId = "skill_point_stun", Slot = "2", TargetType = "POINT", Damage = "12", HitDelaySeconds = "0.45", CooldownSeconds = "12", UsesPerMatch = "2", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" }),
-        row({ SkillId = "skill_point_knockback", Slot = "3", TargetType = "POINT", Damage = "15", HitDelaySeconds = "0.35", CooldownSeconds = "9", UsesPerMatch = "2", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
-        row({ SkillId = "skill_point_slow", Slot = "4", TargetType = "POINT", Damage = "10", HitDelaySeconds = "0.40", CooldownSeconds = "8", UsesPerMatch = "3", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0.30", SlowSeconds = "2.5" }),
+        row({ SkillId = "skill_point_stun", Slot = "2", TargetType = "POINT", Damage = "12", HitDelayFrames = "27", CooldownSeconds = "12", UsesPerMatch = "2", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" }),
+        row({ SkillId = "skill_point_knockback", Slot = "3", TargetType = "POINT", Damage = "15", HitDelayFrames = "21", CooldownSeconds = "9", UsesPerMatch = "2", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
+        row({ SkillId = "skill_point_slow", Slot = "4", TargetType = "POINT", Damage = "10", HitDelayFrames = "24", CooldownSeconds = "8", UsesPerMatch = "3", Radius = "1.6", ControlType = "SLOW", SlowRatio = "0.30", SlowSeconds = "2.5" }),
     }
     local catalog = instance(_PlayerSkillCatalog)
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)) == true, "the four-row table of #134 loads: " .. catalog.ErrorMessage)
     local stun, knock, slow = catalog:GetSkillBySlot(2), catalog:GetSkillBySlot(3), catalog:GetSkillBySlot(4)
-    check(stun.TargetType == "POINT" and stun.Damage == 12 and stun.HitDelaySeconds == 0.45 and stun.CooldownSeconds == 12 and stun.UsesPerMatch == 2, "slot 2 numbers")
+    check(stun.TargetType == "POINT" and stun.Damage == 12 and stun.HitDelayFrames == 27 and math.abs(stun.HitDelaySeconds - 0.45) < 1e-9 and stun.CooldownSeconds == 12 and stun.UsesPerMatch == 2, "slot 2 numbers")
     check(stun.Radius == 1.4 and stun.ControlType == "STUN" and stun.StunSeconds == 1, "slot 2: radius 1.4 world units, stun 1 s")
     check(knock.Radius == 1.4 and knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8 and knock.UsesPerMatch == 2, "slot 3: knockback 0.8 world units")
     check(slow.Radius == 1.6 and slow.ControlType == "SLOW" and slow.SlowRatio == 0.30 and slow.SlowSeconds == 2.5 and slow.UsesPerMatch == 3, "slot 4: 30% slow as 0.30 for 2.5 s")
@@ -64,7 +76,7 @@ do
     end
     rejects("negative damage", { copyRow(base, { Damage = "-1" }) }, "Damage")
     rejects("fractional damage", { copyRow(base, { Damage = "12.5" }) }, "Damage")
-    rejects("negative hit delay", { copyRow(base, { HitDelaySeconds = "-0.1" }) }, "HitDelaySeconds")
+    rejects("negative hit delay", { copyRow(base, { HitDelayFrames = "-1" }) }, "HitDelayFrames")
     rejects("negative cooldown", { copyRow(base, { CooldownSeconds = "-1" }) }, "CooldownSeconds")
     rejects("no uses", { copyRow(base, { UsesPerMatch = "0" }) }, "UsesPerMatch")
     rejects("slot out of range", { copyRow(base, { Slot = "5" }) }, "Slot")
@@ -89,7 +101,8 @@ do
     rejects("slow seconds on a stun skill", { copyRow(base, { TargetType = "POINT", Radius = "1.4", ControlType = "STUN", StunSeconds = "1", SlowSeconds = "2" }) }, "SlowSeconds")
     rejects("a malformed icon RUID", { copyRow(base, { IconRUID = "icon" }) }, "IconRUID")
     rejects("a fractional number of uses", { copyRow(base, { UsesPerMatch = "1.5" }) }, "UsesPerMatch")
-    rejects("a hit delay that is not a number", { copyRow(base, { HitDelaySeconds = "soon" }) }, "HitDelaySeconds")
+    rejects("a hit delay that is not a number", { copyRow(base, { HitDelayFrames = "soon" }) }, "HitDelayFrames")
+    rejects("a fractional hit frame", { copyRow(base, { HitDelayFrames = "2.5" }) }, "HitDelayFrames")
     rejects("a cooldown that is not a number", { copyRow(base, { CooldownSeconds = "" }) }, "CooldownSeconds")
     rejects("duplicate slot", { base, copyRow(base, { SkillId = "skill_other" }) }, "Slot")
     rejects("duplicate id", { base, copyRow(base, { Slot = "2" }) }, "SkillId")
@@ -228,8 +241,8 @@ do
     local slowRuid, flashRuid = string.rep("a", 32), string.rep("b", 32)
     resourceTypes[slowRuid], resourceTypes[flashRuid] = ResourceType.AnimationClip, ResourceType.AnimationClip
     local rows = {
-        copyRow(base, { HitDelaySeconds = "1.5", CastEffectRUID = slowRuid, HitEffectRUID = flashRuid }),
-        copyRow(base, { SkillId = "skill_quick", Slot = "2", Damage = "5", HitDelaySeconds = "0.25", CooldownSeconds = "3", UsesPerMatch = "1", CastEffectRUID = "", HitEffectRUID = "" }),
+        copyRow(base, { HitDelayFrames = "90", PreHitEffectRUID = "", CastEffectRUID = slowRuid, HitEffectRUID = flashRuid }),
+        copyRow(base, { SkillId = "skill_quick", Slot = "2", Damage = "5", HitDelayFrames = "15", CooldownSeconds = "3", UsesPerMatch = "1", CastEffectRUID = "", HitEffectRUID = "" }),
     }
     local catalog = instance(_PlayerSkillCatalog)
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "two field skills load: " .. catalog.ErrorMessage)
@@ -299,6 +312,32 @@ do
     elapse(caster, 1)
     check(enemy.hp == 80 and enemy.effects == 1, "one hit and one hit effect, not two")
     check(#world.casts == 1, "still the one cast effect")
+end
+
+-- HIT FRAME: with a pre-hit effect the hit lands after that many of the clip's frames (their own delays); without one, frames are 1/60 s.
+do
+    local clipRuid = string.rep("6", 32)
+    resourceTypes[clipRuid] = ResourceType.AnimationClip
+    clipDelays[clipRuid] = { 0.1, 0.1, 0.2, 0.05 }
+    local function load(frames, ruid)
+        local catalog = instance(_PlayerSkillCatalog)
+        local ok = catalog:LoadFrom(dataset(SHIPPED.columns, { copyRow(SHIPPED.rows[1], { HitDelayFrames = frames, PreHitEffectRUID = ruid }) }))
+        return ok, catalog
+    end
+    local ok, catalog = load("3", clipRuid)
+    check(ok and math.abs(catalog:GetSkillBySlot(1).HitDelaySeconds - 0.4) < 1e-9, "3 frames of the clip: 0.1 + 0.1 + 0.2 s")
+    ok, catalog = load("0", clipRuid)
+    check(ok and catalog:GetSkillBySlot(1).HitDelaySeconds == 0, "0 frames: at the send")
+    ok, catalog = load("4", clipRuid)
+    check(ok and math.abs(catalog:GetSkillBySlot(1).HitDelaySeconds - 0.45) < 1e-9, "the whole clip is allowed")
+    ok, catalog = load("5", clipRuid)
+    check(ok == false and catalog.ErrorMessage:find("HitDelayFrames", 1, true), "past the clip's last frame is refused")
+    local missing = string.rep("5", 32)
+    resourceTypes[missing] = ResourceType.AnimationClip
+    ok, catalog = load("3", missing)
+    check(ok == false and catalog.ErrorMessage:find("PreHitEffectRUID", 1, true), "a clip that will not load is refused")
+    ok, catalog = load("30", "")
+    check(ok and math.abs(catalog:GetSkillBySlot(1).HitDelaySeconds - 0.5) < 1e-9, "no pre-hit effect: 60 FPS")
 end
 
 -- PRE-HIT: an effect near every living enemy while the skill is on its way; it follows the send, not the hit.

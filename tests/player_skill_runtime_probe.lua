@@ -86,7 +86,7 @@ local ok, detail = pcall(function()
     -- DATA: the shipped row is what the match loaded, and both players start with the full uses and no cooldown.
     local skill = catalog:GetSkillBySlot(1)
     assert(skill ~= nil and skill.SkillId == "skill_field_damage" and skill.TargetType == "FIELD" and skill.Damage == 20
-        and skill.HitDelaySeconds == 0.25 and skill.CooldownSeconds == 14 and skill.UsesPerMatch == 2, "the PlayerSkillData row loaded with the #134 values")
+        and skill.HitDelayFrames == 15 and skill.CooldownSeconds == 14 and skill.UsesPerMatch == 2, "the PlayerSkillData row loaded with the #134 values")
     for _, profile in ipairs({ home, away }) do
         local status = caster:GetStatus(profile, 1)
         assert(status.usesLeft == 2 and status.cooldownRemaining == 0 and status.sharedRemaining == 0, "a fresh match gives the full uses: " .. profile)
