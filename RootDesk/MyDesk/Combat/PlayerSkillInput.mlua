@@ -3,6 +3,7 @@ script PlayerSkillInput extends Logic
 
     property Entity skillBar = "22c1c3e8-b752-4da0-9181-3e888f4cc018"
     property integer SlotCount = 4
+    property number ReadyFlashSeconds = 0.28
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
@@ -38,11 +39,15 @@ script PlayerSkillInput extends Logic
             end
             if not isvalid(parts.Slot) then
                 ready = false
-            elseif self._T.buttonHandlers[slot] == nil then
-                self._T.buttonHandlers[slot] = parts.Slot:ConnectEvent(ButtonClickEvent, function(event) self:Cast(slot) end)
+            else
+                parts.restOutline = parts.Slot.SpriteGUIRendererComponent.OutlineColor
+                if self._T.buttonHandlers[slot] == nil then
+                    self._T.buttonHandlers[slot] = parts.Slot:ConnectEvent(ButtonClickEvent, function(event) self:Cast(slot) end)
+                end
             end
         end
         self._T.partsReady = ready
+        if ready then log("[VRF][PlayerSkillInput] visual slots ready=" .. tostring(self.SlotCount)) end
     end
 
     @ExecSpace("ClientOnly")
@@ -90,39 +95,78 @@ script PlayerSkillInput extends Logic
         for slot = 1, self.SlotCount do
             local view = self:BuildSlotView(slot, self._T.definition, self._T.state, now)
             self._T.views[slot] = view
-            self:ApplyView(slot, view)
+            self:ApplyView(slot, view, now)
         end
     end
 
     @ExecSpace("ClientOnly")
-    method void ApplyView(integer slot, table view)
-        -- Write only what changed since the last frame, so a countdown that is still the same second touches nothing.
-        local signature = table.concat({ view.name, view.icon, view.count, view.status, view.mask, view.cooldownText, view.exhaustedText }, "|")
-        if self._T.shown[slot] == signature then return end
-        self._T.shown[slot] = signature
+    method void ApplyView(integer slot, table view, number now)
+        -- Keep labels and images stable while the overlay updates between whole seconds.
         local parts = self._T.parts[slot]
         if parts == nil then return end
-        if isvalid(parts.Name) then parts.Name.TextGUIRendererComponent.Text = view.name end
-        if isvalid(parts.Count) then parts.Count.TextGUIRendererComponent.Text = view.hasSkill and ("x" .. view.count) or "" end
+        local previous = self._T.shown[slot]
+        self._T.shown[slot] = view
+        if isvalid(parts.Name) and (previous == nil or previous.name ~= view.name) then
+            parts.Name.TextGUIRendererComponent.Text = view.name
+        end
+        if isvalid(parts.Count) and (previous == nil or previous.count ~= view.count) then
+            parts.Count.TextGUIRendererComponent.Text = view.hasSkill and ("x" .. view.count) or ""
+            parts.Count:SetEnable(view.hasSkill)
+        end
         if isvalid(parts.Icon) then
-            local hasIcon = view.icon ~= ""
-            parts.Icon:SetEnable(hasIcon)
-            if hasIcon then
-                parts.Icon.SpriteGUIRendererComponent.ImageRUID = view.icon
-                local tone = view.status == "EXHAUSTED" and 0.5 or 1
+            if previous == nil or previous.icon ~= view.icon then
+                parts.Icon:SetEnable(view.icon ~= "")
+                if view.icon ~= "" then parts.Icon.SpriteGUIRendererComponent.ImageRUID = DataRef(view.icon) end
+            end
+            if previous == nil or previous.status ~= view.status then
+                local tone = view.mask == "GRAY" and 0.55 or 1
                 parts.Icon.SpriteGUIRendererComponent.Color = Color(tone, tone, tone, 1)
             end
         end
-        if isvalid(parts.Mask) then
-            parts.Mask:SetEnable(view.mask ~= "")
-            -- Cooling is a dark cover; used up or not built is a grey one, so a spent slot reads as grey whether or not it has a picture.
-            local tone = view.mask == "GRAY" and 0.55 or 0
-            parts.Mask.SpriteGUIRendererComponent.Color = Color(tone, tone, tone, view.mask == "GRAY" and 0.8 or 0.6)
-        end
-        if isvalid(parts.Cd) then
+        if isvalid(parts.Cd) and (previous == nil or previous.cooldownText ~= view.cooldownText or previous.exhaustedText ~= view.exhaustedText) then
             local text = view.status == "EXHAUSTED" and view.exhaustedText or view.cooldownText
-            parts.Cd:SetEnable(text ~= "")
             parts.Cd.TextGUIRendererComponent.Text = text
+            parts.Cd:SetEnable(text ~= "")
+        end
+        self:ApplyCooldownVisual(slot, parts, view, previous, now)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ApplyCooldownVisual(integer slot, table parts, table view, any previous, number now)
+        -- Normalize the sweep against the largest wait observed in this cooldown; only the server's readyAt drives time.
+        local fill = view.mask == "GRAY" and 1 or 0
+        local wasCooling = previous ~= nil and previous.status == "COOLDOWN"
+        if view.status == "COOLDOWN" then
+            view.cooldownSpan = math.max(view.remaining, wasCooling and previous.cooldownSpan or 0)
+            fill = view.remaining / view.cooldownSpan
+        end
+        view.maskFill = fill
+        if isvalid(parts.Mask) then
+            local sprite = parts.Mask.SpriteGUIRendererComponent
+            if previous == nil or previous.maskFill ~= fill then sprite.FillAmount = fill end
+            if previous == nil or previous.mask ~= view.mask then
+                sprite.Color = view.mask == "GRAY" and Color(0.17, 0.2, 0.24, 0.68) or Color(0.04, 0.06, 0.09, 0.76)
+                parts.Mask:SetEnable(view.mask ~= "")
+            end
+        end
+        if view.status == "COOLDOWN" and not wasCooling then
+            log("[VRF][PlayerSkillInput] cooldown sweep start slot=" .. tostring(slot) .. " fill=" .. tostring(fill))
+        end
+
+        if not isvalid(parts.Slot) then return end
+        local face = parts.Slot.SpriteGUIRendererComponent
+        if wasCooling and view.status == "READY" and self.ReadyFlashSeconds > 0 then
+            parts.flashEndsAt = now + self.ReadyFlashSeconds
+            log("[VRF][PlayerSkillInput] cooldown ready flash slot=" .. tostring(slot))
+        end
+        if parts.flashEndsAt ~= nil then
+            if previous == nil or view.status ~= "READY" or now >= parts.flashEndsAt then
+                parts.flashEndsAt = nil
+                face.OutlineColor = parts.restOutline
+            else
+                local fade = (parts.flashEndsAt - now) / self.ReadyFlashSeconds
+                face.OutlineColor = Color.Lerp(parts.restOutline, Color(1, 0.83, 0.48, 1), fade * fade)
+            end
         end
     end
 
@@ -213,6 +257,7 @@ script PlayerSkillInput extends Logic
         if remaining > 0 then
             view.status = "COOLDOWN"
             view.mask = "DARK"
+            view.remaining = remaining
             view.cooldownText = string.format("%d", math.ceil(remaining))
         else
             view.status = "READY"
