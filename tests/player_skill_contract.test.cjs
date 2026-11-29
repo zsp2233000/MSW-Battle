@@ -77,7 +77,8 @@ test('the caster owns the rules: shared second, own cooldown and uses start at t
 test('the slot buttons and the number keys are one operation, and the bar shows only while this client can cast', () => {
   const input = source(INPUT);
   const begin = body(input, 'OnBeginPlay');
-  assert.match(begin, /parts\.Slot:ConnectEvent\(ButtonClickEvent[^\n]*self:Cast\(pressed\)/, 'every slot button asks to cast its own slot');
+  assert.match(begin, /self:EnsureParts\(\)/);
+  assert.match(body(input, 'EnsureParts'), /parts\.Slot:ConnectEvent\(ButtonClickEvent[^\n]*self:Cast\(slot\)/, 'every slot button asks to cast its own slot');
   const keys = body(input, 'HandleKey');
   for (const slot of [1, 2, 3, 4]) {
     assert.match(keys, new RegExp(`KeyboardKey\\.Alpha${slot}[^\\n]*KeyboardKey\\.Keypad${slot}[^\\n]*self:Cast\\(${slot}\\)`), `the ${slot} key and its keypad key cast slot ${slot}`);
@@ -152,7 +153,7 @@ test('the server publishes the slots once and its own state after its accepted c
   const session = source(SESSION);
   for (const name of ['SkillBarDefinition', 'HomeSkillState', 'AwaySkillState']) assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
   assert.match(body(session, 'LoadPlayerSkills'), /self\.SkillBarDefinition = caster:BuildBarDefinition\(\)/);
-  assert.match(body(session, 'PublishSkillState'), /profile == self\.HomeProfile then self\.HomeSkillState = text else self\.AwaySkillState = text/);
+  assert.match(body(session, 'PublishSkillState'), /side == "PLAYER" then self\.HomeSkillState = text elseif side == "ENEMY" then self\.AwaySkillState = text/);
   assert.match(body(session, 'ResetPlayerSkills'), /self\.HomeSkillState = ""[^]*self\.AwaySkillState = ""/);
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
   const accepted = caster.slice(caster.indexOf('-- Accepted:'), caster.indexOf('return { accepted = true'));
@@ -177,4 +178,20 @@ test('the bar helpers carry their execution space, the client reads its side thr
   }
   assert.match(body(input, 'Refresh'), /session:SkillStateForProfile\(profile\)/);
   assert.match(body(input, 'Refresh'), /\[VRF\]\[PlayerSkillInput\] bar state=/, 'a changed state leaves a trace');
+});
+
+test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
+  const battle = UIBuilder.read('ui/BattleGroup.ui');
+  for (const slot of [1, 2, 3, 4]) {
+    const order = ['Slot', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd'].map(part => battle.find(`SkillBar/${part}${slot}`).jsonString.displayOrder);
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: button, icon, cover, then the texts, the countdown last`);
+  }
+  const input = source(INPUT);
+  const hide = body(input, 'SetBarEnabled');
+  assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}[^]*self\._T\.stateText = nil/, 'a hidden bar drops the views and texts of the last match');
+  assert.match(body(input, 'Cast'), /view == nil or view\.canRequest == false then return/, 'a press before the bar has drawn the new match sends nothing');
+  assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
+  assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
+  const session = source(SESSION);
+  assert.match(body(session, 'PublishSkillState'), /ParticipantSide\(profile\)/, 'the side comes from the one place that knows it');
 });

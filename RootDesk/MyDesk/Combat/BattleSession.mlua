@@ -439,7 +439,8 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method void PublishSkillState(string profile, string text)
         -- The state of one participant's bar goes to every client; each client reads the one of its own profile.
-        if profile == self.HomeProfile then self.HomeSkillState = text else self.AwaySkillState = text end
+        local side = self:ParticipantSide(profile)
+        if side == "PLAYER" then self.HomeSkillState = text elseif side == "ENEMY" then self.AwaySkillState = text end
     end
 
     method string SkillStateForProfile(string profile)

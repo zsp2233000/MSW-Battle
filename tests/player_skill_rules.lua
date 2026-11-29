@@ -412,7 +412,7 @@ do
     local definition = caster:BuildBarDefinition()
     local slot1 = SHIPPED.rows[1]
     check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1", "the definition lists slot, name, icon, uses a match and whether the skill can be cast: " .. definition)
-    check(caster:BuildStateText("home") == "1\t2\t1000.000", "a fresh player: two uses, ready now")
+    check(caster:BuildStateText("home") == "1\t2\t0.000", "a fresh player: two uses, ready now (a ready skill has no moment to wait for)")
     check(#world.published == 0, "nothing is published before a cast")
     check(caster:TryCast("home", 1).accepted == true, "cast")
     check(#world.published == 1 and world.published[1].profile == "home", "an accepted cast publishes the caster's state once")
@@ -422,7 +422,7 @@ do
     check(caster:BuildStateText("home") == "1\t1\t1014.000", "the ready moment does not move while time passes")
     check(caster:TryCast("home", 1).accepted == false, "the shared second refuses an immediate second press")
     check(#world.published == 1, "a refusal publishes nothing, so the bar keeps what the server last said")
-    check(caster:BuildStateText("away") == "1\t2\t1000.500", "the other player's state is their own")
+    check(caster:BuildStateText("away") == "1\t2\t0.000", "the other player's state is their own")
 end
 
 -- BAR SYNC: the ready moments are on the wall clock, the cooldowns on the battle clock; when the two drift apart (a stalled step) the bar is told again.
@@ -448,6 +448,17 @@ do
         caster:Advance(1 / 60)
     end
     check(#world.published == 2, "and it is quiet again once they agree")
+    -- Past the 14 s cooldown the skill is ready: that is told once, and an idle ready skill never makes the bar chatter after it.
+    for _ = 1, 60 * 12 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    check(#world.published == 3 and world.published[3].text == "1\t1\t0.000", "the end of the cooldown is told once: " .. tostring(world.published[3] and world.published[3].text))
+    for _ = 1, 60 * 30 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    check(#world.published == 3, "and then nothing for a whole idle half minute: " .. tostring(#world.published))
 end
 
 -- BAR CASTABLE: only a skill that is built can be requested; a point skill or a control effect is valid data and is shown, but marked not castable.

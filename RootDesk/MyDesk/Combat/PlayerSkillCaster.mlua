@@ -100,7 +100,9 @@ script PlayerSkillCaster extends Component
         for slot = 1, self._T.catalog.MaxSlot do
             local status = self:GetStatus(profile, slot)
             if status ~= nil then
-                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = now + math.max(status.cooldownRemaining, status.sharedRemaining) })
+                -- A skill with nothing to wait for has no moment to publish: 0 stays put, where "now" would move every second.
+                local wait = math.max(status.cooldownRemaining, status.sharedRemaining)
+                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = wait > 0 and now + wait or 0 })
             end
         end
         return rows
@@ -121,7 +123,9 @@ script PlayerSkillCaster extends Component
         -- Tell the bar this player's state, and remember what it was told so a drift can be noticed later.
         local player = self:EnsurePlayerState(profile)
         player.published = self:BuildStateRows(profile)
-        self._T.session:PublishSkillState(profile, self:BuildStateText(profile))
+        local text = self:BuildStateText(profile)
+        self._T.session:PublishSkillState(profile, text)
+        log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
     end
 
     @ExecSpace("ServerOnly")

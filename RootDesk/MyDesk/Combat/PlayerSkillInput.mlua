@@ -1,7 +1,7 @@
 @Logic
 script PlayerSkillInput extends Logic
 
-    property Entity skillBar = "affdb31f-56f2-45f7-83cd-d2f8806fd99b"
+    property Entity skillBar = "22c1c3e8-b752-4da0-9181-3e888f4cc018"
     property integer SlotCount = 4
 
     @ExecSpace("ClientOnly")
@@ -15,20 +15,31 @@ script PlayerSkillInput extends Logic
         self._T.definitionText = nil
         self._T.stateText = nil
         self._T.keyHandler = nil
+        self._T.partsReady = false
         self:SetBarEnabled(false)
-        for slot = 1, self.SlotCount do
-            local parts = {}
-            for _, name in ipairs({ "Aim", "Slot", "Icon", "Key", "Name", "Count", "Mask", "Cd" }) do
-                parts[name] = isvalid(self.skillBar) and self.skillBar:GetChildByName(name .. string.format("%d", slot), true) or nil
-            end
-            self._T.parts[slot] = parts
-            if isvalid(parts.Slot) then
-                local pressed = slot
-                self._T.buttonHandlers[slot] = parts.Slot:ConnectEvent(ButtonClickEvent, function(event) self:Cast(pressed) end)
-            end
-        end
+        self:EnsureParts()
         self._T.keyHandler = _InputService:ConnectEvent(KeyDownEvent, self.HandleKey)
         log("[VRF][PlayerSkillInput] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void EnsureParts()
+        -- Find the bar's parts and wire each slot button once; tried again on the next frame while a part is still missing (Maker imports the subtree late).
+        if self._T.partsReady or not isvalid(self.skillBar) then return end
+        local ready = true
+        for slot = 1, self.SlotCount do
+            local parts = {}
+            for _, name in ipairs({ "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
+                parts[name] = self.skillBar:GetChildByName(name .. string.format("%d", slot), true)
+            end
+            self._T.parts[slot] = parts
+            if not isvalid(parts.Slot) then
+                ready = false
+            elseif self._T.buttonHandlers[slot] == nil then
+                self._T.buttonHandlers[slot] = parts.Slot:ConnectEvent(ButtonClickEvent, function(event) self:Cast(slot) end)
+            end
+        end
+        self._T.partsReady = ready
     end
 
     @ExecSpace("ClientOnly")
@@ -57,12 +68,13 @@ script PlayerSkillInput extends Logic
     @ExecSpace("ClientOnly")
     method void Refresh(any session)
         -- Draw every slot from the two synced texts of this player's side and the server clock; the texts are parsed only when they change.
+        self:EnsureParts()
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
         local stateText = session:SkillStateForProfile(profile)
         if self._T.definitionText ~= session.SkillBarDefinition then
             self._T.definitionText = session.SkillBarDefinition
             self._T.definition = self:ParseBarDefinition(session.SkillBarDefinition)
-            log("[VRF][PlayerSkillInput] bar definition rows=" .. tostring(#self:SplitText(session.SkillBarDefinition, "\n")))
+            log("[VRF][PlayerSkillInput] bar definition=" .. (string.gsub(session.SkillBarDefinition, "\n", ";")))
         end
         if self._T.stateText ~= stateText then
             self._T.stateText = stateText
@@ -208,6 +220,13 @@ script PlayerSkillInput extends Logic
         -- Change the bar's visibility only when it changes.
         if self._T.barVisible == enabled then return end
         self._T.barVisible = enabled
+        if not enabled then
+            -- Nothing of one match may be read in the next: the next frame draws from the new match's texts, and a press waits for it.
+            self._T.views = {}
+            self._T.shown = {}
+            self._T.definitionText = nil
+            self._T.stateText = nil
+        end
         if isvalid(self.skillBar) then self.skillBar:SetEnable(enabled) end
         log("[VRF][PlayerSkillInput] bar visible=" .. tostring(enabled))
     end
@@ -231,7 +250,7 @@ script PlayerSkillInput extends Logic
         local session = self:GetCastableSession()
         if session == nil then return end
         local view = self._T.views ~= nil and self._T.views[slot] or nil
-        if view ~= nil and view.canRequest == false then return end
+        if view == nil or view.canRequest == false then return end
         log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
         session:RequestCastPlayerSkill(slot)
     end

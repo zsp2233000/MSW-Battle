@@ -4,8 +4,8 @@
 // Builds the bottom skill bar (#135, #136) in the existing BattleGroup UI file with the msw-ui-system UIBuilder, and nothing else: the HUD, the deployment panel
 // and the result panel keep their entities. The bar is four equal slots, 1 to 4 left to right, hidden until PlayerSkillInput finds the local player in a running
 // matched battle. Every part is a direct child of SkillBar (one level, so Maker imports it in one go), drawn in this order for each slot N:
-//   AimN (a bright ring behind the slot, shown by the later aiming ticket), SlotN (the only button), IconN, KeyN (top left), NameN (bottom), CountN (uses left,
-//   bottom right), MaskN (dark cover while cooling or used up), CdN (the seconds left, or the used-up word).
+//   AimN (a bright ring behind the slot, shown by the later aiming ticket), SlotN (the only button), IconN, MaskN (a cover while cooling, used up or not built; under the
+//   texts, so the key, name and count stay readable), KeyN (top left), NameN (bottom), CountN (uses left, bottom right), CdN (the seconds left, or the used-up word).
 // Only SlotN takes clicks: SkillBar and every other part let the battlefield input through. The look is the deployment panel's start button face, untinted.
 //
 //   node assets/battle/build_skill_bar.cjs
@@ -48,10 +48,10 @@ for (let slot = 1; slot <= SLOTS; slot++) {
     Colors: { ...button.Colors, NormalColor: white, HighlightedColor: white, PressedColor: white, SelectedColor: white, DisabledColor: white, ColorMultiplier: 1 },
   });
   b.sprite(`SkillBar/Icon${slot}`, { ...at(16, 6), rect_size: [64, 64], raycast: false, enable: false });
+  b.sprite(`SkillBar/Mask${slot}`, { ...at(0, 0), rect_size: [SLOT, SLOT], color: '#000000', alpha: 0.6, raycast: false, enable: false });
   b.text(`SkillBar/Key${slot}`, String(slot), { ...at(6, 34), rect_size: [26, 26], size: 24, bold: true, alignment: 4, ...textOptions });
   b.text(`SkillBar/Name${slot}`, `技能 ${slot}`, { ...at(0, -37), rect_size: [SLOT, 22], size: 16, alignment: 4, overflow: 1, ...textOptions });
   b.text(`SkillBar/Count${slot}`, '', { ...at(62, -15), rect_size: [30, 22], size: 20, bold: true, alignment: 4, ...textOptions });
-  b.sprite(`SkillBar/Mask${slot}`, { ...at(0, 0), rect_size: [SLOT, SLOT], color: '#000000', alpha: 0.6, raycast: false, enable: false });
   b.text(`SkillBar/Cd${slot}`, '', { ...at(0, 0), rect_size: [SLOT, SLOT], size: 36, bold: true, alignment: 4, enable: false, ...textOptions });
   for (const part of ['Key', 'Name', 'Count', 'Cd']) {
     b.patchComponent(`SkillBar/${part}${slot}`, 'MOD.Core.TextGUIRendererComponent', { RaycastTarget: false });
