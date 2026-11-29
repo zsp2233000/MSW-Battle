@@ -105,6 +105,7 @@ script PlayerSkillCaster extends Component
         if skill.CastEffectRUID ~= "" then
             session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
         end
+        if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
             .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt))
         return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }

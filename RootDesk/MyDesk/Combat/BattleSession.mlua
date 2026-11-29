@@ -1112,6 +1112,13 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method void PlaySkillCastSound(string profile, string soundRUID)
+        -- Play the cast sound at the caster's visible avatar for every viewer.
+        local view = self.Entity:GetComponent("script.BattleView")
+        if isvalid(view) then view:PlayCastSound(profile, soundRUID) end
+    end
+
+    @ExecSpace("ServerOnly")
     method void PlaySkillCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
         -- Show the cast effect on the caster's visible avatar in every viewer's own view.
         local view = self.Entity:GetComponent("script.BattleView")

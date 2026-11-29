@@ -106,6 +106,7 @@ script PlayerSkillCatalog extends Component
         self:ReadRUID(row, "IconRUID", skillId, nil, profile)
         self:ReadRUID(row, "CastEffectRUID", skillId, ResourceType.AnimationClip, profile)
         self:ReadRUID(row, "HitEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        self:ReadRUID(row, "CastSoundRUID", skillId, ResourceType.AudioClip, profile)
         if self.ErrorMessage ~= "" then return nil end
         profile.CastEffectOffsetX = 0
         profile.CastEffectOffsetY = 0
@@ -164,7 +165,7 @@ script PlayerSkillCatalog extends Component
         self._T.byId = {}
         if dataset == nil then return self:SetError("PlayerSkillData table unavailable") end
         local requiredColumns = {
-            "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID",
+            "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "CastSoundRUID",
             "TargetType", "Damage", "HitDelaySeconds", "CooldownSeconds", "UsesPerMatch",
             "Radius", "ControlType", "StunSeconds", "KnockbackDistance", "SlowRatio", "SlowSeconds",
         }

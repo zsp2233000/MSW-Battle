@@ -255,6 +255,38 @@ do
     _DataService = { GetTable = function(_, name) if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end return nil end }
 end
 
+-- CAST SOUND: heard at the caster's avatar in each viewer's own view, by the sides of the match only; blank plays nothing.
+do
+    local soundRuid = string.rep("b", 32)
+    local heard = {}
+    _SoundService = { PlaySoundAtPos = function(_, ruid, position, listener) table.insert(heard, { ruid = ruid, x = position.x, listener = listener }) end }
+    local function sounds(viewerProfile, homeAtX, awayAtX)
+        local match = newMatch()
+        local home = match:user("u-home", "home")
+        local away = match:user("u-away", "away")
+        local spectator = match:user("u-spectator", "spectator")
+        local shown = instance(_BattleView, match.map)
+        shown._T.avatars = { { entity = { TransformComponent = { WorldPosition = { x = homeAtX, y = 4.2, z = 0 } } } },
+            { entity = { TransformComponent = { WorldPosition = { x = awayAtX, y = 4.2, z = 0 } } } } }
+        match.map.components["script.BattleView"] = shown
+        _UserService.LocalPlayer = viewerProfile == "home" and home or (viewerProfile == "away" and away or spectator)
+        return match
+    end
+    local match = sounds("home", -6.5, 7.5)
+    match.session:PlaySkillCastSound("home", soundRuid)
+    check(#heard == 1 and heard[1].ruid == soundRuid and heard[1].x == -6.5 and heard[1].listener ~= nil, "the home viewer hears the home cast at the home avatar")
+    match.session:PlaySkillCastSound("away", soundRuid)
+    check(#heard == 2 and heard[2].x == 7.5, "and the opponent's at the opponent's avatar")
+    heard = {}
+    sounds("away", 7.5, -6.5).session:PlaySkillCastSound("home", soundRuid)
+    check(#heard == 1 and heard[1].x == 7.5, "the mirrored viewer hears it where it sees the avatar")
+    heard = {}
+    sounds("spectator", -6.5, 7.5).session:PlaySkillCastSound("home", soundRuid)
+    sounds("home", -6.5, 7.5).session:PlaySkillCastSound("home", "")
+    sounds("home", -6.5, 7.5).session:PlaySkillCastSound("someone-else", soundRuid)
+    check(#heard == 0, "a spectator, a blank RUID and a profile that is not a side hear nothing")
+end
+
 -- WHO: the sender decides who casts, and only a side of this match, standing in this room, during the battle.
 do
     local match = newMatch()

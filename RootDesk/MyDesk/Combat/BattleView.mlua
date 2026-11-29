@@ -159,6 +159,20 @@ script BattleView extends Component
             .. " serial=" .. tostring(serial) .. " position=" .. tostring(record.entity.TransformComponent.WorldPosition))
     end
 
+    @ExecSpace("Multicast")
+    method void PlayCastSound(string profile, string soundRUID)
+        -- Play a player skill's cast sound at the caster's visible avatar, heard by the viewers who are a side of the match.
+        if soundRUID == nil or soundRUID == "" then return end
+        if self:GetLocalFaction() == "" then return end
+        local session = self.Entity:GetComponent("script.BattleSession")
+        local side = session:ParticipantSide(profile)
+        local index = side == "PLAYER" and 1 or (side == "ENEMY" and 2 or 0)
+        local record = index > 0 and (self._T.avatars or {})[index] or nil
+        if record == nil or not isvalid(record.entity) then return end
+        _SoundService:PlaySoundAtPos(soundRUID, record.entity.TransformComponent.WorldPosition, _UserService.LocalPlayer, 1.0)
+        log("[VRF][BattleView] CAST_SOUND profile=" .. profile .. " ruid=" .. soundRUID)
+    end
+
     @ExecSpace("ClientOnly")
     method string UserIdForProfile(string profile)
         if profile == nil or profile == "" or _UserService.UserEntities == nil then return "" end

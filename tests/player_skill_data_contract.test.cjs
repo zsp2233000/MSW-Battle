@@ -24,7 +24,7 @@ test('PlayerSkillData is a server-only userdataset with its own id', () => {
 test('the table keeps stable id, key, presentation columns apart from the numbers the designer tunes, and the columns of all four skills', () => {
   const { header } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
   assert.deepEqual(header, [
-    'SkillId', 'Slot', 'DisplayName', 'IconRUID', 'CastEffectRUID', 'HitEffectRUID',
+    'SkillId', 'Slot', 'DisplayName', 'IconRUID', 'CastEffectRUID', 'HitEffectRUID', 'CastSoundRUID',
     'TargetType', 'Damage', 'HitDelaySeconds', 'CooldownSeconds', 'UsesPerMatch',
     'Radius', 'ControlType', 'StunSeconds', 'KnockbackDistance', 'SlowRatio', 'SlowSeconds',
   ]);
@@ -47,7 +47,7 @@ test('the first skill carries the #134 test values: field damage 20, hits after 
 
 test('the designer owns name and RUIDs: they may be blank, and a filled RUID is a 32 digit hex id', () => {
   for (const row of csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv').rows) {
-    for (const column of ['IconRUID', 'CastEffectRUID', 'HitEffectRUID']) {
+    for (const column of ['IconRUID', 'CastEffectRUID', 'HitEffectRUID', 'CastSoundRUID']) {
       assert.ok(row[column] === '' || /^[0-9a-f]{32}$/i.test(row[column]), `${row.SkillId} ${column}`);
     }
   }

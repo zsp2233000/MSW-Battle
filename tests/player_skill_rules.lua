@@ -91,6 +91,10 @@ do
     rejects("a cooldown that is not a number", { copyRow(base, { CooldownSeconds = "" }) }, "CooldownSeconds")
     rejects("duplicate slot", { base, copyRow(base, { SkillId = "skill_other" }) }, "Slot")
     rejects("duplicate id", { base, copyRow(base, { Slot = "2" }) }, "SkillId")
+    local clip = string.rep("f", 32)
+    resourceTypes[clip] = ResourceType.AnimationClip
+    rejects("a cast sound that is an animation clip", { copyRow(base, { CastSoundRUID = clip }) }, "CastSoundRUID")
+    rejects("a malformed cast sound RUID", { copyRow(base, { CastSoundRUID = "boom" }) }, "CastSoundRUID")
     rejects("RUID that is not 32 hex digits", { copyRow(base, { HitEffectRUID = "not-a-ruid" }) }, "HitEffectRUID")
     local sprite = string.rep("c", 32)
     resourceTypes[sprite] = ResourceType.Sprite
@@ -103,7 +107,7 @@ end
 
 -- A small battlefield of the shape the caster needs from the session: it knows the two sides of the match, its living units, and it applies the damage it is handed.
 local function battlefield(catalog)
-    local world = { active = true, units = {}, sides = { home = "PLAYER", away = "ENEMY" }, casts = {} }
+    local world = { active = true, units = {}, sides = { home = "PLAYER", away = "ENEMY" }, casts = {}, sounds = {} }
     function world:IsBattleActive() return self.active end
     function world:ParticipantSide(profile) return self.sides[profile] or "" end
     function world:GetLivingUnits(faction)
@@ -116,6 +120,7 @@ local function battlefield(catalog)
         target.effects = (target.effects or 0) + (effectRUID ~= "" and 1 or 0)
     end
     function world:PlaySkillCastEffect(profile, effectRUID, offsetX, offsetY) table.insert(self.casts, { profile = profile, ruid = effectRUID }) end
+    function world:PlaySkillCastSound(profile, soundRUID) table.insert(self.sounds, { profile = profile, ruid = soundRUID }) end
     function world:add(name, faction, hp)
         local unit = { name = name, faction = faction, hp = hp or 100 }
         table.insert(self.units, unit)
@@ -291,6 +296,21 @@ do
     elapse(caster, 1)
     check(enemy.hp == 80 and enemy.effects == 1, "one hit and one hit effect, not two")
     check(#world.casts == 1, "still the one cast effect")
+end
+
+-- SOUND: a cast sound plays once per accepted cast, for the caster's profile, and a blank one plays nothing.
+do
+    local soundRuid = string.rep("9", 32)
+    resourceTypes[soundRuid] = ResourceType.AudioClip
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, { copyRow(SHIPPED.rows[1], { CastSoundRUID = soundRuid }) })), "table with a cast sound: " .. catalog.ErrorMessage)
+    check(catalog:GetSkillBySlot(1).CastSoundRUID == soundRuid, "kept as written")
+    local world, caster = battlefield(catalog)
+    world:add("enemy", "ENEMY", 100)
+    check(caster:TryCast("home", 1).accepted == true and #world.sounds == 1 and world.sounds[1].profile == "home" and world.sounds[1].ruid == soundRuid, "the accepted cast plays its sound for the caster")
+    check(caster:TryCast("home", 1).accepted == false and #world.sounds == 1, "a refused press plays none")
+    local quiet = battlefield(shippedCatalog())
+    check(#quiet.sounds == 0, "a blank sound plays nothing")
 end
 
 -- NOT YET: a row whose behaviour is not built (a point skill, a control effect) is valid data but is never cast with a wrong, damage-only meaning.
