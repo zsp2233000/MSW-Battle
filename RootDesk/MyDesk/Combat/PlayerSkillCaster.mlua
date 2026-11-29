@@ -70,6 +70,32 @@ script PlayerSkillCaster extends Component
         }
     end
 
+    method string BuildBarDefinition()
+        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon and uses a match, tab separated, exactly as authored.
+        local rows = {}
+        for slot = 1, self._T.catalog.MaxSlot do
+            local skill = self._T.catalog:GetSkillBySlot(slot)
+            if skill ~= nil then
+                table.insert(rows, string.format("%d\t%s\t%s\t%d", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch))
+            end
+        end
+        return table.concat(rows, "\n")
+    end
+
+    method string BuildStateText(string profile)
+        -- One player's bar state: per slot the uses left and the moment (server elapsed seconds) the skill can really be cast again, the longer of the shared and the own wait.
+        local rows = {}
+        local now = _UtilLogic.ServerElapsedSeconds
+        for slot = 1, self._T.catalog.MaxSlot do
+            local status = self:GetStatus(profile, slot)
+            if status ~= nil then
+                local wait = math.max(status.cooldownRemaining, status.sharedRemaining)
+                table.insert(rows, string.format("%d\t%d\t%.3f", slot, status.usesLeft, now + wait))
+            end
+        end
+        return table.concat(rows, "\n")
+    end
+
     @ExecSpace("ServerOnly")
     method table Reject(string reason, string profile, integer slot)
         -- A refused input is reported and leaves every counter and cooldown as it was.
@@ -112,6 +138,8 @@ script PlayerSkillCaster extends Component
             end
         end
         if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
+        -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
+        session:PublishSkillState(profile, self:BuildStateText(profile))
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
             .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt))
         return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }

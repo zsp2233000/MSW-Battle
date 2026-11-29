@@ -136,6 +136,8 @@ local function battlefield(catalog)
     end
     function world:PlaySkillCastEffect(profile, effectRUID, offsetX, offsetY) table.insert(self.casts, { profile = profile, ruid = effectRUID }) end
     function world:PlaySkillPreHitEffect(target, effectRUID) target.pre = (target.pre or 0) + 1; target.preRuid = effectRUID end
+    world.published = {}
+    function world:PublishSkillState(profile, text) table.insert(self.published, { profile = profile, text = text }) end
     function world:PlaySkillCastSound(profile, soundRUID) table.insert(self.sounds, { profile = profile, ruid = soundRUID }) end
     function world:add(name, faction, hp)
         local unit = { name = name, faction = faction, hp = hp or 100 }
@@ -399,6 +401,49 @@ do
     check(caster:TryCast("home", 1).accepted == true, "the built skill still casts")
     caster:Advance(0.3)
     check(enemy.hp == 80, "and does its own plain damage")
+end
+
+-- BAR DATA: what the server publishes for the bottom bar. The definition is the table's slots (names and icons exactly as authored, blank stays blank); the state of a
+-- player is the uses left and the moment the skill can really be cast again (the longer of the shared and the own cooldown), on the server's clock.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000 }
+    local world, caster = battlefield(shippedCatalog())
+    world:add("enemy", "ENEMY", 1000)
+    local definition = caster:BuildBarDefinition()
+    local slot1 = SHIPPED.rows[1]
+    check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2", "the definition lists slot, name, icon and uses a match: " .. definition)
+    check(caster:BuildStateText("home") == "1\t2\t1000.000", "a fresh player: two uses, ready now")
+    check(#world.published == 0, "nothing is published before a cast")
+    check(caster:TryCast("home", 1).accepted == true, "cast")
+    check(#world.published == 1 and world.published[1].profile == "home", "an accepted cast publishes the caster's state once")
+    check(world.published[1].text == "1\t1\t1014.000", "one use gone, ready again after the own 14 s: " .. world.published[1].text)
+    caster:Advance(0.5)
+    _UtilLogic.ServerElapsedSeconds = 1000.5
+    check(caster:BuildStateText("home") == "1\t1\t1014.000", "the ready moment does not move while time passes")
+    check(caster:TryCast("home", 1).accepted == false, "the shared second refuses an immediate second press")
+    check(#world.published == 1, "a refusal publishes nothing, so the bar keeps what the server last said")
+    check(caster:BuildStateText("away") == "1\t2\t1000.500", "the other player's state is their own")
+end
+
+-- BAR VIEW: one slot as the client shows it, from the published texts and the server clock.
+do
+    local input = instance(_PlayerSkillInput)
+    local def = input:ParseBarDefinition("1\t天怒\ticonA\t2\n3\t\t\t1")
+    local function view(slot, stateText, now) return input:BuildSlotView(slot, def, input:ParseBarState(stateText), now) end
+    local ready = view(1, "", 100)
+    check(ready.hasSkill and ready.key == "1" and ready.name == "天怒" and ready.icon == "iconA", "a ready slot shows key, name and icon")
+    check(ready.status == "READY" and ready.count == "2" and ready.cooldownText == "", "full uses and no wait when nothing was cast")
+    local cooling = view(1, "1\t1\t114", 100.2)
+    check(cooling.status == "COOLDOWN" and cooling.count == "1" and cooling.cooldownText == "14", "cooling shows the wait rounded up: " .. cooling.cooldownText)
+    check(view(1, "1\t1\t114", 113.5).cooldownText == "1" and view(1, "1\t1\t114", 114).status == "READY", "the last fraction shows 1, and the wait ends at the ready moment")
+    local spent = view(1, "1\t0\t114", 100)
+    check(spent.status == "EXHAUSTED" and spent.count == "0" and spent.cooldownText == "" and spent.exhaustedText == "用完", "no uses: marked as used up with no countdown")
+    check(spent.canRequest == false and cooling.canRequest == true and ready.canRequest == true, "a used-up slot cannot send; a cooling one is left to the server")
+    local blank = view(3, "", 100)
+    check(blank.name == "技能 3" and blank.icon == "" and blank.key == "3" and blank.status == "READY" and blank.canRequest == true, "an empty name and icon keep the key and show the fallback name")
+    local none = view(2, "", 100)
+    check(none.hasSkill == false and none.canRequest == false, "a slot with no skill is empty and casts nothing")
+    check(view(1, "garbage", 100).status == "READY", "an unreadable state falls back to the full definition")
 end
 
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

@@ -393,4 +393,24 @@ do
     check(enemy.unit.Hp == 400, "and the old cast never lands")
 end
 
+-- BAR: the session publishes the slots once and each side's state after its own accepted cast; a reset empties it.
+do
+    local match = newMatch()
+    match:user("u-home", "home")
+    match:user("u-away", "away")
+    match:unit("home_1", "PLAYER", "monster_home", 400)
+    match:unit("away_1", "ENEMY", "monster_away", 400)
+    match:begin()
+    local session = match.session
+    check(session.SkillBarDefinition == match.session._T.skillCaster:BuildBarDefinition() and session.SkillBarDefinition ~= "", "the slots are published when the match loads its skills")
+    check(session.HomeSkillState == "" and session.AwaySkillState == "", "no state before a cast")
+    check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "home casts")
+    check(string.sub(session.HomeSkillState, 1, 3) == "1\t1" and session.AwaySkillState == "", "only the caster's side shows the spent use")
+    local published = session.HomeSkillState
+    check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == false and session.HomeSkillState == published, "a refusal leaves the published state as it was")
+    check(session:TryCastPlayerSkillForUser("u-away", 1).accepted == true and string.sub(session.AwaySkillState, 1, 3) == "1\t1", "the opponent's state is its own")
+    session:ResetRosterState()
+    check(session.HomeSkillState == "" and session.AwaySkillState == "", "a new roster empties both")
+end
+
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

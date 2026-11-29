@@ -27,6 +27,8 @@ CSV 是方便編輯與檢視的檔案；執行時讀取的是 Maker 中的 UserD
 - `BattleSession:LoadPlayerSkills` 只在配對對局載入這張表（`PlayerSkillCatalog:Load`）。欄位缺漏、重複的 `SkillId` 或 `Slot`、數值不合法（傷害為負、`Slot` 不在 1–4、半徑非正、`SlowRatio` 寫成 30 而不是 0.30…）、`TargetType` 或 `ControlType` 不認識、RUID 格式或類型不符，整張表載入失敗，戰鬥停止並記錄 `CONFIG_ERROR`（和 `MonsterData` 同一條路徑）；資料表不存在也一樣。客戶端不提供任何數值。
 - 選點技能和控場效果的列可以填、也會被檢查，但尚未實作：施放時會被拒絕（`UNSUPPORTED`），絕不當成純傷害施放。目前只有一列：`skill_field_damage`，每個敵方存活戰鬥單位 20 點、送出後 0.25 秒命中、個別冷卻 14 秒、每場 2 次。這是 #134 的初始測試值，不是最終平衡。名稱與四欄素材留空，請設計者填；修改後要同步到 Maker 的 `PlayerSkillData` UserDataSet，只改 CSV 不會改變已匯入的資料。
 
+底部技能列（`ui/BattleGroup.ui` 的 `SkillBar`，`PlayerSkillInput` 繪製）固定四格、依 `1`–`4` 排列，只在配對對局的戰鬥階段顯示給參戰者。每格顯示鍵位、圖示、名稱、剩餘次數；冷卻中蓋暗色遮罩並顯示離真正可施放的秒數（共同與個別冷卻較長者，無條件進位），次數用完顯示「用完」且按鈕與鍵都不送出；表內沒有該 `Slot` 的格子留空不施放。`DisplayName` 空白時名稱區顯示介面備援文字「技能 N」（不寫回 CSV）；`IconRUID` 空白時不顯示圖示。畫面只依伺服器同步的內容更新（`BattleSession` 的 `SkillBarDefinition`、`HomeSkillState`、`AwaySkillState`，只有被接受的施放才會更新），不憑本機輸入先扣次數或重開倒數，所以兩個近乎同時的輸入只會反映伺服器接受的那一次。每格的 `Aim` 亮框已留好，由後續選點票接上。
+
 施放入口是 `BattleSession:RequestCastPlayerSkill(slot)`（客戶端請求，施放者永遠是送出請求的玩家）和它呼叫的 `TryCastPlayerSkillForUser(userId, slot)`；規則在 `PlayerSkillCaster`，時鐘是戰鬥階段累積的步進時間（Maker 的 `BeginManualSimulation`／`AdvanceForTest` 同樣推進它）。驗收方式見 [tests/README.md](tests/README.md) 的「玩家技能 1（#135）」。
 
 ## 怪物圖鑑

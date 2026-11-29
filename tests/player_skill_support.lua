@@ -4,6 +4,7 @@ log = function() end
 log_error = function() end
 log_warning = function() end
 isvalid = function(value) return value ~= nil end
+_UtilLogic = { ServerElapsedSeconds = 1000 }
 ResourceType = { AnimationClip = "AnimationClip", Sprite = "Sprite", AudioClip = "AudioClip" }
 
 local checks = 0

@@ -13,7 +13,7 @@ local function await(predicate, tries)
 end
 local ok, detail = pcall(function()
     local bar = _EntityService:GetEntityByPath("/ui/BattleGroup/SkillBar")
-    local button = _EntityService:GetEntityByPath("/ui/BattleGroup/SkillBar/Skill1")
+    local button = _EntityService:GetEntityByPath("/ui/BattleGroup/SkillBar/Slot1")
     assert(isvalid(bar) and isvalid(button), "the authored skill bar exists: reopen Play if Maker has not imported it yet")
     if STEP == "LOBBY" then
         local player = _UserService.LocalPlayer
@@ -32,7 +32,9 @@ local ok, detail = pcall(function()
         assert(await(function() return _PlayerSkillInput:GetCastableSession() ~= nil end), "this client can cast")
         assert(await(function() return bar.Enable == true end), "the skill bar is shown during the battle")
         assert(button.Enable == true and button.ButtonComponent.Enable == true, "the first button can be pressed")
-        assert(button.TextGUIRendererComponent.Text == "1", "the button names its key")
+        assert(bar:GetChildByName("Key1").TextGUIRendererComponent.Text == "1", "the slot names its key")
+        assert(bar:GetChildByName("Count1").TextGUIRendererComponent.Text == "x2" or bar:GetChildByName("Count1").TextGUIRendererComponent.Text == "x1", "the slot shows the uses left: " .. bar:GetChildByName("Count1").TextGUIRendererComponent.Text)
+        assert(bar:GetChildByName("Name1").TextGUIRendererComponent.Text ~= "", "the slot shows a name, the table's or the fallback")
         local size = button.UITransformComponent.RectSize
         assert(size.x >= 88 and size.y >= 88, "a touch-sized button")
         local view = map:GetComponent("script.BattleView")

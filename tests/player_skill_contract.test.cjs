@@ -74,37 +74,56 @@ test('the caster owns the rules: shared second, own cooldown and uses start at t
   assert.match(body(caster, 'Advance'), /IsBattleActive\(\)[^]*self\._T\.pending = \{\}/, 'the battle ending drops what was waiting');
 });
 
-test('the bottom button and the 1 key are one operation, and the bar shows only while this client can cast', () => {
+test('the slot buttons and the number keys are one operation, and the bar shows only while this client can cast', () => {
   const input = source(INPUT);
-  assert.match(body(input, 'HandleSkill1Click'), /self:Cast\(1\)/);
-  assert.match(body(input, 'HandleKey'), /KeyboardKey\.Alpha1[^\n]*KeyboardKey\.Keypad1[^\n]*self:Cast\(1\)/);
+  const begin = body(input, 'OnBeginPlay');
+  assert.match(begin, /parts\.Slot:ConnectEvent\(ButtonClickEvent[^\n]*self:Cast\(pressed\)/, 'every slot button asks to cast its own slot');
+  const keys = body(input, 'HandleKey');
+  for (const slot of [1, 2, 3, 4]) {
+    assert.match(keys, new RegExp(`KeyboardKey\\.Alpha${slot}[^\\n]*KeyboardKey\\.Keypad${slot}[^\\n]*self:Cast\\(${slot}\\)`), `the ${slot} key and its keypad key cast slot ${slot}`);
+  }
   const cast = body(input, 'Cast');
   assert.match(cast, /self:GetCastableSession\(\)/);
+  assert.match(cast, /view\.canRequest == false then return/, 'a used-up or empty slot sends nothing');
   assert.match(cast, /session:RequestCastPlayerSkill\(slot\)/);
+  assert.doesNotMatch(cast, /usesLeft|UsesLeft/, 'the press deducts nothing: the bar changes only when the server publishes');
   const gate = body(input, 'GetCastableSession');
   for (const term of ['RequireMatchedFormations', 'session.Phase ~= "BATTLE"', 'session.Result ~= ""', 'ParticipantSide(player.PlayerComponent.ProfileCode) == ""']) {
     assert.ok(gate.includes(term), `the client gate checks ${term}`);
   }
   assert.match(input, /ConnectEvent\(KeyDownEvent, self\.HandleKey\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(KeyDownEvent/, 'the key is released with the session');
-  assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ButtonClickEvent/, 'and the button too');
+  assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ButtonClickEvent/, 'and the buttons too');
   assert.match(body(input, 'OnUpdate'), /SetBarEnabled\(session ~= nil\)/);
+  assert.match(body(input, 'OnUpdate'), /self:Refresh\(session\)/);
 });
 
-test('the authored bar sits at the bottom with a touch-sized first button, and the script points at exactly those entities', () => {
+test('the authored bar is four equal touch-sized slots at the bottom, only the buttons take clicks, and the script points at the bar', () => {
   const battle = UIBuilder.read('ui/BattleGroup.ui');
   const bar = battle.find('SkillBar');
   assert.ok(bar, 'SkillBar exists');
   assert.equal(bar.jsonString.enable, false, 'hidden until the script finds a castable battle');
   const frame = battle.getComponent('SkillBar', 'MOD.Core.UITransformComponent');
   assert.deepEqual([frame.AnchorsMin.y, frame.AnchorsMax.y], [0, 0], 'anchored to the bottom edge');
-  const button = battle.getComponent('SkillBar/Skill1', 'MOD.Core.UITransformComponent');
-  assert.ok(button.RectSize.x >= 88 && button.RectSize.y >= 88, 'a touch-sized button');
-  assert.ok(battle.hasComponent('SkillBar/Skill1', 'MOD.Core.ButtonComponent'));
-  assert.equal(battle.getComponent('SkillBar/Skill1', 'MOD.Core.TextGUIRendererComponent').Text, '1', 'it names its key');
+  assert.deepEqual([frame.AnchorsMin.x, frame.AnchorsMax.x], [0.5, 0.5], 'centred');
+  const xs = [];
+  for (const slot of [1, 2, 3, 4]) {
+    const button = battle.getComponent(`SkillBar/Slot${slot}`, 'MOD.Core.UITransformComponent');
+    assert.ok(button.RectSize.x >= 88 && button.RectSize.y >= 88, `slot ${slot} is touch sized`);
+    assert.equal(button.RectSize.x, 96, 'every slot is the same width');
+    xs.push(button.anchoredPosition ? button.anchoredPosition.x : button.AnchoredPosition.x);
+    assert.ok(battle.hasComponent(`SkillBar/Slot${slot}`, 'MOD.Core.ButtonComponent'));
+    assert.equal(battle.getComponent(`SkillBar/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
+    for (const part of ['Aim', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key']) assert.ok(battle.find(`SkillBar/${part}${slot}`), `${part}${slot} exists`);
+    // Only the button takes clicks: every other part lets the battlefield input through.
+    for (const part of ['Aim', 'Icon', 'Mask']) assert.equal(battle.getComponent(`SkillBar/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
+    for (const part of ['Key', 'Name', 'Count', 'Cd', 'Slot']) assert.equal(battle.getComponent(`SkillBar/${part}${slot}`, 'MOD.Core.TextGUIRendererComponent').RaycastTarget, false, `${part}${slot} text does not take clicks`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Cd']) assert.equal(battle.find(`SkillBar/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+  }
+  assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 104), [0, 0, 0, 0], 'four equal slots, 8 apart, in order');
+  assert.equal(battle.getComponent('SkillBar', 'MOD.Core.SpriteGUIRendererComponent'), null, 'the bar itself has no picture to catch input');
   const input = source(INPUT);
   assert.ok(input.includes(`property Entity skillBar = "${battle.getId('SkillBar')}"`), 'skillBar is the bar');
-  assert.ok(input.includes(`property Entity skill1Button = "${battle.getId('SkillBar/Skill1')}"`), 'skill1Button is the first button');
   const deployment = battle.find('DeploymentPanel').jsonString.displayOrder;
   assert.notEqual(battle.find('SkillBar').jsonString.displayOrder, deployment, 'a sibling slot of its own');
 });
@@ -129,12 +148,18 @@ test('the catalog asks for every column of the table, so a column added to the C
 });
 
 
-test('the first skill icon travels to the clients as a synced property and fills the button face, a blank one leaves the default', () => {
+test('the server publishes the slots once and its own state after its accepted cast, and the client draws only from those texts', () => {
   const session = source(SESSION);
-  assert.match(session, /@Sync property string Skill1IconRUID = ""/);
-  assert.match(body(session, 'LoadPlayerSkills'), /self.Skill1IconRUID = /, 'the server publishes the slot 1 icon when it loads the table');
-  const input = source(INPUT);
-  assert.match(body(input, 'ApplyIcon'), /skill1Button\.SpriteGUIRendererComponent\.ImageRUID = /);
-  assert.match(body(input, 'ApplyIcon'), /icon == ""/, 'a blank icon keeps the authored face');
-  assert.match(body(input, 'OnUpdate'), /self:ApplyIcon\(/);
+  for (const name of ['SkillBarDefinition', 'HomeSkillState', 'AwaySkillState']) assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
+  assert.match(body(session, 'LoadPlayerSkills'), /self\.SkillBarDefinition = caster:BuildBarDefinition\(\)/);
+  assert.match(body(session, 'PublishSkillState'), /profile == self\.HomeProfile then self\.HomeSkillState = text else self\.AwaySkillState = text/);
+  assert.match(body(session, 'ResetPlayerSkills'), /self\.HomeSkillState = ""[^]*self\.AwaySkillState = ""/);
+  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
+  const accepted = caster.slice(caster.indexOf('-- Accepted:'), caster.indexOf('return { accepted = true'));
+  assert.match(accepted, /session:PublishSkillState\(profile, self:BuildStateText\(profile\)\)/);
+  const reject = body(caster, 'Reject');
+  assert.doesNotMatch(reject, /PublishSkillState/, 'a refusal publishes nothing');
+  const refresh = body(source(INPUT), 'Refresh');
+  assert.match(refresh, /ProfileCode/, 'a client reads the state of its own profile');
+  assert.match(refresh, /_UtilLogic\.ServerElapsedSeconds/, 'the wait runs on the server clock');
 });

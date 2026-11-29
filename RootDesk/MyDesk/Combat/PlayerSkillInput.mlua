@@ -1,19 +1,31 @@
 @Logic
 script PlayerSkillInput extends Logic
 
-    property Entity skillBar = "5dec9dc3-77fe-4401-a5a6-3a39e1375fab"
-    property Entity skill1Button = "072731c2-3af2-48e6-9ca5-9e2810bb7e65"
+    property Entity skillBar = "affdb31f-56f2-45f7-83cd-d2f8806fd99b"
+    property integer SlotCount = 4
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
-        -- The bottom skill button and the number key are one operation: both ask the server to cast the slot's skill.
+        -- The slot buttons and the number keys are one operation: both ask the server to cast the slot's skill.
         self._T.barVisible = nil
-        self._T.iconApplied = nil
-        self._T.buttonHandler = nil
+        self._T.buttonHandlers = {}
+        self._T.parts = {}
+        self._T.shown = {}
+        self._T.views = {}
+        self._T.definitionText = nil
+        self._T.stateText = nil
         self._T.keyHandler = nil
         self:SetBarEnabled(false)
-        if isvalid(self.skill1Button) then
-            self._T.buttonHandler = self.skill1Button:ConnectEvent(ButtonClickEvent, self.HandleSkill1Click)
+        for slot = 1, self.SlotCount do
+            local parts = {}
+            for _, name in ipairs({ "Aim", "Slot", "Icon", "Key", "Name", "Count", "Mask", "Cd" }) do
+                parts[name] = isvalid(self.skillBar) and self.skillBar:GetChildByName(name .. string.format("%d", slot), true) or nil
+            end
+            self._T.parts[slot] = parts
+            if isvalid(parts.Slot) then
+                local pressed = slot
+                self._T.buttonHandlers[slot] = parts.Slot:ConnectEvent(ButtonClickEvent, function(event) self:Cast(pressed) end)
+            end
         end
         self._T.keyHandler = _InputService:ConnectEvent(KeyDownEvent, self.HandleKey)
         log("[VRF][PlayerSkillInput] ready")
@@ -26,29 +38,151 @@ script PlayerSkillInput extends Logic
             _InputService:DisconnectEvent(KeyDownEvent, self._T.keyHandler)
             self._T.keyHandler = nil
         end
-        if self._T.buttonHandler ~= nil and isvalid(self.skill1Button) then
-            self.skill1Button:DisconnectEvent(ButtonClickEvent, self._T.buttonHandler)
+        for slot, connection in pairs(self._T.buttonHandlers or {}) do
+            local parts = self._T.parts[slot]
+            if parts ~= nil and isvalid(parts.Slot) then parts.Slot:DisconnectEvent(ButtonClickEvent, connection) end
         end
-        self._T.buttonHandler = nil
+        self._T.buttonHandlers = {}
         self:SetBarEnabled(false)
     end
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
-        -- The skill button shows only while this client can cast: a participant of a matched battle, during its battle phase.
+        -- The bar shows only while this client can cast: a participant of a matched battle, during its battle phase. What it shows is the server's word.
         local session = self:GetCastableSession()
         self:SetBarEnabled(session ~= nil)
-        if session ~= nil then self:ApplyIcon(session.Skill1IconRUID) end
+        if session ~= nil then self:Refresh(session) end
     end
 
     @ExecSpace("ClientOnly")
-    method void ApplyIcon(string icon)
-        -- The designer's slot 1 icon replaces the button face; a blank one keeps the authored face.
-        if icon == nil or icon == "" or self._T.iconApplied == icon then return end
-        if not isvalid(self.skill1Button) or not isvalid(self.skill1Button.SpriteGUIRendererComponent) then return end
-        self.skill1Button.SpriteGUIRendererComponent.ImageRUID = icon
-        self._T.iconApplied = icon
-        log("[VRF][PlayerSkillInput] icon applied=" .. icon)
+    method void Refresh(any session)
+        -- Draw every slot from the two synced texts of this player's side and the server clock; the texts are parsed only when they change.
+        local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
+        local stateText = profile == session.HomeProfile and session.HomeSkillState or session.AwaySkillState
+        if self._T.definitionText ~= session.SkillBarDefinition then
+            self._T.definitionText = session.SkillBarDefinition
+            self._T.definition = self:ParseBarDefinition(session.SkillBarDefinition)
+        end
+        if self._T.stateText ~= stateText then
+            self._T.stateText = stateText
+            self._T.state = self:ParseBarState(stateText)
+        end
+        local now = _UtilLogic.ServerElapsedSeconds
+        for slot = 1, self.SlotCount do
+            local view = self:BuildSlotView(slot, self._T.definition, self._T.state, now)
+            self._T.views[slot] = view
+            self:ApplyView(slot, view)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ApplyView(integer slot, table view)
+        -- Write only what changed since the last frame, so a countdown that is still the same second touches nothing.
+        local signature = table.concat({ view.name, view.icon, view.count, view.status, view.cooldownText, view.exhaustedText }, "|")
+        if self._T.shown[slot] == signature then return end
+        self._T.shown[slot] = signature
+        local parts = self._T.parts[slot]
+        if parts == nil then return end
+        local covered = view.status ~= "READY"
+        if isvalid(parts.Name) then parts.Name.TextGUIRendererComponent.Text = view.name end
+        if isvalid(parts.Count) then parts.Count.TextGUIRendererComponent.Text = view.hasSkill and ("x" .. view.count) or "" end
+        if isvalid(parts.Icon) then
+            local hasIcon = view.icon ~= ""
+            parts.Icon:SetEnable(hasIcon)
+            if hasIcon then
+                parts.Icon.SpriteGUIRendererComponent.ImageRUID = view.icon
+                local tone = view.status == "EXHAUSTED" and 0.5 or 1
+                parts.Icon.SpriteGUIRendererComponent.Color = Color(tone, tone, tone, 1)
+            end
+        end
+        if isvalid(parts.Mask) then parts.Mask:SetEnable(covered) end
+        if isvalid(parts.Cd) then
+            local text = view.status == "EXHAUSTED" and view.exhaustedText or view.cooldownText
+            parts.Cd:SetEnable(text ~= "")
+            parts.Cd.TextGUIRendererComponent.Text = text
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetAiming(integer slot, boolean aiming)
+        -- The bright ring behind a slot, for the aiming state the point-skill ticket adds; nothing in this ticket turns it on.
+        local parts = self._T.parts ~= nil and self._T.parts[slot] or nil
+        if parts ~= nil and isvalid(parts.Aim) then parts.Aim:SetEnable(aiming) end
+    end
+
+    method table SplitText(string text, string separator)
+        -- Split on a one character separator and keep empty fields, so a blank name or icon stays a blank cell.
+        local parts = {}
+        local start = 1
+        while true do
+            local found, _ = string.find(text, separator, start, true)
+            if found == nil then
+                table.insert(parts, string.sub(text, start))
+                return parts
+            end
+            table.insert(parts, string.sub(text, start, found - 1))
+            start = found + 1
+        end
+    end
+
+    method table ParseBarDefinition(string text)
+        -- The server's slot rows (slot, name, icon, uses a match) by slot; a row that does not read is skipped.
+        local definition = {}
+        if text == nil or text == "" then return definition end
+        for _, line in ipairs(self:SplitText(text, "\n")) do
+            local cells = self:SplitText(line, "\t")
+            local slot = tonumber(cells[1])
+            local maxUses = tonumber(cells[4])
+            if slot ~= nil and maxUses ~= nil then
+                definition[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses }
+            end
+        end
+        return definition
+    end
+
+    method table ParseBarState(string text)
+        -- The server's state rows (slot, uses left, the moment the skill can be cast again) by slot; a row that does not read is skipped.
+        local state = {}
+        if text == nil or text == "" then return state end
+        for _, line in ipairs(self:SplitText(text, "\n")) do
+            local cells = self:SplitText(line, "\t")
+            local slot = tonumber(cells[1])
+            local usesLeft = tonumber(cells[2])
+            local readyAt = tonumber(cells[3])
+            if slot ~= nil and usesLeft ~= nil and readyAt ~= nil then
+                state[slot] = { usesLeft = usesLeft, readyAt = readyAt }
+            end
+        end
+        return state
+    end
+
+    method table BuildSlotView(integer slot, table definition, table state, number now)
+        -- Everything one slot shows, from the server's two texts and the server clock; nothing here comes from a local guess.
+        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", cooldownText = "", exhaustedText = "", canRequest = false }
+        local skill = definition[slot]
+        if skill == nil then return view end
+        local row = state[slot]
+        local usesLeft = row ~= nil and row.usesLeft or skill.maxUses
+        local readyAt = row ~= nil and row.readyAt or 0
+        view.hasSkill = true
+        view.name = skill.name ~= "" and skill.name or ("技能 " .. view.key)
+        view.icon = skill.icon
+        view.count = string.format("%d", usesLeft)
+        if usesLeft <= 0 then
+            view.status = "EXHAUSTED"
+            view.exhaustedText = "用完"
+            return view
+        end
+        -- A cooling slot still sends: the server judges the wait, so a press a hair early is refused there, not lost here.
+        view.canRequest = true
+        local remaining = readyAt - now
+        if remaining > 0 then
+            view.status = "COOLDOWN"
+            view.cooldownText = string.format("%d", math.ceil(remaining))
+        else
+            view.status = "READY"
+        end
+        return view
     end
 
     @ExecSpace("ClientOnly")
@@ -75,24 +209,24 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
-        -- The server decides: the client only asks, and only while it could be accepted at all.
+        -- The server decides: the client only asks, and only while it could be accepted at all. Nothing is deducted here; the bar changes when the server publishes.
         local session = self:GetCastableSession()
         if session == nil then return end
+        local view = self._T.views ~= nil and self._T.views[slot] or nil
+        if view ~= nil and view.canRequest == false then return end
         log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
         session:RequestCastPlayerSkill(slot)
-    end
-
-    @ExecSpace("ClientOnly")
-    method void HandleSkill1Click(ButtonClickEvent event)
-        -- The bottom button of the first slot.
-        self:Cast(1)
     end
 
     @ExecSpace("ClientOnly")
     method void HandleKey(KeyDownEvent event)
         -- The number key of a slot, top row or keypad.
         if event == nil then return end
-        if event.key == KeyboardKey.Alpha1 or event.key == KeyboardKey.Keypad1 then self:Cast(1) end
+        local key = event.key
+        if key == KeyboardKey.Alpha1 or key == KeyboardKey.Keypad1 then self:Cast(1)
+        elseif key == KeyboardKey.Alpha2 or key == KeyboardKey.Keypad2 then self:Cast(2)
+        elseif key == KeyboardKey.Alpha3 or key == KeyboardKey.Keypad3 then self:Cast(3)
+        elseif key == KeyboardKey.Alpha4 or key == KeyboardKey.Keypad4 then self:Cast(4) end
     end
 
 end
