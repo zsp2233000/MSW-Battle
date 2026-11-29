@@ -461,6 +461,30 @@ do
     check(#world.published == 3, "and then nothing for a whole idle half minute: " .. tostring(#world.published))
 end
 
+-- BAR SYNC, several slots: the shared second ends on the idle slots too, and that is told once, never every second.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000 }
+    local base = SHIPPED.rows[1]
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, {}), copyRow(base, { SkillId = "skill_second", Slot = "2", CooldownSeconds = "3" }) })), "two built skills load")
+    local world, caster = battlefield(catalog)
+    world:add("enemy", "ENEMY", 1000)
+    check(caster:TryCast("home", 1).accepted == true, "cast slot 1")
+    check(string.find(world.published[1].text, "\n2\t2\t1001.000", 1, true) ~= nil, "the idle slot waits for the shared second: " .. world.published[1].text)
+    for _ = 1, 60 * 20 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    local settled = #world.published
+    check(settled >= 2 and settled <= 3, "the end of the shared second and of the cooldown are told, a few times at most: " .. tostring(settled))
+    check(string.find(world.published[settled].text, "\n2\t2\t0.000", 1, true) ~= nil, "slot 2 reads ready")
+    for _ = 1, 60 * 30 do
+        _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+        caster:Advance(1 / 60)
+    end
+    check(#world.published == settled, "and nothing more while everything idles")
+end
+
 -- BAR CASTABLE: only a skill that is built can be requested; a point skill or a control effect is valid data and is shown, but marked not castable.
 do
     local base = SHIPPED.rows[1]

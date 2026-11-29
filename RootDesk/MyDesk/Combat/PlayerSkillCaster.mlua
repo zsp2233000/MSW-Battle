@@ -110,9 +110,15 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method string BuildStateText(string profile)
-        -- The rows as the bar reads them: slot, uses left and ready moment, tab separated, one line per slot.
+        -- The rows as the bar reads them.
+        return self:FormatStateRows(self:BuildStateRows(profile))
+    end
+
+    @ExecSpace("ServerOnly")
+    method string FormatStateRows(table rows)
+        -- Slot, uses left and ready moment, tab separated, one line per slot.
         local lines = {}
-        for _, row in ipairs(self:BuildStateRows(profile)) do
+        for _, row in ipairs(rows) do
             table.insert(lines, string.format("%d\t%d\t%.3f", row.slot, row.usesLeft, row.readyAt))
         end
         return table.concat(lines, "\n")
@@ -122,8 +128,10 @@ script PlayerSkillCaster extends Component
     method void PublishState(string profile)
         -- Tell the bar this player's state, and remember what it was told so a drift can be noticed later.
         local player = self:EnsurePlayerState(profile)
-        player.published = self:BuildStateRows(profile)
-        local text = self:BuildStateText(profile)
+        local rows = self:BuildStateRows(profile)
+        local text = self:FormatStateRows(rows)
+        player.published = {}
+        for _, row in ipairs(rows) do player.published[row.slot] = row end
         self._T.session:PublishSkillState(profile, text)
         log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
     end
@@ -135,8 +143,8 @@ script PlayerSkillCaster extends Component
             if player.published ~= nil then
                 local current = self:BuildStateRows(profile)
                 local drifted = false
-                for index, row in ipairs(current) do
-                    local old = player.published[index]
+                for _, row in ipairs(current) do
+                    local old = player.published[row.slot]
                     if old == nil or old.usesLeft ~= row.usesLeft or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then drifted = true end
                 end
                 if drifted then self:PublishState(profile) end
