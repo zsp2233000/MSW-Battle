@@ -4,7 +4,12 @@ script PlayerSkillInput extends Logic
     property Entity skillBar = "22c1c3e8-b752-4da0-9181-3e888f4cc018"
     property integer SlotCount = 4
     property number ReadyFlashSeconds = 0.28
+    property number RejectFlashSeconds = 0.32
+    property number FeedbackBannerSeconds = 1.4
     property number ConfirmTimeoutSeconds = 2
+    property string HoverSoundRUID = "159bf70a74634bfc8e91a29e527a4be5"
+    property string ClickSoundRUID = "972843e759204d3e9ad84e7d3fa94f83"
+    property number UiSoundVolume = 0.65
     @Description("The aiming ring: a bright outline with a faint fill, drawn at the radius of the skill in world units.")
     property string RingRUID = "bc38b01926b948d2a719bcd4bb9db883"
     @Description("Optional ring for a centre the field refuses. Blank: the ring above, tinted red.")
@@ -17,16 +22,26 @@ script PlayerSkillInput extends Logic
         -- The slot buttons and the number keys are one operation: both ask the server to cast the slot's skill.
         self._T.barVisible = nil
         self._T.buttonHandlers = {}
+        self._T.enterHandlers = {}
+        self._T.exitHandlers = {}
+        self._T.cancelButtonHandler = nil
         self._T.parts = {}
+        self._T.ui = {}
         self._T.shown = {}
         self._T.views = {}
         self._T.definitionText = nil
+        self._T.detailsText = nil
+        self._T.details = {}
         self._T.stateText = nil
         self._T.keyHandler = nil
         self._T.partsReady = false
         self._T.aim = nil
         self._T.serial = 0
         self._T.aimLit = {}
+        self._T.hoveredSlot = 0
+        self._T.lastRequestedSlot = 0
+        self._T.feedbackText = ""
+        self._T.feedbackUntil = 0
         self._T.ring = nil
         self:SetBarEnabled(false)
         self:EnsureParts()
@@ -36,13 +51,20 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void PlayUiSound(string ruid)
+        -- Play a lightweight client UI sound when the audio service is present.
+        if ruid == nil or ruid == "" or _SoundService == nil then return end
+        _SoundService:PlaySound(ruid, self.UiSoundVolume)
+    end
+
+    @ExecSpace("ClientOnly")
     method void EnsureParts()
-        -- Find the bar's parts and wire each slot button once; tried again on the next frame while a part is still missing (Maker imports the subtree late).
+        -- Find the bar's nested slot parts, aim banner, and hover tooltip once; retried next frame if Maker imported late.
         if self._T.partsReady or not isvalid(self.skillBar) then return end
         local ready = true
         for slot = 1, self.SlotCount do
             local parts = {}
-            for _, name in ipairs({ "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
+            for _, name in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Tag" }) do
                 parts[name] = self.skillBar:GetChildByName(name .. string.format("%d", slot), true)
             end
             self._T.parts[slot] = parts
@@ -56,15 +78,42 @@ script PlayerSkillInput extends Logic
                 if self._T.buttonHandlers[slot] == nil then
                     self._T.buttonHandlers[slot] = parts.Slot:ConnectEvent(ButtonClickEvent, function(event) self:Cast(slot) end)
                 end
+                if self._T.enterHandlers[slot] == nil then
+                    self._T.enterHandlers[slot] = parts.Slot:ConnectEvent(UITouchEnterEvent, function(event) self:OnSlotHoverEnter(slot) end)
+                end
+                if self._T.exitHandlers[slot] == nil then
+                    self._T.exitHandlers[slot] = parts.Slot:ConnectEvent(UITouchExitEvent, function(event) self:OnSlotHoverExit(slot) end)
+                end
             end
         end
+
+        local ui = self._T.ui or {}
+        ui.aimBanner = self.skillBar:GetChildByName("AimBanner", true)
+        ui.aimText = isvalid(ui.aimBanner) and ui.aimBanner:GetChildByName("AimText", true) or nil
+        ui.cancelWrap = isvalid(ui.aimBanner) and ui.aimBanner:GetChildByName("CancelWrap", true) or nil
+        ui.cancelAimBtn = isvalid(ui.aimBanner) and ui.aimBanner:GetChildByName("CancelAimBtn", true) or nil
+        ui.tooltip = self.skillBar:GetChildByName("Tooltip", true)
+        ui.tooltipTitle = isvalid(ui.tooltip) and ui.tooltip:GetChildByName("Title", true) or nil
+        ui.tooltipMeta = isvalid(ui.tooltip) and ui.tooltip:GetChildByName("Meta", true) or nil
+        ui.tooltipDesc = isvalid(ui.tooltip) and ui.tooltip:GetChildByName("Desc", true) or nil
+        self._T.ui = ui
+
+        if isvalid(ui.cancelAimBtn) and self._T.cancelButtonHandler == nil then
+            self._T.cancelButtonHandler = ui.cancelAimBtn:ConnectEvent(ButtonClickEvent, function(event)
+                if self:Cancel() then
+                    self:PlayUiSound(self.ClickSoundRUID)
+                    log("[VRF][PlayerSkillInput] CANCEL aim via button")
+                end
+            end)
+        end
+
         self._T.partsReady = ready
         if ready then log("[VRF][PlayerSkillInput] visual slots ready=" .. tostring(self.SlotCount)) end
     end
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
-        -- Release the input connections with the client session.
+        -- Release all input and UI event connections with the client session.
         if self._T.keyHandler ~= nil then
             _InputService:DisconnectEvent(KeyDownEvent, self._T.keyHandler)
             self._T.keyHandler = nil
@@ -78,7 +127,21 @@ script PlayerSkillInput extends Logic
             local parts = self._T.parts[slot]
             if parts ~= nil and isvalid(parts.Slot) then parts.Slot:DisconnectEvent(ButtonClickEvent, connection) end
         end
+        for slot, connection in pairs(self._T.enterHandlers or {}) do
+            local parts = self._T.parts[slot]
+            if parts ~= nil and isvalid(parts.Slot) then parts.Slot:DisconnectEvent(UITouchEnterEvent, connection) end
+        end
+        for slot, connection in pairs(self._T.exitHandlers or {}) do
+            local parts = self._T.parts[slot]
+            if parts ~= nil and isvalid(parts.Slot) then parts.Slot:DisconnectEvent(UITouchExitEvent, connection) end
+        end
+        if self._T.cancelButtonHandler ~= nil and self._T.ui ~= nil and isvalid(self._T.ui.cancelAimBtn) then
+            self._T.ui.cancelAimBtn:DisconnectEvent(ButtonClickEvent, self._T.cancelButtonHandler)
+        end
         self._T.buttonHandlers = {}
+        self._T.enterHandlers = {}
+        self._T.exitHandlers = {}
+        self._T.cancelButtonHandler = nil
         self:SetBarEnabled(false)
     end
 
@@ -92,11 +155,12 @@ script PlayerSkillInput extends Logic
         self:ExpireAim(_UtilLogic.ElapsedSeconds)
         if session ~= nil then self:Refresh(session) end
         self:ApplyAim(session)
+        self:UpdateTooltip()
     end
 
     @ExecSpace("ClientOnly")
     method void Refresh(any session)
-        -- Draw every slot from the two synced texts of this player's side and the server clock; the texts are parsed only when they change.
+        -- Draw every slot from the synced texts of this player's side and the server clock; the texts are parsed only when they change.
         self:EnsureParts()
         -- Drawing waits for every part: a slot drawn into a half imported bar would be remembered as done.
         if not self._T.partsReady then return end
@@ -106,6 +170,11 @@ script PlayerSkillInput extends Logic
             self._T.definitionText = session.SkillBarDefinition
             self._T.definition = self:ParseBarDefinition(session.SkillBarDefinition)
             log("[VRF][PlayerSkillInput] bar definition=" .. (string.gsub(session.SkillBarDefinition, "\n", ";")))
+        end
+        local detailsText = session.SkillBarDetails or ""
+        if self._T.detailsText ~= detailsText then
+            self._T.detailsText = detailsText
+            self._T.details = self:ParseBarDetails(detailsText)
         end
         if self._T.stateText ~= stateText then
             self._T.stateText = stateText
@@ -121,18 +190,67 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method table ResolveTagStyle(table view, any detail)
+        -- Pick a concise 2-char effect label and color pill so slots are immediately distinguishable at a glance.
+        local control = detail ~= nil and detail.controlType or "NONE"
+        if control == "STUN" then
+            return { text = "暈眩", color = Color(0.48, 0.30, 0.88, 0.94) }
+        elseif control == "KNOCKBACK" then
+            return { text = "擊退", color = Color(0.79, 0.29, 0.29, 0.94) }
+        elseif control == "SLOW" then
+            return { text = "緩速", color = Color(0.14, 0.50, 0.72, 0.94) }
+        elseif view.aims then
+            return { text = "範圍", color = Color(0.14, 0.55, 0.49, 0.94) }
+        end
+        return { text = "全場", color = Color(0.72, 0.42, 0.12, 0.94) }
+    end
+
+    @ExecSpace("ClientOnly")
     method void ApplyView(integer slot, table view, number now)
         -- Keep labels and images stable while the overlay updates between whole seconds.
         local parts = self._T.parts[slot]
         if parts == nil then return end
         local previous = self._T.shown[slot]
         self._T.shown[slot] = view
-        if isvalid(parts.Name) and (previous == nil or previous.name ~= view.name) then
-            parts.Name.TextGUIRendererComponent.Text = view.name
+        local detail = self._T.details ~= nil and self._T.details[slot] or nil
+
+        if isvalid(parts.Slot) and (previous == nil or previous.hasSkill ~= view.hasSkill) then
+            local btn = parts.Slot.ButtonComponent
+            if isvalid(btn) then btn.Enable = view.hasSkill end
         end
-        if isvalid(parts.Count) and (previous == nil or previous.count ~= view.count) then
+        if isvalid(parts.Name) and (previous == nil or previous.name ~= view.name or previous.status ~= view.status) then
+            parts.Name.TextGUIRendererComponent.Text = view.name
+            if view.status == "EXHAUSTED" or view.status == "UNAVAILABLE" then
+                parts.Name.TextGUIRendererComponent.FontColor = Color(0.72, 0.66, 0.60, 0.92)
+            else
+                parts.Name.TextGUIRendererComponent.FontColor = Color(0.96, 0.90, 0.80, 1)
+            end
+        end
+        if isvalid(parts.Tag) then
+            local style = view.hasSkill and self:ResolveTagStyle(view, detail) or nil
+            local tagText = style ~= nil and style.text or ""
+            if previous == nil or previous.tagText ~= tagText or previous.hasSkill ~= view.hasSkill then
+                view.tagText = tagText
+                parts.Tag:SetEnable(view.hasSkill)
+                if style ~= nil then
+                    parts.Tag.TextGUIRendererComponent.Text = style.text
+                    parts.Tag.SpriteGUIRendererComponent.Color = style.color
+                end
+            else
+                view.tagText = tagText
+            end
+        end
+        if isvalid(parts.Count) and (previous == nil or previous.count ~= view.count or previous.hasSkill ~= view.hasSkill) then
             parts.Count.TextGUIRendererComponent.Text = view.hasSkill and ("x" .. view.count) or ""
             parts.Count:SetEnable(view.hasSkill)
+            local label = parts.Count.TextGUIRendererComponent
+            if view.count == "0" then
+                label.FontColor = Color(0.68, 0.54, 0.54, 0.88)
+            elseif view.count == "1" then
+                label.FontColor = Color(1, 0.82, 0.4, 1)
+            else
+                label.FontColor = Color(1, 1, 1, 1)
+            end
         end
         if isvalid(parts.Icon) then
             if previous == nil or previous.icon ~= view.icon then
@@ -140,21 +258,32 @@ script PlayerSkillInput extends Logic
                 if view.icon ~= "" then parts.Icon.SpriteGUIRendererComponent.ImageRUID = DataRef(view.icon) end
             end
             if previous == nil or previous.status ~= view.status then
-                local tone = view.mask == "GRAY" and 0.55 or 1
+                local tone = view.mask == "GRAY" and 0.46 or 1
                 parts.Icon.SpriteGUIRendererComponent.Color = Color(tone, tone, tone, 1)
             end
         end
-        if isvalid(parts.Cd) and (previous == nil or previous.cooldownText ~= view.cooldownText or previous.exhaustedText ~= view.exhaustedText) then
-            local text = view.status == "EXHAUSTED" and view.exhaustedText or view.cooldownText
-            parts.Cd.TextGUIRendererComponent.Text = text
-            parts.Cd:SetEnable(text ~= "")
+        if isvalid(parts.Cd) then
+            local text = view.status == "EXHAUSTED" and view.exhaustedText or (view.displayCooldownText or view.cooldownText)
+            if previous == nil or previous.shownCdText ~= text or previous.status ~= view.status or previous.isSharedOnly ~= view.isSharedOnly then
+                local label = parts.Cd.TextGUIRendererComponent
+                label.Text = text
+                if view.status == "EXHAUSTED" then
+                    label.FontColor = Color(0.90, 0.60, 0.61, 0.95)
+                elseif view.isSharedOnly then
+                    label.FontColor = Color(0.82, 0.87, 0.94, 0.82)
+                else
+                    label.FontColor = Color(1, 1, 1, 1)
+                end
+                parts.Cd:SetEnable(text ~= "")
+            end
+            view.shownCdText = text
         end
         self:ApplyCooldownVisual(slot, parts, view, previous, now)
     end
 
     @ExecSpace("ClientOnly")
     method void ApplyCooldownVisual(integer slot, table parts, table view, any previous, number now)
-        -- Use the full server-provided cooldown even on the first frame after reconnect; previous frames only optimize redraws.
+        -- Use the full server-provided cooldown even on the first frame after reconnect; distinguish GCD vs own CD and animate ready/reject flashes.
         local fill = view.mask == "GRAY" and 1 or 0
         local wasCooling = previous ~= nil and previous.status == "COOLDOWN"
         if view.status == "COOLDOWN" then
@@ -164,8 +293,14 @@ script PlayerSkillInput extends Logic
         if isvalid(parts.Mask) then
             local sprite = parts.Mask.SpriteGUIRendererComponent
             if previous == nil or previous.maskFill ~= fill then sprite.FillAmount = fill end
-            if previous == nil or previous.mask ~= view.mask then
-                sprite.Color = view.mask == "GRAY" and Color(0.17, 0.2, 0.24, 0.68) or Color(0.04, 0.06, 0.09, 0.76)
+            if previous == nil or previous.mask ~= view.mask or previous.isSharedOnly ~= view.isSharedOnly then
+                if view.mask == "GRAY" then
+                    sprite.Color = Color(0.18, 0.15, 0.13, 0.72)
+                elseif view.isSharedOnly then
+                    sprite.Color = Color(0.09, 0.06, 0.04, 0.48)
+                else
+                    sprite.Color = Color(0.08, 0.05, 0.03, 0.76)
+                end
                 parts.Mask:SetEnable(view.mask ~= "")
             end
         end
@@ -175,30 +310,183 @@ script PlayerSkillInput extends Logic
 
         if not isvalid(parts.Slot) then return end
         local face = parts.Slot.SpriteGUIRendererComponent
+        local scaleTarget = isvalid(parts.SlotGroup) and parts.SlotGroup or parts.Slot
+        local transform = scaleTarget.UITransformComponent
         if wasCooling and view.status == "READY" and self.ReadyFlashSeconds > 0 then
             parts.flashEndsAt = now + self.ReadyFlashSeconds
             log("[VRF][PlayerSkillInput] cooldown ready flash slot=" .. tostring(slot))
         end
+
+        local clientNow = _UtilLogic.ElapsedSeconds
+        if parts.rejectFlashEndsAt ~= nil then
+            if clientNow >= parts.rejectFlashEndsAt then
+                parts.rejectFlashEndsAt = nil
+                face.OutlineColor = parts.restOutline
+            else
+                local fade = (parts.rejectFlashEndsAt - clientNow) / self.RejectFlashSeconds
+                face.OutlineColor = Color.Lerp(parts.restOutline, Color(0.96, 0.28, 0.28, 1), fade)
+                return
+            end
+        end
+
         if parts.flashEndsAt ~= nil then
             if previous == nil or view.status ~= "READY" or now >= parts.flashEndsAt then
                 parts.flashEndsAt = nil
                 face.OutlineColor = parts.restOutline
+                if isvalid(transform) then transform.UIScale = Vector3(1, 1, 1) end
             else
                 local fade = (parts.flashEndsAt - now) / self.ReadyFlashSeconds
                 face.OutlineColor = Color.Lerp(parts.restOutline, Color(1, 0.83, 0.48, 1), fade * fade)
+                if isvalid(transform) then
+                    local boost = 1 + 0.07 * math.sin(fade * math.pi)
+                    transform.UIScale = Vector3(boost, boost, 1)
+                end
             end
         end
     end
 
     @ExecSpace("ClientOnly")
     method void SetAiming(integer slot, boolean aiming)
-        -- The bright frame behind a slot, lit while that slot is being aimed.
+        -- The bright frame around a slot, lit while that slot is being aimed, with a gentle breathing glow.
         local parts = self._T.parts ~= nil and self._T.parts[slot] or nil
         if parts == nil or not isvalid(parts.Aim) then return end
-        if self._T.aimLit[slot] == aiming then return end
-        self._T.aimLit[slot] = aiming
-        parts.Aim:SetEnable(aiming)
-        log("[VRF][PlayerSkillInput] aim frame slot=" .. tostring(slot) .. " lit=" .. tostring(aiming))
+        if self._T.aimLit[slot] ~= aiming then
+            self._T.aimLit[slot] = aiming
+            parts.Aim:SetEnable(aiming)
+            log("[VRF][PlayerSkillInput] aim frame slot=" .. tostring(slot) .. " lit=" .. tostring(aiming))
+        end
+        if aiming then
+            local alpha = 0.78 + 0.22 * (0.5 + 0.5 * math.sin(_UtilLogic.ElapsedSeconds * 6))
+            parts.Aim.SpriteGUIRendererComponent.Color = Color(1, 0.84, 0.40, alpha)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void TriggerRejectFeedback(integer slot, string reason)
+        -- Flash the slot on refusal; the shared cooldown uses only the slot feedback, not a banner.
+        local parts = self._T.parts ~= nil and self._T.parts[slot] or nil
+        if parts ~= nil and self.RejectFlashSeconds > 0 then
+            parts.rejectFlashEndsAt = _UtilLogic.ElapsedSeconds + self.RejectFlashSeconds
+        end
+        if reason == "SHARED_COOLDOWN" then return end
+        local message = "無法施放技能"
+        if reason == "SKILL_COOLDOWN" then message = "技能冷卻中"
+        elseif reason == "NO_USES" then message = "本場使用次數已用完"
+        elseif reason == "BAD_POINT" then message = "目標位置超出可施放範圍"
+        elseif reason == "UNSUPPORTED" then message = "此技能尚未開放" end
+        self._T.feedbackText = message
+        self._T.feedbackUntil = _UtilLogic.ElapsedSeconds + self.FeedbackBannerSeconds
+    end
+
+    @ExecSpace("ClientOnly")
+    method void UpdateAimBanner(table aim, any judged)
+        -- Show aiming instructions + cancel button while aiming, or a brief refusal hint when idle.
+        local ui = self._T.ui
+        if ui == nil or not isvalid(ui.aimBanner) or not isvalid(ui.aimText) then return end
+        local bannerSprite = ui.aimBanner.SpriteGUIRendererComponent
+        local label = ui.aimText.TextGUIRendererComponent
+        if aim.mode == "AIMING" then
+            local view = self._T.views ~= nil and self._T.views[aim.slot] or nil
+            local skillName = view ~= nil and view.name ~= "" and view.name or ("技能 " .. tostring(aim.slot))
+            local invalid = judged ~= nil and judged.shown and not judged.valid
+            if invalid then
+                label.Text = "無法施放：請點擊戰場內可移動區域"
+                label.FontColor = Color(1, 0.58, 0.58, 1)
+                bannerSprite.OutlineColor = Color(0.92, 0.32, 0.32, 0.95)
+            else
+                label.Text = "瞄準中【" .. skillName .. "】　點擊戰場施放｜右鍵 / Esc 取消"
+                label.FontColor = Color(0.97, 0.91, 0.78, 1)
+                bannerSprite.OutlineColor = Color(0.93, 0.78, 0.56, 0.95)
+            end
+            if isvalid(ui.cancelWrap) then ui.cancelWrap:SetEnable(true) elseif isvalid(ui.cancelAimBtn) then ui.cancelAimBtn:SetEnable(true) end
+            ui.aimText.UITransformComponent.anchoredPosition = Vector2(-48, 0)
+            ui.aimBanner:SetEnable(true)
+            return
+        end
+        if self._T.feedbackUntil ~= nil and _UtilLogic.ElapsedSeconds < self._T.feedbackUntil and self._T.feedbackText ~= "" then
+            label.Text = self._T.feedbackText
+            label.FontColor = Color(1, 0.65, 0.65, 1)
+            bannerSprite.OutlineColor = Color(0.92, 0.34, 0.34, 0.92)
+            if isvalid(ui.cancelWrap) then ui.cancelWrap:SetEnable(false) elseif isvalid(ui.cancelAimBtn) then ui.cancelAimBtn:SetEnable(false) end
+            ui.aimText.UITransformComponent.anchoredPosition = Vector2(0, 0)
+            ui.aimBanner:SetEnable(true)
+            return
+        end
+        ui.aimBanner:SetEnable(false)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnSlotHoverEnter(integer slot)
+        -- Track hovered slot for the tooltip and play hover UI SFX when the slot holds a skill.
+        self._T.hoveredSlot = slot
+        local view = self._T.views ~= nil and self._T.views[slot] or nil
+        if view ~= nil and view.hasSkill then
+            self:PlayUiSound(self.HoverSoundRUID)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnSlotHoverExit(integer slot)
+        -- Clear hover state when the pointer leaves the currently hovered slot.
+        if self._T.hoveredSlot == slot then
+            self._T.hoveredSlot = 0
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method string BuildTooltipDescription(table view, any detail)
+        -- Format a concise Chinese combat summary from the synced definition and detail rows.
+        local targetText = view.aims and "對範圍內敵軍" or "對全場所有敵軍"
+        if detail == nil then
+            return targetText .. "施放技能效果"
+        end
+        local text = targetText .. "造成 " .. tostring(detail.damage) .. " 點傷害"
+        if detail.controlType == "STUN" then
+            text = text .. "，並暈眩 " .. string.format("%g", detail.primary) .. " 秒"
+        elseif detail.controlType == "KNOCKBACK" then
+            text = text .. "，並向外擊退 " .. string.format("%g", detail.primary) .. " 格"
+        elseif detail.controlType == "SLOW" then
+            local pct = math.floor(detail.primary * 100 + 0.5)
+            text = text .. "，並緩速 " .. tostring(pct) .. "%（" .. string.format("%g", detail.secondary) .. " 秒）"
+        end
+        return text
+    end
+
+    @ExecSpace("ClientOnly")
+    method void UpdateTooltip()
+        -- Show a hover info card above the hovered slot when idle; hide while aiming or when no skill is hovered.
+        local ui = self._T.ui
+        if ui == nil or not isvalid(ui.tooltip) then return end
+        local aim = self:GetAim()
+        local slot = self._T.hoveredSlot or 0
+        local view = slot > 0 and self._T.views ~= nil and self._T.views[slot] or nil
+        if not self._T.barVisible or aim.mode ~= "NONE" or view == nil or not view.hasSkill then
+            if ui.tooltip.Enable then ui.tooltip:SetEnable(false) end
+            return
+        end
+        local detail = self._T.details ~= nil and self._T.details[slot] or nil
+        if isvalid(ui.tooltipTitle) then
+            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name
+        end
+        if isvalid(ui.tooltipMeta) then
+            local scope = view.aims and ("指定範圍 (半徑 " .. string.format("%g", view.radius) .. ")") or "全場即時施放"
+            local cdPart = detail ~= nil and (" · 冷卻 " .. string.format("%g", detail.cooldown) .. " 秒") or ""
+            local usesPart = " · 剩餘 " .. tostring(view.count) .. " 次"
+            ui.tooltipMeta.TextGUIRendererComponent.Text = scope .. cdPart .. usesPart
+        end
+        if isvalid(ui.tooltipDesc) then
+            ui.tooltipDesc.TextGUIRendererComponent.Text = self:BuildTooltipDescription(view, detail)
+        end
+        local parts = self._T.parts ~= nil and self._T.parts[slot] or nil
+        local anchorEntity = parts ~= nil and (isvalid(parts.SlotGroup) and parts.SlotGroup or parts.Slot) or nil
+        if isvalid(anchorEntity) then
+            local slotX = anchorEntity.UITransformComponent.anchoredPosition.x
+            local clampedX = math.max(-78, math.min(78, slotX))
+            local tooltipTransform = ui.tooltip.UITransformComponent
+            -- Hover follows the slot horizontally; the authored top anchor keeps it above the bar.
+            tooltipTransform.anchoredPosition = Vector2(clampedX, tooltipTransform.anchoredPosition.y)
+        end
+        if not ui.tooltip.Enable then ui.tooltip:SetEnable(true) end
     end
 
     @ExecSpace("ClientOnly")
@@ -211,7 +499,7 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void ApplyAim(any session)
-        -- Draw the pointing: the lit frame of the aimed slot, and the ring under the cursor. Nothing here is sent; the state of the pointing decides what shows.
+        -- Draw the pointing: the lit frame of the aimed slot, the aim banner, and the ring under the cursor. Nothing here is sent; the state of the pointing decides what shows.
         local aim = self:GetAim()
         for slot = 1, self.SlotCount do self:SetAiming(slot, aim.mode ~= "NONE" and aim.slot == slot) end
         local judged = nil
@@ -219,6 +507,7 @@ script PlayerSkillInput extends Logic
             local world = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
             judged = self:JudgeCursor(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI())
         end
+        self:UpdateAimBanner(aim, judged)
         self:ShowRing(judged, aim)
     end
 
@@ -339,6 +628,29 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method table ParseBarDetails(string text)
+        -- Parse per-slot combat details (damage, cooldown, control type and values) published for the HUD tooltip and badges.
+        local details = {}
+        if text == nil or text == "" then return details end
+        for _, line in ipairs(self:SplitText(text, "\n")) do
+            local cells = self:SplitText(line, "\t")
+            local slot = tonumber(cells[1])
+            local damage = tonumber(cells[2])
+            local cooldown = tonumber(cells[3])
+            if slot ~= nil and damage ~= nil and cooldown ~= nil then
+                details[slot] = {
+                    damage = damage,
+                    cooldown = cooldown,
+                    controlType = cells[4] or "NONE",
+                    primary = tonumber(cells[5]) or 0,
+                    secondary = tonumber(cells[6]) or 0,
+                }
+            end
+        end
+        return details
+    end
+
+    @ExecSpace("ClientOnly")
     method table ParseBarState(string text)
         -- Read three-column state rows, then the tagged cooldown durations that accompany them.
         local state = {}
@@ -361,7 +673,7 @@ script PlayerSkillInput extends Logic
     @ExecSpace("ClientOnly")
     method table BuildSlotView(integer slot, table definition, table state, number now)
         -- Everything one slot shows, from the server's two texts and the server clock; nothing here comes from a local guess.
-        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", mask = "", cooldownText = "", exhaustedText = "", canRequest = false, aims = false, radius = 0 }
+        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", mask = "", cooldownText = "", displayCooldownText = "", exhaustedText = "", canRequest = false, aims = false, radius = 0, isSharedOnly = false }
         local skill = definition[slot]
         if skill == nil then return view end
         local row = state[slot]
@@ -394,6 +706,14 @@ script PlayerSkillInput extends Logic
             view.remaining = remaining
             view.cooldownDuration = row.cooldownDuration or 0
             view.cooldownText = string.format("%d", math.ceil(remaining))
+            local detail = self._T.details ~= nil and self._T.details[slot] or nil
+            local ownCd = detail ~= nil and detail.cooldown or 0
+            view.isSharedOnly = view.cooldownDuration > 0 and view.cooldownDuration <= 1.05 and (ownCd == 0 or ownCd > 1.5)
+            if remaining < 1 then
+                view.displayCooldownText = string.format("%.1f", remaining)
+            else
+                view.displayCooldownText = view.cooldownText
+            end
         else
             view.status = "READY"
         end
@@ -450,7 +770,7 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean Cancel()
-        -- Esc or the right button: the pointing ends without a use spent. A confirmation already sent is the server's to answer.
+        -- Esc, the right button, or the aim banner cancel button: the pointing ends without a use spent. A confirmation already sent is the server's to answer.
         local aim = self:GetAim()
         if aim.mode ~= "AIMING" then return false end
         aim.mode = "NONE"
@@ -475,12 +795,23 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnCastReply(string matchKey, integer serial, boolean accepted, string reason)
-        -- The server's word on the confirmation in flight: only that one, from the match it was sent in, ends the wait. An old or foreign answer opens nothing.
+        -- The server's word on a cast request: ends a matching confirmation in flight, and surfaces brief visual feedback on refusals.
         local aim = self:GetAim()
-        if aim.mode ~= "CONFIRMING" or aim.serial ~= serial or aim.matchKey ~= matchKey then return end
-        aim.mode = "NONE"
-        aim.slot = 0
-        log("[VRF][PlayerSkillInput] REPLY serial=" .. tostring(serial) .. " accepted=" .. tostring(accepted) .. " reason=" .. tostring(reason))
+        if aim.mode == "CONFIRMING" then
+            if aim.serial ~= serial or aim.matchKey ~= matchKey then return end
+            local slot = aim.slot
+            aim.mode = "NONE"
+            aim.slot = 0
+            if not accepted and reason ~= "" then
+                self:TriggerRejectFeedback(slot, reason)
+            end
+            log("[VRF][PlayerSkillInput] REPLY serial=" .. tostring(serial) .. " accepted=" .. tostring(accepted) .. " reason=" .. tostring(reason))
+            return
+        end
+        if serial == 0 and not accepted and reason ~= "" then
+            self:TriggerRejectFeedback(self._T.lastRequestedSlot or 0, reason)
+            log("[VRF][PlayerSkillInput] REPLY_FIELD accepted=false reason=" .. tostring(reason))
+        end
     end
 
     @ExecSpace("ClientOnly")
@@ -516,7 +847,16 @@ script PlayerSkillInput extends Logic
             self._T.views = {}
             self._T.shown = {}
             self._T.definitionText = nil
+            self._T.detailsText = nil
+            self._T.details = {}
             self._T.stateText = nil
+            self._T.hoveredSlot = 0
+            self._T.feedbackText = ""
+            self._T.feedbackUntil = 0
+            if self._T.ui ~= nil then
+                if isvalid(self._T.ui.aimBanner) then self._T.ui.aimBanner:SetEnable(false) end
+                if isvalid(self._T.ui.tooltip) then self._T.ui.tooltip:SetEnable(false) end
+            end
         end
         if isvalid(self.skillBar) then self.skillBar:SetEnable(enabled) end
         log("[VRF][PlayerSkillInput] bar visible=" .. tostring(enabled))
@@ -542,10 +882,18 @@ script PlayerSkillInput extends Logic
         if session == nil then return end
         local action = self:PressSlot(slot, session.MatchKey)
         if action.kind == "CAST_FIELD" then
+            self._T.lastRequestedSlot = slot
+            self:PlayUiSound(self.ClickSoundRUID)
             log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
             session:RequestCastPlayerSkill(slot)
         elseif action.kind == "AIM" then
+            self:PlayUiSound(self.ClickSoundRUID)
             log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(slot))
+        else
+            local view = self._T.views ~= nil and self._T.views[slot] or nil
+            if view ~= nil and view.hasSkill and view.status == "EXHAUSTED" then
+                self:TriggerRejectFeedback(slot, "NO_USES")
+            end
         end
     end
 
@@ -559,6 +907,7 @@ script PlayerSkillInput extends Logic
         local world = _UILogic:ScreenToWorldPosition(event.TouchPoint)
         local action = self:ConfirmAt(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI(event.TouchId), _UtilLogic.ElapsedSeconds)
         if action.kind == "SEND" then
+            self:PlayUiSound(self.ClickSoundRUID)
             log("[VRF][PlayerSkillInput] CONFIRM slot=" .. tostring(action.slot) .. " field=" .. tostring(action.x) .. "," .. tostring(action.y) .. " serial=" .. tostring(action.serial))
             session:RequestCastPlayerSkillAt(action.slot, action.x, action.y, action.serial)
         end
@@ -570,7 +919,10 @@ script PlayerSkillInput extends Logic
         if event == nil then return end
         local key = event.key
         if key == KeyboardKey.Escape or key == KeyboardKey.Mouse1 then
-            if self:Cancel() then log("[VRF][PlayerSkillInput] CANCEL aim") end
+            if self:Cancel() then
+                self:PlayUiSound(self.ClickSoundRUID)
+                log("[VRF][PlayerSkillInput] CANCEL aim")
+            end
             return
         end
         if key == KeyboardKey.Alpha1 or key == KeyboardKey.Keypad1 then self:Cast(1)

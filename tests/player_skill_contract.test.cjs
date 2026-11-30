@@ -102,7 +102,7 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
   assert.match(body(input, 'OnUpdate'), /self:Refresh\(session\)/);
 });
 
-test('the authored bar is four equal touch-sized slots at the bottom, only the buttons take clicks, and the script points at the bar', () => {
+test('the authored bar is four equal touch-sized nested slots at the bottom with tray, aim banner and tooltip, only buttons take clicks, and the script points at the bar', () => {
   const battle = UIBuilder.read('ui/BattleGroup.ui');
   const bar = battle.find('SkillBar');
   assert.ok(bar, 'SkillBar exists');
@@ -110,21 +110,32 @@ test('the authored bar is four equal touch-sized slots at the bottom, only the b
   const frame = battle.getComponent('SkillBar', 'MOD.Core.UITransformComponent');
   assert.deepEqual([frame.AnchorsMin.y, frame.AnchorsMax.y], [0, 0], 'anchored to the bottom edge');
   assert.deepEqual([frame.AnchorsMin.x, frame.AnchorsMax.x], [0.5, 0.5], 'centred');
+  assert.ok(battle.find('SkillBar/Tray'), 'tray backdrop exists');
+  assert.equal(battle.getComponent('SkillBar/Tray', 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, 'tray does not block clicks');
+  assert.ok(battle.find('SkillBar/AimBanner'), 'aim banner exists');
+  assert.equal(battle.find('SkillBar/AimBanner').jsonString.enable, false, 'aim banner starts hidden');
+  assert.ok(battle.hasComponent('SkillBar/AimBanner/CancelWrap/CancelAimBtn', 'MOD.Core.ButtonComponent'), 'aim banner carries a leaf cancel button');
+  assert.ok(battle.find('SkillBar/Tooltip'), 'tooltip exists');
+  assert.equal(battle.find('SkillBar/Tooltip').jsonString.enable, false, 'tooltip starts hidden');
+  assert.equal(battle.getComponent('SkillBar/Tooltip', 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, 'tooltip does not steal pointer exit');
   const xs = [];
   for (const slot of [1, 2, 3, 4]) {
-    const button = battle.getComponent(`SkillBar/Slot${slot}`, 'MOD.Core.UITransformComponent');
+    const groupPath = `SkillBar/SlotGroup${slot}`;
+    const slotPath = `${groupPath}/Slot${slot}`;
+    const group = battle.getComponent(groupPath, 'MOD.Core.UITransformComponent');
+    const button = battle.getComponent(slotPath, 'MOD.Core.UITransformComponent');
     assert.ok(button.RectSize.x >= 88 && button.RectSize.y >= 88, `slot ${slot} is touch sized`);
-    assert.equal(button.RectSize.x, 96, 'every slot is the same width');
-    xs.push(button.anchoredPosition ? button.anchoredPosition.x : button.AnchoredPosition.x);
-    assert.ok(battle.hasComponent(`SkillBar/Slot${slot}`, 'MOD.Core.ButtonComponent'));
-    assert.equal(battle.getComponent(`SkillBar/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
-    for (const part of ['Aim', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key']) assert.ok(battle.find(`SkillBar/${part}${slot}`), `${part}${slot} exists`);
-    // Only the button takes clicks: every other part lets the battlefield input through.
-    // The click lives on the sprite component (a text part carries one too; the text component itself has no such property).
-    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`SkillBar/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
-    for (const part of ['Aim', 'Icon', 'Mask', 'Cd']) assert.equal(battle.find(`SkillBar/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+    assert.equal(button.RectSize.x, 108, 'every slot is the same width');
+    xs.push(group.anchoredPosition ? group.anchoredPosition.x : group.AnchoredPosition.x);
+    assert.ok(battle.hasComponent(slotPath, 'MOD.Core.ButtonComponent'));
+    assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
+    assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.UITransformComponent').ActivePlatform, 1, 'hotkey badge is PC-only');
+    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key', 'Tag']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
+    // Only the leaf button takes clicks: every sibling part lets clicks fall through to the slot button / battlefield.
+    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Tag', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Tag', 'Count', 'Cd']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
   }
-  assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 104), [0, 0, 0, 0], 'four equal slots, 8 apart, in order');
+  assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 126), [0, 0, 0, 0], 'four equal 108px slots, 18px apart, in order');
   assert.equal(battle.getComponent('SkillBar', 'MOD.Core.SpriteGUIRendererComponent'), null, 'the bar itself has no picture to catch input');
   const input = source(INPUT);
   assert.ok(input.includes(`property Entity skillBar = "${battle.getId('SkillBar')}"`), 'skillBar is the bar');
@@ -186,8 +197,8 @@ test('the bar helpers carry their execution space, the client reads its side thr
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
   const battle = UIBuilder.read('ui/BattleGroup.ui');
   for (const slot of [1, 2, 3, 4]) {
-    const order = ['Slot', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd'].map(part => battle.find(`SkillBar/${part}${slot}`).jsonString.displayOrder);
-    assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: button, icon, cover, then the texts, the countdown last`);
+    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Tag', 'Count', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: aim glow behind button, icon, cover, then badges/labels, the countdown last`);
   }
   const input = source(INPUT);
   const hide = body(input, 'SetBarEnabled');

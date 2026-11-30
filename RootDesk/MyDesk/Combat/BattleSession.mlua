@@ -26,6 +26,7 @@ script BattleSession extends Component
     property boolean RequireMatchedFormations = false
     @Sync property string MatchKey = ""
     @Sync property string SkillBarDefinition = ""
+    @Sync property string SkillBarDetails = ""
     @Sync property string HomeSkillState = ""
     @Sync property string AwaySkillState = ""
     @Sync property string HomeProfile = ""
@@ -451,6 +452,7 @@ script BattleSession extends Component
         catalog:ResolveEffectOffsets(self._T.monsterCatalog)
         caster:Configure(catalog, self)
         self.SkillBarDefinition = caster:BuildBarDefinition()
+        self.SkillBarDetails = caster:BuildBarDetails()
         self._T.skillCaster = caster
         return true
     end
@@ -482,7 +484,10 @@ script BattleSession extends Component
     @ExecSpace("Server")
     method void RequestCastPlayerSkill(integer slot)
         -- A hotkey or button press from a client: who casts is the sender, never an argument.
-        self:TryCastPlayerSkillForUser(senderUserId, slot)
+        local result = self:TryCastPlayerSkillForUser(senderUserId, slot)
+        if result ~= nil and result.accepted == false then
+            self:ReceiveCastReply(self.MatchKey, 0, false, result.reason, senderUserId)
+        end
     end
 
     @ExecSpace("ServerOnly")

@@ -16,9 +16,9 @@ end
 local function run()
     local bar = _EntityService:GetEntityByPath("/ui/BattleGroup/SkillBar")
     assert(isvalid(bar), "skill bar imported")
-    local button = bar:GetChildByName("Slot1")
-    local count = bar:GetChildByName("Count1")
-    local cd = bar:GetChildByName("Cd1")
+    local button = bar:GetChildByName("Slot1", true)
+    local count = bar:GetChildByName("Count1", true)
+    local cd = bar:GetChildByName("Cd1", true)
     if STEP == "HIDDEN" or STEP == "EDITOR" then
         if STEP == "EDITOR" then
             assert(_UserService.LocalPlayer.CurrentMapName == "formationlobby", "start in the idle lobby")
@@ -42,7 +42,7 @@ local function run()
     assert(await(function() return bar.EnabledInHierarchy and button.EnabledInHierarchy end, 3), "slot 1 is visible")
     if STEP == "READY" then
         assert(await(function() return count.TextGUIRendererComponent.Text == "x2" and not cd.Enable end, 3), "fresh two uses and no cooldown")
-        assert(bar:GetChildByName("Name1").TextGUIRendererComponent.Text == "天怒", "same first skill")
+        assert(bar:GetChildByName("Name1", true).TextGUIRendererComponent.Text == "天怒", "same first skill")
     elseif STEP == "SPENT" then
         assert(await(function() return count.TextGUIRendererComponent.Text == "x1" and cd.EnabledInHierarchy end, 3), "spent one use and still cooling")
         local readyAt = tonumber(session:SkillStateForProfile(profile):match("^1\t1\t([^\n]+)"))

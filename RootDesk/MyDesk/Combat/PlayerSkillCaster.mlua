@@ -96,6 +96,29 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method string BuildBarDetails()
+        -- Extra per-slot combat info for the HUD tooltip and type badge: slot, damage, cooldown, control type, primary control value, secondary control value.
+        local rows = {}
+        for slot = 1, self._T.catalog.MaxSlot do
+            local skill = self._T.catalog:GetSkillBySlot(slot)
+            if skill ~= nil then
+                local primary, secondary = 0, 0
+                if skill.ControlType == "STUN" then
+                    primary = skill.StunSeconds or 0
+                elseif skill.ControlType == "KNOCKBACK" then
+                    primary = skill.KnockbackDistance or 0
+                elseif skill.ControlType == "SLOW" then
+                    primary = skill.SlowRatio or 0
+                    secondary = skill.SlowSeconds or 0
+                end
+                table.insert(rows, string.format("%d\t%d\t%g\t%s\t%g\t%g",
+                    slot, skill.Damage, skill.CooldownSeconds, skill.ControlType, primary, secondary))
+            end
+        end
+        return table.concat(rows, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
     method table BuildStateRows(string profile)
         -- Publish the deadline and full duration of whichever cooldown ends last, so a rebuilt HUD draws the same sweep.
         local rows = {}
