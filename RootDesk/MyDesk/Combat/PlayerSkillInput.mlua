@@ -154,12 +154,11 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void ApplyCooldownVisual(integer slot, table parts, table view, any previous, number now)
-        -- Normalize the sweep against the largest wait observed in this cooldown; only the server's readyAt drives time.
+        -- Use the full server-provided cooldown even on the first frame after reconnect; previous frames only optimize redraws.
         local fill = view.mask == "GRAY" and 1 or 0
         local wasCooling = previous ~= nil and previous.status == "COOLDOWN"
         if view.status == "COOLDOWN" then
-            view.cooldownSpan = math.max(view.remaining, wasCooling and previous.cooldownSpan or 0)
-            fill = view.remaining / view.cooldownSpan
+            fill = view.cooldownDuration > 0 and math.min(1, view.remaining / view.cooldownDuration) or 1
         end
         view.maskFill = fill
         if isvalid(parts.Mask) then
@@ -171,7 +170,7 @@ script PlayerSkillInput extends Logic
             end
         end
         if view.status == "COOLDOWN" and not wasCooling then
-            log("[VRF][PlayerSkillInput] cooldown sweep start slot=" .. tostring(slot) .. " fill=" .. tostring(fill))
+            log("[VRF][PlayerSkillInput] cooldown sweep start slot=" .. tostring(slot) .. " fill=" .. tostring(fill) .. " duration=" .. tostring(view.cooldownDuration))
         end
 
         if not isvalid(parts.Slot) then return end
@@ -341,16 +340,19 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method table ParseBarState(string text)
-        -- The server's state rows (slot, uses left, the moment the skill can be cast again) by slot; a row that does not read is skipped.
+        -- Read three-column state rows, then the tagged cooldown durations that accompany them.
         local state = {}
         if text == nil or text == "" then return state end
         for _, line in ipairs(self:SplitText(text, "\n")) do
             local cells = self:SplitText(line, "\t")
-            local slot = tonumber(cells[1])
-            local usesLeft = tonumber(cells[2])
-            local readyAt = tonumber(cells[3])
-            if slot ~= nil and usesLeft ~= nil and readyAt ~= nil then
-                state[slot] = { usesLeft = usesLeft, readyAt = readyAt }
+            if cells[1] == "D" then
+                local slot = tonumber(cells[2])
+                if slot ~= nil and state[slot] ~= nil then state[slot].cooldownDuration = tonumber(cells[3]) or 0 end
+            else
+                local slot = tonumber(cells[1])
+                local usesLeft = tonumber(cells[2])
+                local readyAt = tonumber(cells[3])
+                if slot ~= nil and usesLeft ~= nil and readyAt ~= nil then state[slot] = { usesLeft = usesLeft, readyAt = readyAt } end
             end
         end
         return state
@@ -390,6 +392,7 @@ script PlayerSkillInput extends Logic
             view.status = "COOLDOWN"
             view.mask = "DARK"
             view.remaining = remaining
+            view.cooldownDuration = row.cooldownDuration or 0
             view.cooldownText = string.format("%d", math.ceil(remaining))
         else
             view.status = "READY"

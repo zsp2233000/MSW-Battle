@@ -171,6 +171,7 @@ script BattleSession extends Component
         -- Advance the live server simulation without bypassing native movement or hit resolution.
         self:DisableDefaultPlayer()
         if self._T.initialized ~= true then return end
+        if self.Phase == "ABORTED" or self:AbortIfRoomEmpty("") then return end
         if self.Phase == "RESULT" then self:PublishExperienceResults() end
         if self._T.manualSimulation == true then return end
         if self.Phase == "CONFIG_ERROR" then self:CheckConfigurationReentry() end
@@ -182,10 +183,7 @@ script BattleSession extends Component
         -- Release session-only references when the map instance ends.
         for _, operation in pairs(self._T.settlements or {}) do _MonsterLevelStorage:Finish(operation, "FAILED") end
         if self.RequireMatchedFormations and self.Phase ~= "RESULT" and self.Phase ~= "ABORTED" then
-            self.Phase = "ABORTED"
-            self.Result = ""
-            self._T.resultEntered = true
-            log("[VRF][MatchedBattle] aborted match=" .. self.MatchKey .. " reason=ROOM_RECLAIMED")
+            self:MarkMatchAborted("ROOM_RECLAIMED")
         end
         self:ClearConfigurationUsers()
         self:ClearUnits()
@@ -199,6 +197,33 @@ script BattleSession extends Component
         self._T.initialized = false
         self._T.manualSimulation = false
         log("[VRF][BattleCleanup] match=" .. self.MatchKey .. " units=0 pending=0 subscriptions=0")
+    end
+
+    @ExecSpace("ServerOnly")
+    method void MarkMatchAborted(string reason)
+        -- An aborted match has no result and cannot enter settlement.
+        self.Phase = "ABORTED"
+        self.Result = ""
+        self._T.resultEntered = true
+        log("[VRF][MatchedBattle] aborted match=" .. self.MatchKey .. " reason=" .. reason)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean AbortIfRoomEmpty(string leavingUserId)
+        -- An actual leave can arrive before the engine removes the entity. A disconnect alone keeps the room alive.
+        if self._T.initialized ~= true or not self.RequireMatchedFormations or self.MatchKey == "" or not self:IsBattleActive() then return false end
+        local users = _UserService.UserEntities
+        local count = users.Count
+        if count > 0 and (count ~= 1 or leavingUserId == "" or not users:ContainsKey(leavingUserId)) then return false end
+        self:MarkMatchAborted("ROOM_EMPTY")
+        self._T.pendingDamage = {}
+        self._T.pendingKnockbacks = {}
+        self:ResetPlayerSkills()
+        for _, record in ipairs(self._T.units) do
+            if isvalid(record.unit) then record.unit:StopForResult() end
+        end
+        self:RefreshSnapshot()
+        return true
     end
 
     @ExecSpace("ServerOnly")
@@ -263,9 +288,10 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
     handler HandleConfigurationUserLeave(UserLeaveEvent event)
-        -- Keep departure evidence when a player exits the surviving world instance.
+        -- Record actual departure for configuration recovery and stop an empty match before room reclamation.
         local record = (self._T.configurationUsers or {})[event.UserId]
         if record ~= nil then record.departed = true; record.disconnected = true end
+        if event.UserId ~= nil then self:AbortIfRoomEmpty(event.UserId) end
     end
 
     @ExecSpace("ServerOnly")
@@ -438,8 +464,9 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void PublishSkillState(string profile, string text)
-        -- The state of one participant's bar goes to every client; each client reads the one of its own profile.
+    method void PublishSkillState(string profile, string text, string cooldownRows)
+        -- Replicate the deadlines and their durations together; each client selects its own side's snapshot.
+        if cooldownRows ~= "" then text = text .. "\n" .. cooldownRows end
         local side = self:ParticipantSide(profile)
         if side == "PLAYER" then self.HomeSkillState = text elseif side == "ENEMY" then self.AwaySkillState = text end
     end

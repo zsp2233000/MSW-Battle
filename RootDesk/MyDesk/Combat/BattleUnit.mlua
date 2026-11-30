@@ -28,6 +28,8 @@ script BattleUnit extends Component
     @Sync property integer HitEffectSerial = 0
     @Sync property string LastHitEffectRUID = ""
     @Sync property boolean KnockbackActive = false
+    @Sync property boolean SlowActive = false
+    @Sync property boolean StunActive = false
     @Sync property boolean AttackPoiseActive = false
 
     property number MoveSpeed = 2.0

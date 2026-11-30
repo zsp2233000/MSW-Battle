@@ -2,8 +2,8 @@
 script BattleUnitMotion extends Component
 
     @ExecSpace("ServerOnly")
-    method void Configure(BattleUnit unit, BattleSession session)
-        -- Bind the actor and the sole roster owner, resetting motion on every configuration.
+    method void Configure(BattleUnit unit, any session)
+        -- Bind the actor and roster owner; Maker cannot resolve a BattleSession parameter here.
         self._T.unit = unit
         self._T.session = session
         self:Stop()
@@ -23,9 +23,15 @@ script BattleUnitMotion extends Component
         -- Slow and stun time elapse on their own clocks, even when hit stop, an attack, knockback or the other effect prevents pursuit.
         if self._T.slowRemaining ~= nil then
             self._T.slowRemaining = self:CountDown(self._T.slowRemaining, delta, "SLOW_EXPIRED")
-            if self._T.slowRemaining == nil then self._T.slowRatio = nil end
+            if self._T.slowRemaining == nil then
+                self._T.slowRatio = nil
+                unit.SlowActive = false
+            end
         end
-        if self._T.stunRemaining ~= nil then self._T.stunRemaining = self:CountDown(self._T.stunRemaining, delta, "STUN_EXPIRED") end
+        if self._T.stunRemaining ~= nil then
+            self._T.stunRemaining = self:CountDown(self._T.stunRemaining, delta, "STUN_EXPIRED")
+            if self._T.stunRemaining == nil then unit.StunActive = false end
+        end
         self:SettleKnockback()
         self:AdvancePursuit(delta)
         self:AdvanceKnockback(delta)
@@ -46,6 +52,8 @@ script BattleUnitMotion extends Component
         -- Replace the pursuit modifier rather than multiplying it, and never shorten the remaining time.
         self._T.slowRatio = ratio
         self._T.slowRemaining = math.max(self._T.slowRemaining or 0, duration)
+        local unit = self._T.unit
+        if isvalid(unit) then unit.SlowActive = true end
         log("[VRF][BattleUnitMotion] SLOW_APPLIED " .. self.Entity.Name .. " ratio=" .. tostring(ratio))
     end
 
@@ -62,6 +70,8 @@ script BattleUnitMotion extends Component
     method void ApplyStun(number duration)
         -- Hold pursuit and new strikes from this step on; a repeat keeps the later end rather than adding a second stun.
         self._T.stunRemaining = math.max(self._T.stunRemaining or 0, duration)
+        local unit = self._T.unit
+        if isvalid(unit) then unit.StunActive = true end
         self:HoldStunned()
         log("[VRF][BattleUnitMotion] STUN_APPLIED " .. self.Entity.Name .. " seconds=" .. tostring(duration))
     end
@@ -153,6 +163,8 @@ script BattleUnitMotion extends Component
         if isvalid(unit) then
             unit.CurrentTargetName = ""
             unit.KnockbackActive = false
+            unit.SlowActive = false
+            unit.StunActive = false
         end
         local movement = self.Entity.MovementComponent
         if isvalid(movement) then movement:Stop() end

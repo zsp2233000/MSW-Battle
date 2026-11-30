@@ -61,7 +61,7 @@ script PlayerSkillCaster extends Component
     end
 
     method any GetStatus(string profile, integer slot)
-        -- Read a player's uses left and the two waits for one slot without touching any state; nil when the slot has no skill.
+        -- Read a player's uses and cooldowns without touching any state; nil when the slot has no skill.
         local skill = self._T.catalog:GetSkillBySlot(slot)
         if skill == nil then return nil end
         local player = self._T.players[profile]
@@ -70,6 +70,7 @@ script PlayerSkillCaster extends Component
             skillId = skill.SkillId,
             usesLeft = state ~= nil and state.usesLeft or skill.UsesPerMatch,
             cooldownRemaining = state ~= nil and self:Remaining(state.readyAt) or 0,
+            cooldownDuration = skill.CooldownSeconds,
             sharedRemaining = player ~= nil and self:Remaining(player.sharedReadyAt) or 0,
         }
     end
@@ -96,15 +97,18 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method table BuildStateRows(string profile)
-        -- One player's bar state: per slot the uses left and the moment (server elapsed seconds) the skill can really be cast again, the longer of the shared and the own wait.
+        -- Publish the deadline and full duration of whichever cooldown ends last, so a rebuilt HUD draws the same sweep.
         local rows = {}
         local now = _UtilLogic.ServerElapsedSeconds
         for slot = 1, self._T.catalog.MaxSlot do
             local status = self:GetStatus(profile, slot)
             if status ~= nil then
-                -- A skill with nothing to wait for has no moment to publish: 0 stays put, where "now" would move every second.
-                local wait = math.max(status.cooldownRemaining, status.sharedRemaining)
-                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = wait > 0 and now + wait or 0 })
+                local sharedEndsLast = status.sharedRemaining > status.cooldownRemaining
+                local wait = sharedEndsLast and status.sharedRemaining or status.cooldownRemaining
+                local duration = sharedEndsLast and self.SharedCooldownSeconds or status.cooldownDuration
+                -- No wait means a stable zero deadline and duration rather than a moving clock value.
+                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = wait > 0 and now + wait or 0,
+                    cooldownDuration = wait > 0 and duration or 0 })
             end
         end
         return rows
@@ -127,6 +131,18 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method string FormatCooldownRows(table rows)
+        -- Add tagged duration rows without changing the three-column state rows read by existing consumers.
+        local lines = {}
+        for _, row in ipairs(rows) do
+            if row.cooldownDuration > 0 then
+                table.insert(lines, string.format("D\t%d\t%g", row.slot, row.cooldownDuration))
+            end
+        end
+        return table.concat(lines, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
     method void PublishState(string profile)
         -- Tell the bar this player's state, and remember what it was told so a drift can be noticed later.
         local player = self:EnsurePlayerState(profile)
@@ -134,7 +150,7 @@ script PlayerSkillCaster extends Component
         local text = self:FormatStateRows(rows)
         player.published = {}
         for _, row in ipairs(rows) do player.published[row.slot] = row end
-        self._T.session:PublishSkillState(profile, text)
+        self._T.session:PublishSkillState(profile, text, self:FormatCooldownRows(rows))
         log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
     end
 
@@ -147,7 +163,8 @@ script PlayerSkillCaster extends Component
                 local drifted = false
                 for _, row in ipairs(current) do
                     local old = player.published[row.slot]
-                    if old == nil or old.usesLeft ~= row.usesLeft or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then drifted = true end
+                    if old == nil or old.usesLeft ~= row.usesLeft or old.cooldownDuration ~= row.cooldownDuration
+                        or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then drifted = true end
                 end
                 if drifted then self:PublishState(profile) end
             end

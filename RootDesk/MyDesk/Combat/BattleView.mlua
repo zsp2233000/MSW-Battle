@@ -1,10 +1,14 @@
 @Component
 script BattleView extends Component
 
+    property string SlowEffectRUID = "ec7a0b11a6f34e40b17c875d360ee24c"
+    property string StunEffectRUID = "a6d51fc895db4877980402897954d9fe"
+
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
         -- Presentation is map-local and follows the matched session; it never simulates combat.
         self._T.visuals = {}
+        self._T.headHeights = {}
         self._T.avatars = {}
         self._T.hiddenPlayers = {}
         self._T.loggedFaction = ""
@@ -108,6 +112,17 @@ script BattleView extends Component
         visual.SpriteRendererComponent.FlipX = (scale.x * sign < 0) ~= source.SpriteRendererComponent.FlipX
         visual:SetVisible(source.EnabledInHierarchy and source.VisibleInHierarchy, false, false)
         unit:UpdateNameTag(visual)
+        local showStatus = not unit.IsDead and visual.VisibleInHierarchy
+        local slowed = showStatus and unit.SlowActive == true
+        local stunned = showStatus and unit.StunActive == true
+        -- Warm the height cache as soon as a monster appears, before it receives a status.
+        local head = self:GetMonsterHeadHeight(unit.StandAnimationRUID)
+        if head <= 0 and (slowed or stunned) then
+            local hit = source.HitComponent
+            head = isvalid(hit) and hit.BoxSize.y > 0 and math.max(0, hit.ColliderOffset.y + hit.BoxSize.y * 0.5) or 0.7
+        end
+        self:UpdateStatusEffect(record, "slowEffect", self.SlowEffectRUID, slowed, head + 0.25)
+        self:UpdateStatusEffect(record, "stunEffect", self.StunEffectRUID, stunned, head + (slowed and 0.55 or 0.10))
         local clip = source.SpriteRendererComponent.SpriteRUID
         if record.clip ~= clip or record.attack ~= unit.AttackSerial or record.damage ~= unit.DamageTakenSerial then
             if visual.SpriteRendererComponent.SpriteRUID == clip and record.clip == clip then
@@ -287,8 +302,60 @@ script BattleView extends Component
     end
 
     @ExecSpace("ClientOnly")
+    method number GetMonsterHeadHeight(string standRUID)
+        -- Use the tallest standing frame to avoid bobbing with sprite playback, in local units before inherited scale.
+        if standRUID == nil or standRUID == "" then return 0 end
+        local heights = self._T.headHeights
+        if heights[standRUID] == nil then
+            heights[standRUID] = 0
+            _ResourceService:PreloadAsync({ standRUID }, function()
+                if not isvalid(self.Entity) or self._T.headHeights ~= heights then return end
+                local clip = _ResourceService:LoadAnimationClipAndWait(standRUID)
+                if not isvalid(self.Entity) or self._T.headHeights ~= heights or clip == nil or not clip.IsLoadComplete then return end
+                local top = 0
+                for _, frame in ipairs(clip.Frames:ToTable()) do
+                    local sprite = frame.FrameSprite
+                    if sprite ~= nil and sprite.PixelPerUnit > 0 then
+                        top = math.max(top, (sprite.Height - sprite.PivotPixel.y) / sprite.PixelPerUnit)
+                    end
+                end
+                heights[standRUID] = top
+                log("[VRF][BattleView] STATUS_HEAD ruid=" .. standRUID .. " top=" .. tostring(top))
+            end)
+        end
+        return heights[standRUID]
+    end
+
+    @ExecSpace("ClientOnly")
+    method void UpdateStatusEffect(any record, string key, string ruid, boolean active, number height)
+        -- Keep one loop per status and re-anchor only when its head height or overlap lane changes.
+        local effect = record[key]
+        if effect ~= nil and active and effect.height == height then return end
+        if effect ~= nil then
+            if effect.serial > 0 then
+                _EffectService:RemoveEffect(effect.serial)
+                log("[VRF][BattleView] STATUS_EFFECT_REMOVED key=" .. key .. " serial=" .. tostring(effect.serial))
+            end
+            record[key] = nil
+        end
+        if not active or ruid == "" then return end
+        local visual = record.visual
+        local sprite = visual.SpriteRendererComponent
+        local serial = _EffectService:PlayEffectAttached(ruid, visual, Vector3(0, height, 0), 0, Vector3(1, 1, 1), true,
+            { SortingLayer = sprite.SortingLayer, OrderInLayer = sprite.OrderInLayer + 1 })
+        record[key] = { serial = serial, height = height }
+        if serial > 0 then
+            log("[VRF][BattleView] STATUS_EFFECT key=" .. key .. " target=" .. visual.Name .. " serial=" .. tostring(serial) .. " height=" .. tostring(height))
+        else
+            log_warning("[VRF][BattleView] STATUS_EFFECT_FAILED key=" .. key .. " ruid=" .. ruid)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
     method void ReleaseVisual(any record)
         -- Restore only the local presentation fields this adapter owns, then destroy its visual.
+        self:UpdateStatusEffect(record, "slowEffect", "", false, 0)
+        self:UpdateStatusEffect(record, "stunEffect", "", false, 0)
         if isvalid(record.source) then
             record.source.SpriteRendererComponent.Color = record.color
             local spawner = record.source:GetComponent("DamageSkinSpawnerComponent")
@@ -324,6 +391,7 @@ script BattleView extends Component
     method void OnEndPlay()
         -- Map unload must not retain presentation objects or event connections.
         self._T.cleared = false
+        self._T.headHeights = nil
         self:ClearVisuals()
     end
 end
