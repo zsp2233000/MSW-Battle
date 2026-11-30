@@ -20,6 +20,31 @@ Verified #64 in Maker on 2026-11-09: `MonsterProgression` (20:19:05), `MonsterLe
 
 `match_state_runtime_probe.lua` runs in the client of a fresh Play after the lobby is ready. It checks the public snapshot receiver and `MatchFlowState` projection/presentation: action selection, busy locks, elapsed wait, explicit failure effects, attempt isolation, return-failure precedence, and stale/foreign-room rejection. It sends no queue or storage commands; stop Play afterwards to discard its synthetic observations. Require `[VRF][MatchState] PASS`. Matchmaking probes read the single `MatchFlowInput.Snapshot` (`state`, `reasonCode`, `started`, `busy`, `summary`, `attempt`) rather than the former separate properties.
 
+## 玩家技能 2：選點暈眩與瞄準切招（#139）
+
+- 本機：`node --test tests/player_skill_data_contract.test.cjs tests/player_skill_contract.test.cjs` 檢查正式第 2 列（半徑 1.4、傷害 12、暈眩 1 秒、冷卻 12 秒、2 次、命中影格 8，五個 RUID 與第 4 列相同）。`player_skill_local.cjs` 檢查選點暈眩可以施放，全場暈眩、全場緩速和擊退仍然拒絕（`UNSUPPORTED`）。`player_skill_session_local.cjs` 從正式的選點確認入口施放測試列，並執行正式的 `BattleUnit`、`BattleUnitMotion`、`BattleAttackComposition`；只模擬原生攻擊、碰撞框重疊與 RectTile 移動。在受控時鐘上它比對了這些情況：暈眩在出手前一步生效時，那一擊不會打出；與直接命中同一步生效時，該擊照常結算，之後 3 秒不再出手；球已發射時照常抵達；暈眩打死射手時，球依 ADR 0007 一起消失。另外比對兩次暈眩只從第二次起算 3 秒、較短的暈眩不縮短較長的、暈眩結束後剩下的緩速仍是 70%。判斷依據只有血量、位移、`AttackSerial` 與 `GetProjectileCount`，不讀狀態計時器。
+- Maker 設定：建立獨立的伺服器 UserDataSet `PlayerSkillStunTestData`，內容是 [`fixtures/PlayerSkillStunTestData.csv`](fixtures/PlayerSkillStunTestData.csv)（第 2 格暈眩 3 秒、第 4 格緩速 30% 3 秒，兩列半徑不同，個別冷卻 1 秒、2 次、命中 0.1 秒）。不覆蓋正式 `PlayerSkillData`。手寫這對檔案時，先寫 `.userdataset`，再寫 `.csv`，然後 Refresh。本次兩次先寫 CSV 都沒有被登錄（`export MyDesk/Data/PlayerSkillStunTestData` 回報不存在，Play 時 `_DataService:GetTable` 為 nil）；刪除、Refresh、換新 id 並先寫 `.userdataset` 的兩次都正常。Play 前先用 `export` 或 `GetTable` 確認。Refresh、檢查 Build Console 後 Play，讓唯一的本機玩家進入 `template`，先在 `client` 執行 [`player_skill_stun_runtime_probe.lua`](player_skill_stun_runtime_probe.lua) 的 `STEP = "CLIENT_SETUP"`，最後執行 `CLIENT_CLEANUP`。每個 `SERVER_*` 都在 `server_main` 自建場景、自行清除。滑鼠點擊要和 `move` 放在同一次 `maker_mouse_input` 呼叫。
+  - `SERVER_AIM`：`READY` 後依序按 `2`、`4`、`Esc`，不點戰場；每次按鍵後在 `client` 執行 `CLIENT_AIM`，讀取瞄準圈的實際縮放。
+  - `SERVER_INTERRUPT`：`WINDUP 1` 後按 `2`，點 `StunAttacker`。這隻戰士的前搖是 1.6 秒，暈眩須落在前搖內。
+  - `SERVER_BALL`：`WINDUP 1` 時先按 `2`，`LAUNCH 1` 後立刻點星光精靈，讓暈眩落在球飛行的約 1 秒內。
+  - `SERVER_REFRESH`：`READY` 後按 `2` 點 `StunRunner`，約 1.5 秒後再按 `2` 點同一隻。
+  - `SERVER_MIX`：同上，第二次改按 `4`。
+  - `SERVER_FORMAL`：使用正式列，按一次 `2`。
+  - 不符合時序時，探針會說明原因並要求重跑；它不改 HP，也不手動清除投射物。正式列另由 `player_skill_point_runtime_probe.lua` 核對（slot 2 為 0.48 s、可施放）。
+
+**Maker 實測（2026-11-30）**：`template`（RectTile），每次都用 `Alpha2`／`Alpha4` 加戰場左鍵；送出的請求全部被接受。審查後重構了伺服器端（`ApplySkillControl`、`DropUndeliveredStrike`、`CountDown`），下表除了瞄準切換，都是重構後最終程式重跑的結果。瞄準切換只牽涉未改動的客戶端與 `IsCastable`。時間從場景開始起算；比例是相對同一路線、未受控場時的移速。
+
+| 場景 | 觀測 | 結果 |
+| --- | --- | --- |
+| 瞄準切換 | `2` → 第 2 格亮框、圈縮放 0.55446；`4` → 第 2 格熄、第 4 格亮、0.63366（1.4 : 1.6）；`Esc` → 取消、圈隱藏 | 兩格都是 2 次、冷卻 0、共同冷卻 0，沒有任何施放 |
+| 出手前中斷 | 前搖 0.141 s 開始，暈眩 0.680 s 落地；原本 1.74 s 的那一擊沒有發生 | 下一次前搖在 4.147 s（暈眩結束後、原 4 s 間隔），第一擊 5.730 s。重構前那次同樣記錄了 `INTERRUPT`；客戶端的攻擊動畫切成受擊，之後是待機 |
+| 發射後保留 | 球 0.594 s 發射，暈眩 0.927 s 落地時球仍在空中 | 1.673 s 抵達，守衛 1000 → 991（重構前那次記錄為 `END reason=ARRIVE`）；暈眩期間沒有新球 |
+| 刷新 | 兩次命中在 1.778、3.594 s（相隔 1.816 s） | 第一次 +3.05–3.35 s、第二次 +2.55–2.90 s 都是 0.000；第二次 +3.15 s 後 0.999。重構前那次只出現一次 `STUN_EXPIRED` |
+| 暈眩加緩速 | 暈眩 1.741 s、緩速 3.584 s | 暈眩期間（含已緩速）0.000；暈眩結束後 0.700；緩速結束後 1.000 |
+| 正式列 | 1.594 s 送出，2.074 s 命中（0.48 s），傷害 12 | 命中 +0.25–0.90 s 為 0.000，+1.25 s 後 1.001 |
+
+兩輪的每一步都出現 `[VRF][Stun139] … PASS`，正式列兩輪都有 `[VRF][PointProbe] SERVER PASS`；Build Console 與 Console 都沒有 Error。同一步交界只在本機受控時鐘上驗證：Maker 的步進即時進行，無法隨時對齊到 1/60 秒的某一步，理由同 #135。未在 Maker 實測的項目：底部按鈕（只用了鍵盤）、正式特效畫面、守衛戰與國戰的流程、斷線重連。Play 已停止，臨時資料集已移除並 Refresh。
+
 ## 玩家技能 4：選點緩速（#138）
 
 - `node --test tests/player_skill_data_contract.test.cjs tests/player_skill_contract.test.cjs` 檢查正式平衡列及施放入口。`node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -` 用同一份測試列跑正式選點、傷害結算與走位計算，但不模擬 Maker 物理。

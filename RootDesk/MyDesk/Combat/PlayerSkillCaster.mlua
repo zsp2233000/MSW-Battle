@@ -77,7 +77,7 @@ script PlayerSkillCaster extends Component
     @ExecSpace("ServerOnly")
     method boolean IsCastable(table skill)
         -- Allow built combinations only; an unimplemented control must never fall back to plain damage.
-        if skill.TargetType == "POINT" then return skill.ControlType == "NONE" or skill.ControlType == "SLOW" end
+        if skill.TargetType == "POINT" then return skill.ControlType == "NONE" or skill.ControlType == "SLOW" or skill.ControlType == "STUN" end
         return skill.TargetType == "FIELD" and skill.ControlType == "NONE"
     end
 

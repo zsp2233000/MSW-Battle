@@ -50,12 +50,24 @@ if isvalid(map) then
                 check(point.TargetType == "POINT" and point.Radius == 1.6 and point.Damage == 10, "a point skill of radius 1.6 with fixed damage 10")
                 check(point.ControlType == "SLOW" and point.SlowRatio == 0.30 and point.SlowSeconds == 2.5, "the formal 30% slow lasts 2.5 seconds")
             end
+            -- #139: slot 2 is the point stun, hitting after 8 frames of slot 4's pre-hit clip (0.06 s each).
+            local stun = catalog:GetSkillBySlot(2)
+            check(stun ~= nil, "slot 2 exists")
+            if stun ~= nil then
+                log("[VRF][PointProbe] slot 2 id=" .. stun.SkillId .. " target=" .. stun.TargetType .. " radius=" .. tostring(stun.Radius) .. " damage=" .. tostring(stun.Damage)
+                    .. " frames=" .. tostring(stun.HitDelayFrames) .. " seconds=" .. tostring(stun.HitDelaySeconds) .. " cooldown=" .. tostring(stun.CooldownSeconds) .. " uses=" .. tostring(stun.UsesPerMatch)
+                    .. " stun=" .. tostring(stun.StunSeconds))
+                check(stun.SkillId == "skill_point_stun" and stun.TargetType == "POINT" and stun.Radius == 1.4 and stun.Damage == 12, "a point skill of radius 1.4 with fixed damage 12")
+                check(stun.ControlType == "STUN" and stun.StunSeconds == 1 and stun.CooldownSeconds == 12 and stun.UsesPerMatch == 2, "the formal 1 s stun, 12 s own cooldown, 2 uses")
+                check(math.abs(stun.HitDelaySeconds - 0.48) < 0.001, "the hit lands 0.48 s after the send: " .. tostring(stun.HitDelaySeconds))
+            end
             local caster = map:AddComponent("script.PlayerSkillCaster")
             caster = map:GetComponent("script.PlayerSkillCaster")
             if isvalid(caster) and loaded then
                 caster._T.catalog = catalog
                 log("[VRF][PointProbe] bar definition=" .. string.gsub(caster:BuildBarDefinition(), "\n", ";"))
                 check(caster:IsCastable(catalog:GetSkillBySlot(4)), "slot 4 is castable")
+                check(caster:IsCastable(catalog:GetSkillBySlot(2)), "slot 2 is castable")
             end
         end
     end

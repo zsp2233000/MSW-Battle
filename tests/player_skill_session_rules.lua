@@ -38,9 +38,13 @@ end
 -- production Settle computes from the deaths the session hands it. The calls are recorded so a test can see who was settled, how often and with what.
 local settled = {}
 local documents = {}
+-- Tables a scenario adds for itself, by name, with the shipped columns.
+local extraDatasets = {}
 local skillDatasets = { GetTable = function(_, name)
     if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end
     if name == "PlayerSkillSlowTestData" then return dataset(SLOW_TEST.columns, SLOW_TEST.rows) end
+    if name == "PlayerSkillStunTestData" then return dataset(STUN_TEST.columns, STUN_TEST.rows) end
+    if extraDatasets[name] ~= nil then return dataset(SHIPPED.columns, extraDatasets[name]) end
     return nil
 end }
 _DataService = skillDatasets
@@ -135,6 +139,7 @@ local function newMatch(options)
         end
         local transform = { WorldPosition = { x = 0, y = 0 }, Scale = { x = 1, y = 1, z = 1 } }
         entity.TransformComponent, entity.CurrentMap = transform, map
+        entity.HitComponent = { ColliderOffset = { x = 0, y = 0 } }
         local motion, movement = nil, nil
         function entity:Destroy() end
         function entity:GetComponent(typeName)
@@ -171,11 +176,63 @@ local function newMatch(options)
         if faction == "PLAYER" then session.PlayerAlive = session.PlayerAlive + 1 else session.EnemyAlive = session.EnemyAlive + 1 end
         return { entity = entity, unit = unit, attack = attack, record = record }
     end
+    -- A real fighter (#139): the shipped BattleUnit, BattleUnitMotion and BattleAttackComposition. Only the engine is faked: the native attack (a strike,
+    -- or a ball's arrival, queues its hit through QueueDamage as the HitEvent handler does), the collider overlap that decides the attack range (the
+    -- horizontal distance), and the RectTile movement, integrated after each step.
+    local fighters = {}
+    function match:fighter(name, faction, monsterId, options)
+        local entity = { Name = name, Id = name, CurrentMap = map, HitComponent = { ColliderOffset = { x = 0, y = 0 } } }
+        local transform = { WorldPosition = { x = options.x or 0, y = 0 }, Scale = { x = 1, y = 1, z = 1 } }
+        local movement = { vx = 0, vy = 0, InputSpeed = 1 }
+        function movement:Stop() self.vx, self.vy = 0, 0 end
+        function movement:MoveToDirection(direction) self.vx, self.vy = direction.x * self.InputSpeed / 1.2, direction.y * self.InputSpeed / 1.2 end
+        entity.TransformComponent, entity.MovementComponent = transform, movement
+        local components = { TransformComponent = transform, MovementComponent = movement }
+        function entity:GetComponent(typeName) return components[typeName] end
+        function entity:Destroy() end
+        local unit, motion, attack = instance(_BattleUnit, entity), instance(_BattleUnitMotion, entity), instance(_BattleAttackComposition, entity)
+        local adapter = {}
+        function adapter:Configure(execution) self.execution = execution end
+        function adapter:ResetTarget() end
+        function adapter:ResolveImpact(target)
+            if self.execution:UsesProjectile() then self.execution:LaunchProjectile(target) return end
+            session:QueueDamage(target, self.execution:RollDamage(), entity)
+        end
+        function adapter:ResolveProjectileArrival(target) session:QueueDamage(target, self.execution:RollDamage(), entity) end
+        components["script.BattleUnit"], components["script.BattleUnitMotion"] = unit, motion
+        components["script.BattleAttackComposition"], components["script.SingleTargetAttack"] = attack, adapter
+        local range = options.range or 1
+        function attack:IsTargetInRange(target) return math.abs(target.TransformComponent.WorldPosition.x - transform.WorldPosition.x) <= range + 0.000001 end
+        function attack:IsTargetInReachColumn() return false end
+        local profile = { MonsterType = options.projectile and "SHOOTER" or "ASSAULT", Level = 1, MaxHp = options.hp or 100, MoveSpeed = options.speed or 1,
+            AttackDamageMin = 7, AttackDamageMax = 7, AttackIntervalSeconds = 1, AttackRange = range, AttackRangeY = 0.5, RetargetIntervalSeconds = 0.5,
+            ImpactDelaySeconds = 0.3, AttackEffectDelaySeconds = 0.3, HitStopDurationSeconds = 0.2, DieAnimationRUID = "",
+            ProjectileRUID = options.projectile and string.rep("b", 32) or "", ProjectileSpeed = 2, AttackSoundRUID = "", AttackEffectRUID = "",
+            AttackAnimationDurationSeconds = 0.5, HitAnimationDurationSeconds = 0.3 }
+        unit:ConfigurePresentation(profile)
+        assert(unit:Configure(faction, name, profile, 0), "the fighter is configured")
+        local record = { entity = entity, unit = unit, attack = attack, faction = faction, monsterId = monsterId, monsterName = monsterId, unitKind = profile.MonsterType, dead = false }
+        table.insert(session._T.units, record)
+        if faction == "PLAYER" then session.PlayerAlive = session.PlayerAlive + 1 else session.EnemyAlive = session.EnemyAlive + 1 end
+        table.insert(fighters, { transform = transform, movement = movement })
+        return { entity = entity, unit = unit, attack = attack, record = record, position = transform.WorldPosition }
+    end
     function match:begin()
         assert(session:LoadPlayerSkills(), "the match loads its skills: " .. tostring(session.ConfigurationError))
         session.Phase = "BATTLE"
     end
-    function match:steps(count) for _ = 1, count do session:StepSimulation(1 / 60) end end
+    match.clock = 0
+    function match:steps(count)
+        for _ = 1, count do
+            session:StepSimulation(1 / 60)
+            for _, fighter in ipairs(fighters) do
+                fighter.transform.WorldPosition.x = fighter.transform.WorldPosition.x + fighter.movement.vx / 60
+                fighter.transform.WorldPosition.y = fighter.transform.WorldPosition.y + fighter.movement.vy / 60
+            end
+            match.clock = match.clock + 1
+        end
+    end
+    function match:stepsTo(clock) assert(clock >= match.clock, "the clock only runs forward"); match:steps(clock - match.clock) end
     return match
 end
 
@@ -569,6 +626,168 @@ do
     displacement(20, 0.233333, "still slow 2.6–2.93 s after the second hit")
     match:steps(5) -- Past the second expiry.
     displacement(30, 0.5, "restored after the second expiry")
+end
+
+-- STUN (#139): sent through the point-confirmation entry with the fixture rows (stun 3 s and slow 3 s, own cooldown 1 s, 2 uses each). Judged by what can be
+-- seen: HP, how far a pursuing enemy walks, the strikes and balls of an attacking one; no status timer is read.
+local function stunMatch(datasetName)
+    local match = newMatch()
+    match.session.PlayerSkillDataSetName = datasetName or "PlayerSkillStunTestData"
+    match:user("u-home", "home")
+    match:unit("anchor", "PLAYER", "monster_home", 400).entity.TransformComponent.WorldPosition.x = -8
+    local runner = match:fighter("runner", "ENEMY", "monster_away", { x = 6, hp = 100, speed = 1 })
+    match:begin()
+    local function walked(frames, expected, label)
+        local start = runner.position.x
+        match:steps(frames)
+        check(math.abs(start - runner.position.x - expected) < 0.0001, label .. ": distance=" .. tostring(start - runner.position.x))
+    end
+    local function send(slot)
+        local hp = runner.unit.Hp
+        check(match.session:TryCastPlayerSkillAtForUser("u-home", slot, runner.position.x, 0).accepted, "slot " .. tostring(slot) .. " is sent at the runner")
+        for _ = 1, 30 do
+            match:steps(1)
+            if runner.unit.Hp ~= hp then return match.clock end
+        end
+        error("slot " .. tostring(slot) .. " never landed")
+    end
+    return match, runner, walked, send
+end
+
+-- STUN REFRESH: the second stun lands before the first ends; the stun lasts 3 s from the second hit, not from the first and not 6 s in all.
+do
+    local match, runner, walked, send = stunMatch()
+    walked(30, 0.5, "baseline pursuit")
+    local first = send(2)
+    check(runner.unit.Hp == 88, "the fixed damage lands first")
+    walked(30, 0, "stunned: not a step")
+    match:stepsTo(first + 90)
+    local second = send(2)
+    check(runner.unit.Hp == 76 and second < first + 180, "the second stun lands before the first ends")
+    match:stepsTo(first + 180)
+    walked(15, 0, "past the first stun's 3 s the runner still stands")
+    match:stepsTo(second + 164)
+    walked(15, 0, "to the last step of 3 s from the second hit")
+    walked(30, 0.5, "then it pursues again at full pace, with no whole stun added")
+    check(runner.unit.AttackSerial == 0, "and it never struck, having nobody in range")
+end
+
+-- STUN KEEPS THE LATER END: a shorter stun (1 s, on slot 3 here) landing during a longer one neither cuts it short nor adds to it.
+extraDatasets.StunPairData = { STUN_TEST.rows[1], copyRow(STUN_TEST.rows[1], { SkillId = "skill_point_stun_short", Slot = "3", StunSeconds = "1" }) }
+do
+    local match, runner, walked, send = stunMatch("StunPairData")
+    local long = send(2)
+    match:stepsTo(long + 90)
+    local short = send(3)
+    match:stepsTo(short + 60)
+    walked(long + 179 - match.clock, 0, "from the short stun's end to the last step of the long one, the runner stands")
+    walked(30, 0.5, "and moves on when the long one ends")
+end
+
+-- STUN AND SLOW: each counts down on its own; when the stun ends, the slow that is still running sets the pace, then it ends too.
+do
+    local match, runner, walked, send = stunMatch()
+    local stunned = send(2)
+    match:stepsTo(stunned + 90)
+    local slowed = send(4)
+    check(runner.unit.Hp == 78, "both hits dealt their own damage")
+    match:stepsTo(stunned + 164)
+    walked(15, 0, "slowed or not, a stunned runner does not step")
+    walked(30, 0.35, "after the stun the remaining slow walks it at 70%")
+    match:stepsTo(slowed + 179)
+    walked(30, 0.5, "after the slow, full pace")
+end
+
+-- STRIKE BOUNDARY: a striker with a 0.3 s wind-up and a 1 s interval at a guard in range. The boundary rows land in the step after the send, so the
+-- stun can be put one step before the strike, or on the very step of it.
+extraDatasets.StunBoundaryData = { copyRow(STUN_TEST.rows[1], { HitDelayFrames = "0" }) }
+local function duel(options)
+    local match = newMatch()
+    match.session.PlayerSkillDataSetName = "StunBoundaryData"
+    match:user("u-home", "home")
+    local guard = match:unit("guard", "PLAYER", "monster_home", 400)
+    local striker = match:fighter("striker", "ENEMY", "monster_away", { x = options.x, hp = options.hp or 100, projectile = options.projectile, range = options.range })
+    match:begin()
+    local function stunAt(clock)
+        match:stepsTo(clock - 1)
+        check(match.session:TryCastPlayerSkillAtForUser("u-home", 2, striker.position.x, 0).accepted, "the stun is sent to land on step " .. tostring(clock))
+        match:steps(1)
+    end
+    return match, guard, striker, stunAt
+end
+local function strikes(guard) return #guard.unit.applied end
+do
+    -- Unstunned, for when the first strike lands and how often the striker strikes in the next 3 s.
+    local match, guard, striker = duel({ x = 0.5 })
+    repeat match:steps(1) until strikes(guard) > 0 or match.clock > 120
+    local impact = match.clock
+    check(strikes(guard) == 1 and guard.unit.applied[1].amount == 7 and striker.unit.AttackSerial == 1, "unstunned, the first strike lands on step " .. tostring(impact))
+    match:steps(179)
+    check(strikes(guard) >= 3, "and it keeps striking: " .. tostring(strikes(guard)))
+
+    -- One step before the strike: the wind-up was on screen, the blow never comes, no new one starts while stunned, and afterwards the fight resumes.
+    match, guard, striker, stunAt = duel({ x = 0.5 })
+    stunAt(impact - 1)
+    check(striker.unit.Hp == 88 and striker.unit.AttackSerial == 1 and strikes(guard) == 0, "stunned mid wind-up, after the fixed damage")
+    match:steps(179)
+    check(strikes(guard) == 0 and striker.unit.AttackSerial == 1, "the strike is gone and no other starts during the 3 s")
+    match:steps(120)
+    check(strikes(guard) >= 1 and striker.unit.AttackSerial >= 2, "then it attacks again on its own")
+
+    -- On the step of the strike: that blow was already accepted and stands; only the strikes after it are stopped.
+    match, guard, striker, stunAt = duel({ x = 0.5 })
+    stunAt(impact)
+    check(strikes(guard) == 1 and guard.unit.applied[1].amount == 7 and striker.unit.Hp == 88, "the strike of the same step lands and the stun lands after it")
+    match:steps(179)
+    check(strikes(guard) == 1 and striker.unit.AttackSerial == 1, "no later strike during the 3 s")
+    match:steps(120)
+    check(strikes(guard) >= 2, "then it attacks again on its own")
+
+    -- Refreshed while it would strike: no strike starts until 3 s after the second hit, and one starts on that very step.
+    match, guard, striker, stunAt = duel({ x = 0.5 })
+    stunAt(impact - 1)
+    local first = match.clock
+    stunAt(first + 91)
+    local second = match.clock
+    check(striker.unit.Hp == 76, "both stuns dealt their damage")
+    match:stepsTo(second + 179)
+    check(strikes(guard) == 0 and striker.unit.AttackSerial == 1, "past the first stun's end and to the last step of the second, it never strikes")
+    match:steps(1)
+    check(striker.unit.AttackSerial == 2, "the step the second stun ends, the next strike starts")
+end
+do
+    -- Unstunned, a ball: when it leaves and when it arrives (2 units at 2 units a second).
+    local match, guard, striker = duel({ x = 2, range = 3, projectile = true })
+    repeat match:steps(1) until striker.attack:GetProjectileCount() > 0 or match.clock > 120
+    local launch = match.clock
+    local launchSerial = striker.unit.AttackSerial
+    repeat match:steps(1) until strikes(guard) > 0 or match.clock > launch + 120
+    local arrival = match.clock
+    check(launchSerial == 1 and arrival > launch + 30 and guard.unit.applied[1].attacker == striker.entity, "unstunned, the first ball leaves on step " .. tostring(launch) .. " and strikes on " .. tostring(arrival))
+
+    -- One step before the launch: the ball never leaves.
+    match, guard, striker, stunAt = duel({ x = 2, range = 3, projectile = true })
+    stunAt(launch - 1)
+    match:steps(179)
+    check(striker.attack:GetProjectileCount() == 0 and strikes(guard) == 0 and striker.unit.AttackSerial == 1, "no ball leaves during the stun and nothing is struck")
+
+    -- On the step of the launch: the ball is already in the air, keeps flying while its shooter is stunned, and strikes on time; no other ball follows.
+    match, guard, striker, stunAt = duel({ x = 2, range = 3, projectile = true })
+    stunAt(launch)
+    check(striker.unit.Hp == 88 and striker.attack:GetProjectileCount() == 1, "the stun leaves the ball in the air")
+    match:stepsTo(arrival - 1)
+    check(strikes(guard) == 0 and striker.attack:GetProjectileCount() == 1, "it is still on its way")
+    match:steps(1)
+    check(strikes(guard) == 1 and guard.unit.applied[1].amount == 7, "and arrives on the step it would have")
+    match:stepsTo(launch + 179)
+    check(strikes(guard) == 1 and striker.unit.AttackSerial == 1 and striker.attack:GetProjectileCount() == 0, "no later ball during the 3 s")
+
+    -- A stun that kills is the shooter's death, not a stun: its ball goes with it (ADR 0007) and strikes nobody.
+    match, guard, striker, stunAt = duel({ x = 2, range = 3, projectile = true, hp = 12 })
+    stunAt(launch)
+    check(striker.unit.IsDead and striker.attack:GetProjectileCount() == 0, "the killed shooter's ball is gone")
+    match:stepsTo(arrival + 10)
+    check(strikes(guard) == 0, "and strikes nobody")
 end
 
 -- POINT EFFECT (#137): an effect at a field point plays in each viewer's own view, mirrored for the viewer on the other side, and only for the sides of the match.

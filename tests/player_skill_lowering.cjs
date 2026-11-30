@@ -30,6 +30,7 @@ Vector2 = function(x, y) return { x = x, y = y } end
 Vector3 = function(x, y, z) return { x = x, y = y, z = z } end
 SHIPPED = ${skillTable('../RootDesk/MyDesk/Data/PlayerSkillData.csv')}
 SLOW_TEST = ${skillTable('fixtures/PlayerSkillSlowTestData.csv')}
+STUN_TEST = ${skillTable('fixtures/PlayerSkillStunTestData.csv')}
 ${modules.map(([name, folder]) => load(name, folder)).join('\n')}
 ${read('player_skill_support.lua')}
 do\n${read(rules)}\nend

@@ -32,7 +32,7 @@ test('the table keeps stable id, key, presentation columns apart from the number
 
 test('the first skill carries the #134 test values: field damage 20, hits after 0.25 s, 14 s cooldown, 2 uses', () => {
   const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
-  assert.equal(rows.length, 2, 'the field damage skill and the point slow skill ship');
+  assert.deepEqual(rows.map(row => row.Slot), ['1', '2', '4'], 'the field damage skill, the point stun skill and the point slow skill ship, in slot order');
   const first = rows[0];
   assert.equal(first.SkillId, 'skill_field_damage');
   assert.equal(first.Slot, '1');
@@ -45,9 +45,29 @@ test('the first skill carries the #134 test values: field damage 20, hits after 
   assert.equal(first.Radius, '', 'a field skill has no radius');
 });
 
+test('slot 2 deals 12 damage in a 1.4-unit circle and stuns for 1 s, with the presentation of slot 4 (#139)', () => {
+  const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
+  const stun = rows.find(row => row.Slot === '2');
+  const slow = rows.find(row => row.Slot === '4');
+  assert.equal(stun.SkillId, 'skill_point_stun');
+  assert.equal(stun.TargetType, 'POINT');
+  assert.equal(stun.ControlType, 'STUN');
+  assert.equal(Number(stun.Radius), 1.4);
+  assert.equal(Number(stun.Damage), 12);
+  assert.equal(Number(stun.StunSeconds), 1);
+  assert.equal(Number(stun.CooldownSeconds), 12);
+  assert.equal(Number(stun.UsesPerMatch), 2);
+  // #134 asks for 0.45 s; the pre-hit clip of slot 4 has 0.06 s frames, so 7 (0.42 s) and 8 (0.48 s) are equally near: the tie goes to the later 8th.
+  assert.equal(Number(stun.HitDelayFrames), 8);
+  for (const column of ['IconRUID', 'CastEffectRUID', 'HitEffectRUID', 'PreHitEffectRUID', 'CastSoundRUID']) {
+    assert.equal(stun[column], slow[column], `${column} is the one slot 4 shows`);
+  }
+  for (const column of ['KnockbackDistance', 'SlowRatio', 'SlowSeconds']) assert.equal(stun[column], '', `${column} belongs to a control type this skill does not have`);
+});
+
 test('slot 4 deals 10 damage in a 1.6-unit circle and slows by 30% for 2.5 s (#138)', () => {
   const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
-  const point = rows[1];
+  const point = rows.find(row => row.Slot === '4');
   assert.equal(point.SkillId, 'skill_point_damage');
   assert.equal(point.Slot, '4');
   assert.equal(point.TargetType, 'POINT');

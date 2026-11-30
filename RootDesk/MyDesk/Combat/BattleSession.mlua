@@ -1155,17 +1155,16 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget)
-        -- Queue the validated skill in the normal damage batch, preserving its after-hit slow if present.
+        -- Queue the validated skill in the normal damage batch, preserving its after-hit slow or stun if present.
         if not self:IsBattleActive() or not isvalid(target) then return end
         local targetUnit = target:GetComponent("script.BattleUnit")
         if not isvalid(targetUnit) or not targetUnit:IsAlive() then return end
-        local slow = skill.ControlType == "SLOW"
-        if skill.Damage <= 0 and not slow then return end
+        if skill.Damage <= 0 and skill.ControlType == "NONE" then return end
         table.insert(self._T.pendingDamage, { target = target, amount = skill.Damage, allowHitStop = true,
             hitEffectRUID = playEffectOnTarget and skill.HitEffectRUID or "",
             hitEffectOffsetX = playEffectOnTarget and skill.HitEffectOffsetX or 0,
             hitEffectOffsetY = playEffectOnTarget and skill.HitEffectOffsetY or 0,
-            slowRatio = slow and skill.SlowRatio or nil, slowSeconds = slow and skill.SlowSeconds or nil })
+            skill = skill })
     end
 
     @ExecSpace("ServerOnly")
@@ -1312,13 +1311,21 @@ script BattleSession extends Component
                 local unit = hit.target:GetComponent("script.BattleUnit")
                 if isvalid(unit) and unit:IsAlive() then
                     unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)
-                    if hit.slowSeconds ~= nil and unit:IsAlive() then
-                        ---@type BattleUnitMotion
-                        local motion = hit.target:GetComponent("script.BattleUnitMotion")
-                        if isvalid(motion) then motion:ApplySlow(hit.slowRatio, hit.slowSeconds) end
-                    end
+                    if hit.skill ~= nil and unit:IsAlive() then self:ApplySkillControl(hit.target, unit, hit.skill) end
                 end
             end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplySkillControl(Entity target, BattleUnit unit, table skill)
+        -- A skill's control lands after its damage, on a unit that damage left alive. Hits earlier in the batch, a monster's blow of this very step among them, have already landed.
+        if skill.ControlType == "SLOW" then
+            ---@type BattleUnitMotion
+            local motion = target:GetComponent("script.BattleUnitMotion")
+            if isvalid(motion) then motion:ApplySlow(skill.SlowRatio, skill.SlowSeconds) end
+        elseif skill.ControlType == "STUN" then
+            unit:ApplyStun(skill.StunSeconds)
         end
     end
 
