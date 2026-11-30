@@ -27,6 +27,18 @@ Verified #64 in Maker on 2026-11-09: `MonsterProgression` (20:19:05), `MonsterLe
 - 等 `READY`，按 `4`（或點正式第 4 格按鈕）進入瞄準，再左鍵點正在向左走的 `SlowRunner`。約 1.5 秒後再次瞄準並點同一隻。兩次命中的實際間隔須為 1.10–2.10 秒，太早被冷卻拒絕或點空就重新執行。測試場景使用相同的水平直線，避開碰撞、出手和受擊硬直時段；它不修改 HP 或控制計時器。
 - 期望伺服器 log 有兩次 `HIT`（100 → 90 → 80），`FIRST`、`OVERLAP`、`PAST_FIRST_EXPIRY`、`BEFORE_SECOND_EXPIRY` 的等時位移約為基準的 70%，`PAST_SECOND_EXPIRY` 恢復至約 100%，最後為 `[VRF][Slow138] PASS`。在 `client` 執行 `STEP = "CLIENT_CLEANUP"`，停掉 Play 後從測試工作區移除測試資料集。正式資料另用 `player_skill_point_runtime_probe.lua` 核對載入 `30% / 2.5 s`，不以測試列代替。
 
+**Maker 實測（2026-11-30）**：`template`（RectTile）內用兩次 `Alpha4` 和戰場左鍵確認。兩次請求都被接受，剩餘次數 2 → 1 → 0；同一隻 `SlowRunner` 在 1.974 s、3.583 s 各扣 10 HP（100 → 90 → 80）。以下相對於同一段水平路線的等時基準；以 HP 變化對時，不讀緩速計時器。
+
+| 觀測窗 | 時長 | 位移／等時基準 | 移速比例 |
+| --- | ---: | ---: | ---: |
+| 首次緩速 | 0.500 s | 0.140／0.200 | 70.0% |
+| 兩次緩速重疊 | 0.500 s | 0.140／0.200 | 69.9% |
+| 超過首次命中 +3 s | 0.500 s | 0.140／0.200 | 70.0% |
+| 第二次命中 +2.60 至 +2.94 s | 0.340 s | 0.095／0.136 | 70.0% |
+| 超過第二次命中 +3 s | 0.500 s | 0.200／0.200 | 99.9% |
+
+`[VRF][Slow138] PASS`、`CLIENT_CLEANUP PASS` 與正式列的 `[VRF][PointProbe] SERVER PASS` 都出現在 Maker Console；Build Console 無錯誤。正式列載入 10 傷害、30%／2.5 s、8 s 冷卻、3 次，並保留原特效的命中影格（約 0.06 s；獨立刷新列使用 0.40 s）。審查修正後再用正式列走一次 `4` → 左鍵確認：HP 100 → 90，緩速中移速 70.2%、在命中 +1.95 至 +2.35 s 為 70.1%、+2.65 s 後回到 100.0%，`[VRF][Slow138FormalFinal] PASS`，Build Console 無錯誤。未實測按鈕、正式特效畫面或出手中的移速。Play 已停止，臨時資料集已移除並 Refresh。
+
 ## Player skill 1: field damage (#135, parent #134)
 
 The seams are the ones #134 names: the formal cast entry with the session clock (`BattleSession:RequestCastPlayerSkill` for a client, `TryCastPlayerSkillForUser(userId, slot)` behind it for the probes), the shipped data table, and a real match in Maker; the production `BattleSession` is also run in fengari with fake units for the one scenario Maker cannot reproduce on demand (below). Nothing is written to private combat state, HP, a cooldown or a result to make a check pass: the probes only read.

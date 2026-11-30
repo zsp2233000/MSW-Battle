@@ -1154,7 +1154,7 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void QueueSkillDamage(Entity target, table skill, boolean playEffectOnTarget)
+    method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget)
         -- Queue the validated skill in the normal damage batch, preserving its after-hit slow if present.
         if not self:IsBattleActive() or not isvalid(target) then return end
         local targetUnit = target:GetComponent("script.BattleUnit")
@@ -1313,6 +1313,7 @@ script BattleSession extends Component
                 if isvalid(unit) and unit:IsAlive() then
                     unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)
                     if hit.slowSeconds ~= nil and unit:IsAlive() then
+                        ---@type BattleUnitMotion
                         local motion = hit.target:GetComponent("script.BattleUnitMotion")
                         if isvalid(motion) then motion:ApplySlow(hit.slowRatio, hit.slowSeconds) end
                     end

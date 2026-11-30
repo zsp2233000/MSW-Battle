@@ -2,7 +2,7 @@
 //   node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
 // The production Lua bodies of BattleSession, BattleView, PlayerSkillCaster, PlayerSkillCatalog, MonsterLevelStorage and MonsterProgression run against fake
 // users, fake battle units that take the damage they are handed, an in-memory storage and the shipped PlayerSkillData.csv. StepSimulation, QueueDamage,
-// QueueSkillDamage, ResolveDamageBatch, NotifyDeath, the cast entry, the settlement of monster experience and the cast effect are the shipped ones; only the
+// QueueSkillHit, ResolveDamageBatch, NotifyDeath, the cast entry, the settlement of monster experience and the cast effect are the shipped ones; only the
 // monsters' attacks are scripted (they call the same QueueDamage the native HitEvent handler calls). This is not Maker; the Maker probe
 // (player_skill_runtime_probe.lua) plays real matches.
 const { chunk } = require('./player_skill_lowering.cjs');

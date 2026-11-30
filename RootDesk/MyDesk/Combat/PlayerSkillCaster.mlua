@@ -271,7 +271,7 @@ script PlayerSkillCaster extends Component
         for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
             if point == nil or self:IsInsideCircle(target, point, skill.Radius) then
                 -- A point skill's hit effect belongs to the centre, so no target carries one.
-                session:QueueSkillDamage(target, skill, point == nil)
+                session:QueueSkillHit(target, skill, point == nil)
                 hit = hit + 1
             end
         end

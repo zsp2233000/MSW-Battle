@@ -130,7 +130,7 @@ local function battlefield(catalog)
         for _, unit in ipairs(self.units) do if unit.faction == faction and unit.hp > 0 then table.insert(living, unit) end end
         return living
     end
-    function world:QueueSkillDamage(target, skill, playEffectOnTarget)
+    function world:QueueSkillHit(target, skill, playEffectOnTarget)
         target.hp = math.max(0, target.hp - skill.Damage)
         target.effects = (target.effects or 0) + (playEffectOnTarget and skill.HitEffectRUID ~= "" and 1 or 0)
     end

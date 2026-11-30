@@ -33,7 +33,7 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
   const batch = step.indexOf('self:ResolveDamageBatch()');
   const verdict = step.indexOf('local result = ""');
   assert.ok(knock > 0 && advance > knock && batch > advance && verdict > batch, 'attacks, skills, one batch, then the verdict');
-  const damage = body(source(SESSION), 'QueueSkillDamage');
+  const damage = body(source(SESSION), 'QueueSkillHit');
   assert.match(damage, /self:IsBattleActive\(\)/, 'nothing is queued outside the battle');
   assert.match(damage, /table\.insert\(self\._T\.pendingDamage/, 'the same pending batch as every other hit');
   assert.match(damage, /allowHitStop = true/, 'a skill hit staggers its target like a monster hit (a unit mid-attack keeps its poise)');
