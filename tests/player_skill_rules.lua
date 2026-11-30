@@ -130,9 +130,9 @@ local function battlefield(catalog)
         for _, unit in ipairs(self.units) do if unit.faction == faction and unit.hp > 0 then table.insert(living, unit) end end
         return living
     end
-    function world:QueueSkillDamage(target, amount, effectRUID, offsetX, offsetY)
-        target.hp = math.max(0, target.hp - amount)
-        target.effects = (target.effects or 0) + (effectRUID ~= "" and 1 or 0)
+    function world:QueueSkillDamage(target, skill, playEffectOnTarget)
+        target.hp = math.max(0, target.hp - skill.Damage)
+        target.effects = (target.effects or 0) + (playEffectOnTarget and skill.HitEffectRUID ~= "" and 1 or 0)
     end
     function world:PlaySkillCastEffect(profile, effectRUID, offsetX, offsetY) table.insert(self.casts, { profile = profile, ruid = effectRUID }) end
     function world:PlaySkillPreHitEffect(target, effectRUID) target.pre = (target.pre or 0) + 1; target.preRuid = effectRUID end

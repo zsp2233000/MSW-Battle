@@ -16,8 +16,8 @@ const load = (name, folder = 'Combat') => read(`../RootDesk/MyDesk/${folder}/${n
 
 const luaString = (value) => JSON.stringify(value);
 
-function shippedTable() {
-  const csv = read('../RootDesk/MyDesk/Data/PlayerSkillData.csv').replace(/^\uFEFF/, '').trim().split('\n').map(line => line.split(','));
+function skillTable(file) {
+  const csv = read(file).replace(/^\uFEFF/, '').trim().split('\n').map(line => line.split(','));
   const columns = csv[0];
   const rows = csv.slice(1).map(cells => `{ ${columns.map((name, i) => `[${luaString(name)}] = ${luaString(cells[i] || '')}`).join(', ')} }`);
   return `{ columns = { ${columns.map(luaString).join(', ')} }, rows = { ${rows.join(', ')} } }`;
@@ -28,7 +28,8 @@ function chunk(modules, rules) {
   return `local ok, failure = xpcall(function()
 Vector2 = function(x, y) return { x = x, y = y } end
 Vector3 = function(x, y, z) return { x = x, y = y, z = z } end
-SHIPPED = ${shippedTable()}
+SHIPPED = ${skillTable('../RootDesk/MyDesk/Data/PlayerSkillData.csv')}
+SLOW_TEST = ${skillTable('fixtures/PlayerSkillSlowTestData.csv')}
 ${modules.map(([name, folder]) => load(name, folder)).join('\n')}
 ${read('player_skill_support.lua')}
 do\n${read(rules)}\nend

@@ -76,8 +76,9 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method boolean IsCastable(table skill)
-        -- A row whose behaviour is not built yet (a control effect) is valid data; the bar shows it, but it is never cast as plain damage.
-        return (skill.TargetType == "FIELD" or skill.TargetType == "POINT") and skill.ControlType == "NONE"
+        -- Allow built combinations only; an unimplemented control must never fall back to plain damage.
+        if skill.TargetType == "POINT" then return skill.ControlType == "NONE" or skill.ControlType == "SLOW" end
+        return skill.TargetType == "FIELD" and skill.ControlType == "NONE"
     end
 
     @ExecSpace("ServerOnly")
@@ -265,14 +266,12 @@ script PlayerSkillCaster extends Component
         local session = self._T.session
         local enemyFaction = pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER"
         local hit = 0
+        local skill = pendingCast.skill
+        local point = pendingCast.point
         for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
-            if pendingCast.point == nil then
-                session:QueueSkillDamage(target, pendingCast.skill.Damage, pendingCast.skill.HitEffectRUID,
-                    pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
-                hit = hit + 1
-            elseif self:IsInsideCircle(target, pendingCast.point, pendingCast.skill.Radius) then
+            if point == nil or self:IsInsideCircle(target, point, skill.Radius) then
                 -- A point skill's hit effect belongs to the centre, so no target carries one.
-                session:QueueSkillDamage(target, pendingCast.skill.Damage, "", 0, 0)
+                session:QueueSkillDamage(target, skill, point == nil)
                 hit = hit + 1
             end
         end

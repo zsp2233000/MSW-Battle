@@ -20,8 +20,25 @@ script BattleUnitMotion extends Component
             unit:StopForResult()
             return
         end
+        -- Slow time elapses even when hit stop, an attack, or knockback prevents pursuit.
+        if self._T.slowRemaining ~= nil then
+            self._T.slowRemaining = self._T.slowRemaining - delta
+            if self._T.slowRemaining <= 0.000001 then
+                self._T.slowRemaining = nil
+                self._T.slowRatio = nil
+                log("[VRF][BattleUnitMotion] SLOW_EXPIRED " .. self.Entity.Name)
+            end
+        end
         self:AdvancePursuit(delta)
         self:AdvanceKnockback(delta)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplySlow(number ratio, number duration)
+        -- Replace the pursuit modifier rather than multiplying it, and never shorten the remaining time.
+        self._T.slowRatio = ratio
+        self._T.slowRemaining = math.max(self._T.slowRemaining or 0, duration)
+        log("[VRF][BattleUnitMotion] SLOW_APPLIED " .. self.Entity.Name .. " ratio=" .. tostring(ratio))
     end
 
     @ExecSpace("ServerOnly")
@@ -77,6 +94,9 @@ script BattleUnitMotion extends Component
         self._T.currentTarget = nil
         self._T.retargetRemaining = 0
         self._T.hitStopRemaining = 0
+        if self._T.slowRemaining ~= nil then log("[VRF][BattleUnitMotion] SLOW_CLEARED " .. self.Entity.Name) end
+        self._T.slowRemaining = nil
+        self._T.slowRatio = nil
         self._T.knockbackRemaining = 0
         self._T.knockbackStepX = 0
         self._T.knockbackStepY = 0
@@ -160,15 +180,16 @@ script BattleUnitMotion extends Component
             if distance <= 0 then return end
             local directionX = dx / distance
             local directionY = dy / distance
-            local maximumStep = unit.MoveSpeed * delta
+            local speed = unit.MoveSpeed * (1 - (self._T.slowRatio or 0))
+            local maximumStep = speed * delta
             if position.x + directionX * maximumStep < session.ArenaMinX or position.x + directionX * maximumStep > session.ArenaMaxX then directionX = 0 end
             if position.y + directionY * maximumStep < session.ArenaMinY or position.y + directionY * maximumStep > session.ArenaMaxY then directionY = 0 end
             local directionLength = math.sqrt(directionX * directionX + directionY * directionY)
             local movement = self.Entity:GetComponent("MovementComponent")
             if isvalid(movement) then
-                if directionLength > 0.0001 then
+                if speed > 0 and directionLength > 0.0001 then
                     unit:FaceDirection(directionX)
-                    movement.InputSpeed = unit.MoveSpeed * 1.2
+                    movement.InputSpeed = speed * 1.2
                     movement:MoveToDirection(Vector2(directionX / directionLength, directionY / directionLength), delta)
                 else
                     movement:Stop()

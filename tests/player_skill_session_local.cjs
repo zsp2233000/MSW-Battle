@@ -8,5 +8,5 @@
 const { chunk } = require('./player_skill_lowering.cjs');
 
 process.stdout.write(chunk([
-  ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['MonsterProgression'], ['MonsterLevelStorage'], ['BattleSession'], ['BattleView'], ['FormationMapLayout', 'Formations'],
+  ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['MonsterProgression'], ['MonsterLevelStorage'], ['BattleSession'], ['BattleUnit'], ['BattleUnitMotion'], ['BattleView'], ['FormationMapLayout', 'Formations'],
 ], 'player_skill_session_rules.lua'));

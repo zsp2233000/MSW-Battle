@@ -1153,13 +1153,19 @@ script BattleSession extends Component
         return living
     end
 
-    method void QueueSkillDamage(Entity target, integer amount, string hitEffectRUID, number offsetX, number offsetY)
-        -- A player skill's fixed damage joins the same batch as the monsters' hits: no attacker unit, the target's usual hit stop (a unit mid-attack keeps its poise), the skill's own hit effect.
-        if not self:IsBattleActive() or amount == nil or amount <= 0 or not isvalid(target) then return end
+    @ExecSpace("ServerOnly")
+    method void QueueSkillDamage(Entity target, table skill, boolean playEffectOnTarget)
+        -- Queue the validated skill in the normal damage batch, preserving its after-hit slow if present.
+        if not self:IsBattleActive() or not isvalid(target) then return end
         local targetUnit = target:GetComponent("script.BattleUnit")
         if not isvalid(targetUnit) or not targetUnit:IsAlive() then return end
-        table.insert(self._T.pendingDamage, { target = target, amount = amount, attacker = nil, allowHitStop = true,
-            hitEffectRUID = hitEffectRUID or "", hitEffectOffsetX = offsetX or 0, hitEffectOffsetY = offsetY or 0 })
+        local slow = skill.ControlType == "SLOW"
+        if skill.Damage <= 0 and not slow then return end
+        table.insert(self._T.pendingDamage, { target = target, amount = skill.Damage, allowHitStop = true,
+            hitEffectRUID = playEffectOnTarget and skill.HitEffectRUID or "",
+            hitEffectOffsetX = playEffectOnTarget and skill.HitEffectOffsetX or 0,
+            hitEffectOffsetY = playEffectOnTarget and skill.HitEffectOffsetY or 0,
+            slowRatio = slow and skill.SlowRatio or nil, slowSeconds = slow and skill.SlowSeconds or nil })
     end
 
     @ExecSpace("ServerOnly")
@@ -1304,7 +1310,13 @@ script BattleSession extends Component
         for _, hit in ipairs(pending) do
             if isvalid(hit.target) then
                 local unit = hit.target:GetComponent("script.BattleUnit")
-                if isvalid(unit) then unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY) end
+                if isvalid(unit) and unit:IsAlive() then
+                    unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)
+                    if hit.slowSeconds ~= nil and unit:IsAlive() then
+                        local motion = hit.target:GetComponent("script.BattleUnitMotion")
+                        if isvalid(motion) then motion:ApplySlow(hit.slowRatio, hit.slowSeconds) end
+                    end
+                end
             end
         end
     end

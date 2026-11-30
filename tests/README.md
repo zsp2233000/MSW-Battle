@@ -20,6 +20,13 @@ Verified #64 in Maker on 2026-11-09: `MonsterProgression` (20:19:05), `MonsterLe
 
 `match_state_runtime_probe.lua` runs in the client of a fresh Play after the lobby is ready. It checks the public snapshot receiver and `MatchFlowState` projection/presentation: action selection, busy locks, elapsed wait, explicit failure effects, attempt isolation, return-failure precedence, and stale/foreign-room rejection. It sends no queue or storage commands; stop Play afterwards to discard its synthetic observations. Require `[VRF][MatchState] PASS`. Matchmaking probes read the single `MatchFlowInput.Snapshot` (`state`, `reasonCode`, `started`, `busy`, `summary`, `attempt`) rather than the former separate properties.
 
+## 玩家技能 4：選點緩速（#138）
+
+- `node --test tests/player_skill_data_contract.test.cjs tests/player_skill_contract.test.cjs` 檢查正式平衡列及施放入口。`node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -` 用同一份測試列跑正式選點、傷害結算與走位計算，但不模擬 Maker 物理。
+- Maker 設定：在測試工作區建立獨立的伺服器 UserDataSet `PlayerSkillSlowTestData`，匯入 [`fixtures/PlayerSkillSlowTestData.csv`](fixtures/PlayerSkillSlowTestData.csv)（個別冷卻 1 秒、30% 緩速 3 秒、2 次）。不覆蓋正式 `PlayerSkillData`。Refresh、檢查 Build Console、Play，讓一位本機玩家進入 `template`。先在 `client` 執行 [`player_skill_slow_runtime_probe.lua`](player_skill_slow_runtime_probe.lua) 的 `STEP = "CLIENT_SETUP"`（template 的配對模式旗標不會同步）；再於 `server_main` 執行同一檔的 `STEP = "SERVER"`。
+- 等 `READY`，按 `4`（或點正式第 4 格按鈕）進入瞄準，再左鍵點正在向左走的 `SlowRunner`。約 1.5 秒後再次瞄準並點同一隻。兩次命中的實際間隔須為 1.10–2.10 秒，太早被冷卻拒絕或點空就重新執行。測試場景使用相同的水平直線，避開碰撞、出手和受擊硬直時段；它不修改 HP 或控制計時器。
+- 期望伺服器 log 有兩次 `HIT`（100 → 90 → 80），`FIRST`、`OVERLAP`、`PAST_FIRST_EXPIRY`、`BEFORE_SECOND_EXPIRY` 的等時位移約為基準的 70%，`PAST_SECOND_EXPIRY` 恢復至約 100%，最後為 `[VRF][Slow138] PASS`。在 `client` 執行 `STEP = "CLIENT_CLEANUP"`，停掉 Play 後從測試工作區移除測試資料集。正式資料另用 `player_skill_point_runtime_probe.lua` 核對載入 `30% / 2.5 s`，不以測試列代替。
+
 ## Player skill 1: field damage (#135, parent #134)
 
 The seams are the ones #134 names: the formal cast entry with the session clock (`BattleSession:RequestCastPlayerSkill` for a client, `TryCastPlayerSkillForUser(userId, slot)` behind it for the probes), the shipped data table, and a real match in Maker; the production `BattleSession` is also run in fengari with fake units for the one scenario Maker cannot reproduce on demand (below). Nothing is written to private combat state, HP, a cooldown or a result to make a check pass: the probes only read.

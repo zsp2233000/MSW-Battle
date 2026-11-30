@@ -47,7 +47,8 @@ if isvalid(map) then
             if point ~= nil then
                 log("[VRF][PointProbe] slot 4 id=" .. point.SkillId .. " target=" .. point.TargetType .. " radius=" .. tostring(point.Radius) .. " damage=" .. tostring(point.Damage)
                     .. " frames=" .. tostring(point.HitDelayFrames) .. " seconds=" .. tostring(point.HitDelaySeconds) .. " cooldown=" .. tostring(point.CooldownSeconds) .. " uses=" .. tostring(point.UsesPerMatch))
-                check(point.TargetType == "POINT" and point.ControlType == "NONE" and point.Radius == 1.6, "a point skill of radius 1.6 without control")
+                check(point.TargetType == "POINT" and point.Radius == 1.6 and point.Damage == 10, "a point skill of radius 1.6 with fixed damage 10")
+                check(point.ControlType == "SLOW" and point.SlowRatio == 0.30 and point.SlowSeconds == 2.5, "the formal 30% slow lasts 2.5 seconds")
             end
             local caster = map:AddComponent("script.PlayerSkillCaster")
             caster = map:GetComponent("script.PlayerSkillCaster")

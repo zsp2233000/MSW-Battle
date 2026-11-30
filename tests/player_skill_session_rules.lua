@@ -38,7 +38,12 @@ end
 -- production Settle computes from the deaths the session hands it. The calls are recorded so a test can see who was settled, how often and with what.
 local settled = {}
 local documents = {}
-_DataService = { GetTable = function(_, name) if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end return nil end }
+local skillDatasets = { GetTable = function(_, name)
+    if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end
+    if name == "PlayerSkillSlowTestData" then return dataset(SLOW_TEST.columns, SLOW_TEST.rows) end
+    return nil
+end }
+_DataService = skillDatasets
 _HttpService = { JSONEncode = function(_, value) return jsonEncode(value) end }
 _FactionWarGuard = { IsGuardProfile = function(_, profile) return string.sub(profile, 1, 6) == "guard:" end }
 _TimerService = { SetTimerOnce = function() return 1 end, ClearTimer = function() end }
@@ -108,7 +113,7 @@ local function newMatch(options)
         return user
     end
     -- A fake battle unit. Its attack is scripted: at step N it queues a hit through the same QueueDamage the native HitEvent handler uses.
-    function match:unit(name, faction, monsterId, hp)
+    function match:unit(name, faction, monsterId, hp, moveSpeed)
         local entity = { Name = name, Id = name }
         local unit = { Hp = hp, MaxHp = hp, IsDead = false, Faction = faction, CombatState = "MOVE", CurrentTargetName = "", applied = {} }
         function unit:IsAlive() return self.IsDead == false and self.Hp > 0 end
@@ -128,14 +133,38 @@ local function newMatch(options)
             self.stepCount = self.stepCount + 1
             if self.fire ~= nil and self.stepCount == self.fire.step then session:QueueDamage(self.fire.target.entity, self.fire.amount, entity) end
         end
-        local transform = { WorldPosition = { x = 0, y = 0 } }
-        entity.TransformComponent = transform
+        local transform = { WorldPosition = { x = 0, y = 0 }, Scale = { x = 1, y = 1, z = 1 } }
+        entity.TransformComponent, entity.CurrentMap = transform, map
+        local motion, movement = nil, nil
         function entity:Destroy() end
         function entity:GetComponent(typeName)
             if typeName == "script.BattleUnit" then return unit end
+            if typeName == "script.BattleUnitMotion" then return motion end
             if typeName == "script.BattleAttackComposition" then return attack end
             if typeName == "TransformComponent" then return transform end
+            if typeName == "MovementComponent" then return movement end
             return nil
+        end
+        if moveSpeed ~= nil then
+            -- Use the actual unit and pursuit; integrate only the native RectTile movement at the engine boundary.
+            unit = instance(_BattleUnit, entity)
+            unit.Faction, unit.Hp, unit.MaxHp, unit.MoveSpeed, unit.HitStopDuration = faction, hp, hp, moveSpeed, 0
+            motion = instance(_BattleUnitMotion, entity)
+            movement = {
+                Stop = function(self) self.vx = 0 end,
+                MoveToDirection = function(self, direction) self.vx = direction.x * self.InputSpeed / 1.2 end,
+            }
+            entity.MovementComponent = movement
+            unit._T.motion, unit._T.attackExecution = motion, attack
+            motion:Configure(unit, session)
+            function attack:GetTargetDirection() return -1 end
+            function attack:IsTargetInRange() return false end
+            function attack:IsTargetInReachColumn() return false end
+            function attack:Advance(delta)
+                motion:Advance(delta)
+                transform.WorldPosition.x = transform.WorldPosition.x + movement.vx * delta
+            end
+            function attack:Cancel() end
         end
         local record = { entity = entity, unit = unit, attack = attack, faction = faction, monsterId = monsterId, monsterName = monsterId, unitKind = "TANK", dead = false }
         table.insert(session._T.units, record)
@@ -275,7 +304,7 @@ do
     own.session:PlaySkillCastEffect("home", "", 0, 0)
     own.session:PlaySkillCastEffect("someone-else", castRuid, 0, 0)
     check(#played == 0, "a blank RUID and a profile that is not a side play nothing")
-    _DataService = { GetTable = function(_, name) if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end return nil end }
+    _DataService = skillDatasets
 end
 
 -- CAST SOUND: heard at the caster's avatar in each viewer's own view, by the sides of the match only; blank plays nothing.
@@ -363,7 +392,7 @@ do
     local missing = newMatch()
     _DataService = { GetTable = function() return nil end }
     check(missing.session:LoadPlayerSkills() == false and missing.session.Phase == "CONFIG_ERROR", "a missing table stops the match too")
-    _DataService = { GetTable = function(_, name) if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end return nil end }
+    _DataService = skillDatasets
 end
 
 -- ENDS: whatever ends a match leaves no skill waiting, and the next match starts with every use.
@@ -443,13 +472,13 @@ do
     local home = session:TryCastPlayerSkillAtForUser("u-home", 4, 3, 1)
     check(home.accepted == true and home.skillId == "skill_point_damage", "the home player sends the point skill: " .. tostring(home.reason))
     match:steps(1)
-    check(near.unit.Hp == 385 and far.unit.Hp == 400 and mine.unit.Hp == 400, "it hits the enemy in the circle for the table's damage and nobody else")
-    check(near.unit.applied[1].amount == 15 and near.unit.applied[1].attacker == nil and near.unit.applied[1].allowHitStop == true, "with no attacker, and the usual hit stop")
+    check(near.unit.Hp == 390 and far.unit.Hp == 400 and mine.unit.Hp == 400, "it hits the enemy in the circle for the table's damage and nobody else")
+    check(near.unit.applied[1].amount == 10 and near.unit.applied[1].attacker == nil and near.unit.applied[1].allowHitStop == true, "with no attacker, and the usual hit stop")
     -- The away side's centre is the same field coordinate; its enemy is the home side.
     local away = session:TryCastPlayerSkillAtForUser("u-away", 4, 3, 1)
     check(away.accepted == true, "the away player sends at the same field coordinates: " .. tostring(away.reason))
     match:steps(1)
-    check(mine.unit.Hp == 385 and near.unit.Hp == 385, "it hits the home unit in the circle and spares its own side")
+    check(mine.unit.Hp == 390 and near.unit.Hp == 390, "it hits the home unit in the circle and spares its own side")
     for _, who in ipairs({ "u-home", "u-away" }) do
         local refused = session:TryCastPlayerSkillAtForUser(who, 4, 2.5, 2.5)
         check(refused.accepted == false and refused.reason == "BAD_POINT", who .. " is refused the obstacle cell by the same rule: " .. tostring(refused.reason))
@@ -469,7 +498,7 @@ do
     check(walled.session:CheckSkillPoint(2.9, 1.5) == "" and walled.session:CheckSkillPoint(3.5, 1.5) == "BLOCKED", "the centre is on open ground, the cell between it and the enemy is an obstacle")
     check(walled.session:TryCastPlayerSkillAtForUser("u-home", 4, 2.9, 1.5).accepted == true, "the cast is accepted")
     walled:steps(1)
-    check(behind.unit.Hp == 385, "an enemy inside the circle behind an obstacle is struck all the same")
+    check(behind.unit.Hp == 390, "an enemy inside the circle behind an obstacle is struck all the same")
 
     -- The sender is told what became of every confirmation, once, with the match and the serial it sent.
     local replies = {}
@@ -499,6 +528,47 @@ do
     senderUserId = "u-away"
     fresh.session:RequestCastPlayerSkillAt(4, 3, 1, 9)
     check(#replies == 4 and replies[4].accepted == false and replies[4].reason == "NOT_BATTLE" and replies[4].serial == 9, "a confirmation that arrives after the battle is over is refused, and answered")
+end
+
+-- SLOW (#138): send twice through the point-confirmation entry and observe equal movement windows and actual damage, not status timers.
+do
+    local match = newMatch()
+    local session = match.session
+    session.PlayerSkillDataSetName = "PlayerSkillSlowTestData"
+    match:user("u-home", "home")
+    match:unit("anchor", "PLAYER", "monster_home", 400).entity.TransformComponent.WorldPosition.x = -8
+    local fragile = match:unit("fragile_enemy", "ENEMY", "monster_away", 10, 1)
+    fragile.entity.TransformComponent.WorldPosition.x = 6.2
+    local mover = match:unit("moving_enemy", "ENEMY", "monster_away", 100, 1)
+    local pos = mover.entity.TransformComponent.WorldPosition
+    pos.x = 6
+    match:begin()
+    local function displacement(frames, expected, label)
+        local start = pos.x
+        match:steps(frames)
+        check(math.abs(start - pos.x - expected) < 0.0001, label .. ": distance=" .. tostring(start - pos.x))
+    end
+    displacement(30, 0.5, "baseline")
+    check(session:TryCastPlayerSkillAtForUser("u-home", 4, pos.x, 0).accepted, "first live target cast")
+    match:steps(23)
+    check(mover.unit.Hp == 100, "no damage before the hit")
+    match:steps(1)
+    check(mover.unit.Hp == 90, "first hit deals ten fixed damage")
+    check(fragile.unit.IsDead and fragile.unit.Hp == 0, "the same hit kills the fragile enemy")
+    local fallenX = fragile.entity.TransformComponent.WorldPosition.x
+    displacement(30, 0.35, "first slow")
+    check(fragile.entity.TransformComponent.WorldPosition.x == fallenX and session.EnemyAlive == 1, "the dead unit stops and is removed from the living count")
+    match:steps(6)
+    check(session:TryCastPlayerSkillAtForUser("u-home", 4, pos.x, 0).accepted, "second cast once the shared and individual seconds pass")
+    match:steps(24)
+    check(mover.unit.Hp == 80, "second hit deals ten fixed damage")
+    displacement(30, 0.35, "overlap is still 70%, not 49%")
+    match:steps(91) -- Just past 3 s since the first hit, but less than 3 s since the second.
+    displacement(30, 0.35, "still slow after the first expiry")
+    match:steps(5)
+    displacement(20, 0.233333, "still slow 2.6–2.93 s after the second hit")
+    match:steps(5) -- Past the second expiry.
+    displacement(30, 0.5, "restored after the second expiry")
 end
 
 -- POINT EFFECT (#137): an effect at a field point plays in each viewer's own view, mirrored for the viewer on the other side, and only for the sides of the match.
