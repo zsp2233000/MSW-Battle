@@ -498,9 +498,10 @@ script BattleSession extends Component
         return _FormationMapLayout:CheckPlacement(x, y, {}, "ARENA", self:GetRectTileMapComponent()).reason
     end
 
+    @ExecSpace("ServerOnly")
     method string ParticipantProfileForUser(string userId)
-        -- The match profile of a real player standing in this map, or "" for anyone who is not a side of it (a spectator, a stranger, nobody).
-        if userId == nil or userId == "" then return "" end
+        -- A connected player on a side of this match and standing in its map. Disconnect may leave their entity in the room.
+        if userId == nil or userId == "" or _MatchFlow:IsOffline(userId) then return "" end
         local player = _UserService:GetUserEntityByUserId(userId)
         if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
         local profile = player.PlayerComponent.ProfileCode

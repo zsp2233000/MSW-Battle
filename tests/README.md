@@ -20,6 +20,32 @@ Verified #64 in Maker on 2026-11-09: `MonsterProgression` (20:19:05), `MonsterLe
 
 `match_state_runtime_probe.lua` runs in the client of a fresh Play after the lobby is ready. It checks the public snapshot receiver and `MatchFlowState` projection/presentation: action selection, busy locks, elapsed wait, explicit failure effects, attempt isolation, return-failure precedence, and stale/foreign-room rejection. It sends no queue or storage commands; stop Play afterwards to discard its synthetic observations. Require `[VRF][MatchState] PASS`. Matchmaking probes read the single `MatchFlowInput.Snapshot` (`state`, `reasonCode`, `started`, `busy`, `summary`, `attempt`) rather than the former separate properties.
 
+## 玩家技能：國戰、守衛戰及晚到／重連驗收（#141）
+
+只用第 1 招。對局走既有的 `QueueForUser`／`FactionWarAttack:AttackFor`、入房、復原和返回；不手動改戰鬥階段、血量或待命中的技能。伺服器仍依本局的兩個 ProfileCode 和在場身分決定能否施放；現在也讀 `MatchFlow:IsOffline`，拒絕實體尚未回收的離線玩家。這道檢查只擋新請求，不影響已接受的技能。`player_skill_session_local.cjs` 透過正式入口測在場旁觀者、其他地圖、非戰鬥階段、晚到、重連與終局；新增的紅燈原本回傳 `SHARED_COOLDOWN`，修正後回傳 `NOT_PARTICIPANT`，而離線前接受的技能仍命中。
+
+### Maker 重跑
+
+- 一律在本機 Maker Play 執行。[`player_skill_lifecycle_fixture_runtime_probe.lua`](player_skill_lifecycle_fixture_runtime_probe.lua) 跑在 `server_main`，填 `MODE`、`PROFILE_A/B` 與未用過的 `KEY`。用本機玩家和 `add_virtual_player -profile_code wp2641 -nickname Caster141`；單人守衛戰只讓 `PROFILE_A` 排隊。探針使用獨立的編隊、等級與國戰存檔，印出交接票券備份 `BACKUP`，正常完成會顯示 `PASS … CLEANUP`。若中途失敗，先讓該局正常返回，或結束 Play 並確認房間已消失，再用備份還原該次測試的票券、只刪該次 `KEY` 派生的資料；不要重置整個世界的存檔。
+- 延遲案例另登錄伺服器用 `PlayerSkillLifecycleTestData` UserDataSet，內容見 [`fixtures/PlayerSkillLifecycleTestData.csv`](fixtures/PlayerSkillLifecycleTestData.csv)：20 傷害、720 格（無命中前特效，12 秒）、60 秒冷卻、2 次。若手寫檔案，沿用 #139 的順序：先 `.userdataset`、再 UTF-8 BOM／CRLF 的 `.csv`、Refresh，確認 `export` 找得到。測完停止 Play，移除這對臨時檔並 Refresh；正式 `PlayerSkillData` 不改。
+- 先獨立執行大廳／編隊編輯的 `HIDDEN`／`EDITOR` 測試，切勿在 fixture 排隊的同時進編輯器。回到大廳後再開始配對。房間出現在 `list_contexts` 時，在 `server_instance_<matchKey>` 執行 [`player_skill_lifecycle_room_runtime_probe.lua`](player_skill_lifecycle_room_runtime_probe.lua)，填相同場景參數和 `CASTER`。只有延遲案例才設 `DELAYED = true`，在第一次輸入前讀取獨立資料列。`READY` 後，等本機客戶端完成換房，再按實際的 `1`。看 [`player_skill_lifecycle_client_runtime_probe.lua`](player_skill_lifecycle_client_runtime_probe.lua) 的 `READY`／`SPENT`／`RESULT`／`HIDDEN`；`SIDE` 用房間印的戰鬥方，`MATCH` 填房間鍵。大廳的 `EDITOR` 透過原本按鈕進編隊編輯，只檢查技能列；載入完成後手動返回。
+
+| 場景 | 驗證方式與 Maker 觀測 |
+| --- | --- |
+| 大廳：施放者實際離房 | `LOBBY`，虛擬玩家為施放者，`DRIVER = "KICK"`。伺服器走與鍵 `1` 相同的正式施放入口，接受後 `KickUser`；留場客戶端跑 `WATCH_HIT`，看到 `400 → 380` 一次。離房後於原定時間約 +0.044 秒觀測到命中；用同 profile 重新 `add_virtual_player`，取得新 UserId、回到同一局、仍只剩 1 次，冷卻剩 47.488 秒。|
+| 大廳：本機 HUD 重連 | `LOBBY`，本機玩家按 `1`，`ACCEPTED` 後執行 `try_reconnect`。斷線時實體被保留，新的施放被拒，已接受的一擊照常命中。重連的實際 HUD 顯示 `x1`／48 秒，伺服器同一到期點約剩 47.001 秒；終局與返回後技能列隱藏。|
+| 國戰真人戰：晚到 | `WAR_LATE`，本機玩家放在 `PROFILE_B`，由 #121 的移動故障先延後進房。先看到 `WAITING_REJECT`／`STARTED_ABSENT`，放行後本機才顯示技能列並按 `1`。本次晚到的 B 國玩家是戰鬥主場 `PLAYER` 方，自己的 400 HP 不變，對面兩隻合計 `1612 → 1572`；戰果只扣鼓山 20 兵力一次。|
+| 守衛戰 | `GUARD`，本機真人按 `1`，守衛三隻合計 `840 → 780`，真人隊伍血量不變；守衛沒有接受施放，終局後拒絕新輸入，真人返回左營。|
+| 原局中止 | `ABORT`，唯一的虛擬真人用延遲列、`DRIVER = "KICK"`。接受後離房、原房被回收，無 `HIT` 或戰果；再用同 profile 登入，看到 `STALE_ROOM_RECOVERY`，返回左營，鼓山仍 100、無結算。|
+| 原局先終局 | `FINISH`，本機玩家用延遲列，等自然交戰把唯一的坦克打到低血量、探針印 `READY` 後才按 `1`。自然戰敗比預定命中早約 4.8 秒；過了預定命中時間，守衛剩餘 HP 810 與勝負都不變，無 `HIT`，正常返回。|
+
+**仍待補跑**：
+
+- 編隊編輯已確認技能列不顯示、無可施放 session，但舊版探針自動返回逾時；改成獨立執行，讓操作者按原本的返回。
+- 新對局已觀察到本機 HUD 回到 `x2`／無冷卻，以及開始後至少 12.5 秒沒有傷害，但當時沒有跨過可識別的舊命中時間。新版先用 `ABORT`，可把獨立測試列延長到 2700 格（45 秒；`HIT_DELAY_SECONDS = 45`）留出時間。重新登入後立刻讓**同一施放者**進新的 `LOBBY`，把 `ABORT_CAST` 的 `match`／`deadlineUtcMs` 帶給新房的 `PREVIOUS_MATCH`／`PREVIOUS_DEADLINE_MS`（新房用正式列，不按 `1`）。要求在舊截止時間前開始觀測、跨過該時間仍無玩家技能的傷害事件，並以 `READY` 核對新局的 HUD；`PASS FRESH` 後正常返回。探針不把怪物攻擊誤判為玩家技能。
+- 真正在房內但不屬於任何一方的旁觀者有本機規則覆蓋；Maker 只測無身分請求。實體離房／對手 HUD 和本機實體鍵／重連 HUD 已分兩次驗證，未合在兩個真實帳號的一次測試。未測發布環境。
+- Maker 工具在最後重跑前離線；審查後補強的存檔清理、`ABORT_RECOVERED` 和新局觀測已通過本機語法檢查，尚未重跑 Maker。
+
 ## 玩家技能 3：從落點向外擊退（#140）
 
 - 本機：`node --test tests/player_skill_data_contract.test.cjs` 檢查正式第 3 列（半徑 1.4、傷害 15、擊退 0.8、冷卻 9 秒、2 次、命中影格 6 約 0.36 秒，五個 RUID 與第 4 列相同）。`player_skill_local.cjs` 檢查選點擊退可以施放、要求圓心，全場擊退仍拒絕（`UNSUPPORTED`）。`player_skill_session_local.cjs` 從正式的選點確認入口施放正式列，用正式的 `BattleUnit`、`BattleUnitMotion`、`BattleAttackComposition`；只模擬原生攻擊、碰撞框重疊與 RectTile 剛體（移動寫入 `MoveVelocity`，每步依速度乘 `SpeedFactor` 前進；假剛體不會被地形擋住，所以擋住單位的只會是正式程式）。比對了：圓心左右兩側與 3-4-5 斜向的存活者各被推 0.8、被傷害打死的不動、圈外的不動；正好在圓心時主場敵人往右、客場敵人往左；障礙格在外推路徑上時停在格前、障礙在圓心與敵人之間時照常受傷並推滿 0.8；靠地面角落的牆（x 9 欄、y 5 列）時不進牆；沒有牆時不超出戰場矩形；攻擊霸體中的怪物受傷但不位移，旁邊沒出手的被同一招推開。坦克擊退另有兩組：推滿 0.8 的方向，以及推完後無路可走（目標在同一欄同一列）的單位一秒後仍在原地，包括推的途中才出現牆的情況。判斷依據只有血量、位置與 `AttackPoiseActive`。

@@ -1,6 +1,8 @@
 -- Player skills inside the production BattleSession (#135): run through player_skill_session_local.cjs. Fakes only: users, battle units that take the damage they
 -- are handed, the storage that would settle monster experience. StepSimulation, the damage batch, the death count, the result and the cast entry are the shipped ones.
 Environment = { IsMakerPlay = function() return true end }
+local offlineUserId = nil
+_MatchFlow = { IsOffline = function(_, userId) return userId == offlineUserId end }
 -- Whatever RUIDs the designer has filled into the shipped table: effects are animation clips, the cast sound an audio clip.
 _SoundService = { PlaySoundAtPos = function() end }
 _EffectService = { PlayEffect = function() return 1 end }
@@ -429,6 +431,12 @@ do
     end
     session.Phase = "BATTLE"
     check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "the home participant casts in the battle")
+    -- ADR 0014: a disconnected user can still have an entity in the room. The matchmaking presence boundary marks it offline.
+    offlineUserId = "u-home"
+    refused("u-home", "NOT_PARTICIPANT", "a disconnected player whose entity is retained")
+    match:steps(15)
+    check(theirs.unit.Hp == 380, "the already accepted cast still hits once while its caster is offline")
+    offlineUserId = nil
     -- ADR 0017: a side that arrives after the battle began is a side like any other, and a reconnect keeps what the profile spent.
     match:user("u-away-late", "away")
     check(session:TryCastPlayerSkillForUser("u-away-late", 1).accepted == true, "a late arrival casts at once, on its own clocks")
