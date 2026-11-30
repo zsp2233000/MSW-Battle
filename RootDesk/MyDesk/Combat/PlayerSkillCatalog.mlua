@@ -1,0 +1,264 @@
+@Component
+script PlayerSkillCatalog extends Component
+
+    property string ErrorMessage = ""
+    property boolean IsLoaded = false
+    property integer MaxSlot = 4
+    property number FallbackFramesPerSecond = 60
+
+    @ExecSpace("ServerOnly")
+    method void OnInitialize()
+        -- Start empty: a catalog without a successful load owns no skill.
+        self._T.bySlot = {}
+        self._T.byId = {}
+        self.ErrorMessage = ""
+        self.IsLoaded = false
+    end
+
+    method boolean IsBlank(any value)
+        -- Treat missing cells and empty CSV cells as absent values.
+        return value == nil or value == ""
+    end
+
+    method boolean SetError(string message)
+        -- Preserve the first validation failure for the session's server log.
+        if self.ErrorMessage == "" then self.ErrorMessage = message end
+        return false
+    end
+
+    method number ReadNumber(any raw, string fieldName, string skillId, number minimum)
+        -- Parse a finite numeric cell and enforce the field's minimum value.
+        if self:IsBlank(raw) then
+            self:SetError("invalid numeric value " .. fieldName .. " for " .. skillId)
+            return 0
+        end
+        local parsed = tonumber(raw)
+        if parsed == nil or parsed ~= parsed or parsed == math.huge or parsed == -math.huge or parsed < minimum then
+            self:SetError("invalid numeric value " .. fieldName .. " for " .. skillId)
+            return 0
+        end
+        return parsed
+    end
+
+    method integer ReadInteger(any raw, string fieldName, string skillId, integer minimum)
+        -- Reject fractional values for fields requiring an integer.
+        local parsed = self:ReadNumber(raw, fieldName, skillId, minimum)
+        if self.ErrorMessage ~= "" then return 0 end
+        if parsed % 1 ~= 0 then
+            self:SetError("invalid numeric value " .. fieldName .. " for " .. skillId)
+            return 0
+        end
+        return math.floor(parsed)
+    end
+
+    method boolean ReadRUID(any row, string fieldName, string skillId, any expectedType, table profile)
+        -- A designer-owned RUID may stay blank; a filled one must be a 32 digit hex id of the resource type its use needs.
+        local ruid = row:GetItem(fieldName)
+        profile[fieldName] = ""
+        if self:IsBlank(ruid) then return true end
+        if type(ruid) ~= "string" or #ruid ~= 32 or string.find(ruid, "^%x+$") == nil then
+            return self:SetError("invalid RUID " .. fieldName .. " for " .. skillId)
+        end
+        if expectedType ~= nil then
+            local actualType = _ResourceService:GetTypeAndWait(ruid)
+            if actualType ~= expectedType then
+                return self:SetError(fieldName .. " has invalid resource type for " .. skillId
+                    .. " (expected=" .. tostring(expectedType) .. ", actual=" .. tostring(actualType) .. ")")
+            end
+        end
+        profile[fieldName] = ruid
+        return true
+    end
+
+    method any ParseRow(any row, integer rowIndex, boolean hasPreHitStartFrames)
+        -- Validate one complete skill row and build its authoritative profile.
+        if row == nil then
+            self:SetError("SkillData row missing at index " .. tostring(rowIndex))
+            return nil
+        end
+        local skillId = row:GetItem("SkillId")
+        if self:IsBlank(skillId) then
+            self:SetError("SkillData row " .. tostring(rowIndex) .. " missing SkillId")
+            return nil
+        end
+        if self._T.byId[skillId] ~= nil then
+            self:SetError("duplicate SkillId " .. skillId)
+            return nil
+        end
+        local targetType = row:GetItem("TargetType")
+        if targetType ~= "FIELD" and targetType ~= "POINT" then
+            self:SetError("invalid TargetType " .. tostring(targetType) .. " for " .. skillId)
+            return nil
+        end
+
+        local profile = { SkillId = skillId, TargetType = targetType }
+        profile.Slot = self:ReadInteger(row:GetItem("Slot"), "Slot", skillId, 1)
+        if self.ErrorMessage == "" and profile.Slot > self.MaxSlot then self:SetError("invalid numeric value Slot for " .. skillId) end
+        if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
+        profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 0)
+        profile.HitDelayFrames = self:ReadInteger(row:GetItem("HitDelayFrames"), "HitDelayFrames", skillId, 0)
+        profile.CooldownSeconds = self:ReadNumber(row:GetItem("CooldownSeconds"), "CooldownSeconds", skillId, 0)
+        profile.UsesPerMatch = self:ReadInteger(row:GetItem("UsesPerMatch"), "UsesPerMatch", skillId, 1)
+        if self.ErrorMessage ~= "" then return nil end
+        if self:ReadTargeting(row, skillId, profile) == false then return nil end
+
+        -- Name and art belong to the designer: blank never changes damage or cooldown.
+        profile.DisplayName = row:GetItem("DisplayName") or ""
+        -- The bar reads names as tab and line separated rows, so a name that carries either would split a row.
+        if string.find(profile.DisplayName, "[\t\r\n]") ~= nil then self:SetError("invalid value DisplayName for " .. skillId) end
+        self:ReadRUID(row, "IconRUID", skillId, nil, profile)
+        self:ReadRUID(row, "CastEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        self:ReadRUID(row, "HitEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        self:ReadRUID(row, "PreHitEffectRUID", skillId, ResourceType.AnimationClip, profile)
+        self:ReadRUID(row, "CastSoundRUID", skillId, ResourceType.AudioClip, profile)
+        if self.ErrorMessage ~= "" then return nil end
+        -- Optional column: older tables and blank cells start the effect immediately.
+        local startFrames = hasPreHitStartFrames and row:GetItem("PreHitStartFrames") or nil
+        profile.PreHitStartFrames = self:IsBlank(startFrames) and 0 or self:ReadInteger(startFrames, "PreHitStartFrames", skillId, 0)
+        if self.ErrorMessage ~= "" then return nil end
+        if profile.PreHitStartFrames > 0 and profile.PreHitEffectRUID == "" then
+            self:SetError("PreHitStartFrames requires PreHitEffectRUID for " .. skillId)
+            return nil
+        end
+        profile.PreHitStartDelaySeconds = profile.PreHitStartFrames / 60
+        if self:ResolveHitDelay(profile) == false then return nil end
+        profile.CastEffectOffsetX = 0
+        profile.CastEffectOffsetY = 0
+        profile.HitEffectOffsetX = 0
+        profile.HitEffectOffsetY = 0
+        profile.PreHitEffectOffsetX = 0
+        profile.PreHitEffectOffsetY = 0
+        return profile
+    end
+
+    method boolean ResolveHitDelay(table profile)
+        -- Measure the gap from effect start to hit using the clip's own frame delays. With no clip, measure from cast at the fallback frame rate.
+        if profile.PreHitEffectRUID == "" then
+            profile.HitDelaySeconds = profile.HitDelayFrames / self.FallbackFramesPerSecond
+            return true
+        end
+        local clip = _ResourceService:LoadAnimationClipAndWait(profile.PreHitEffectRUID)
+        if not isvalid(clip) then
+            return self:SetError("PreHitEffectRUID clip failed to load for " .. profile.SkillId)
+        end
+        local frames = clip.Frames:ToTable()
+        if frames == nil or profile.HitDelayFrames > #frames then
+            return self:SetError("HitDelayFrames " .. tostring(profile.HitDelayFrames) .. " is past the last frame of the pre-hit effect for " .. profile.SkillId)
+        end
+        local seconds = 0
+        for index = 1, profile.HitDelayFrames do
+            local delay = frames[index].Delay
+            if delay == nil or not (delay >= 0) or not (delay < math.huge) then
+                return self:SetError("PreHitEffectRUID clip has an invalid frame delay for " .. profile.SkillId)
+            end
+            seconds = seconds + delay
+        end
+        profile.HitDelaySeconds = seconds
+        return true
+    end
+
+    method boolean ReadTargeting(any row, string skillId, table profile)
+        -- The radius (world units) belongs to a point skill; the control type picks which of the four control numbers the row must carry.
+        local radiusRaw = row:GetItem("Radius")
+        profile.Radius = 0
+        if not self:IsBlank(radiusRaw) then
+            profile.Radius = self:ReadNumber(radiusRaw, "Radius", skillId, 0.0001)
+        elseif profile.TargetType == "POINT" then
+            return self:SetError("missing Radius for point skill " .. skillId)
+        end
+        local controlType = row:GetItem("ControlType")
+        if self:IsBlank(controlType) then controlType = "NONE" end
+        if controlType ~= "NONE" and controlType ~= "STUN" and controlType ~= "KNOCKBACK" and controlType ~= "SLOW" then
+            return self:SetError("invalid ControlType " .. tostring(controlType) .. " for " .. skillId)
+        end
+        profile.ControlType = controlType
+        -- A number that belongs to another control type would be silently ignored: a typo in the type column must not turn a slow into nothing.
+        local owners = { StunSeconds = "STUN", KnockbackDistance = "KNOCKBACK", SlowRatio = "SLOW", SlowSeconds = "SLOW" }
+        for column, owner in pairs(owners) do
+            if owner ~= controlType and not self:IsBlank(row:GetItem(column)) then
+                return self:SetError(column .. " belongs to " .. owner .. " but " .. skillId .. " has ControlType " .. controlType)
+            end
+        end
+        if controlType == "STUN" then
+            profile.StunSeconds = self:ReadNumber(row:GetItem("StunSeconds"), "StunSeconds", skillId, 0.0001)
+        elseif controlType == "KNOCKBACK" then
+            profile.KnockbackDistance = self:ReadNumber(row:GetItem("KnockbackDistance"), "KnockbackDistance", skillId, 0.0001)
+        elseif controlType == "SLOW" then
+            -- A ratio is a fraction, 30 percent being 0.30: a 30 written for 30 percent would stop the monster for good.
+            profile.SlowRatio = self:ReadNumber(row:GetItem("SlowRatio"), "SlowRatio", skillId, 0.0001)
+            if self.ErrorMessage == "" and profile.SlowRatio > 1 then self:SetError("invalid numeric value SlowRatio for " .. skillId .. " (a fraction from 0 to 1)") end
+            profile.SlowSeconds = self:ReadNumber(row:GetItem("SlowSeconds"), "SlowSeconds", skillId, 0.0001)
+        end
+        return self.ErrorMessage == ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean Load(string datasetName)
+        -- Read the server's UserDataSet by name; the CSV on disk is never read at run time.
+        return self:LoadFrom(_DataService:GetTable(datasetName))
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean LoadFrom(any dataset)
+        -- Rebuild the catalog only when every row passes validation; a bad table leaves no skill behind.
+        self.ErrorMessage = ""
+        self.IsLoaded = false
+        self._T.bySlot = {}
+        self._T.byId = {}
+        if dataset == nil then return self:SetError("SkillData table unavailable") end
+        local requiredColumns = {
+            "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "PreHitEffectRUID", "CastSoundRUID",
+            "TargetType", "Damage", "HitDelayFrames", "CooldownSeconds", "UsesPerMatch",
+            "Radius", "ControlType", "StunSeconds", "KnockbackDistance", "SlowRatio", "SlowSeconds",
+        }
+        for _, columnName in ipairs(requiredColumns) do
+            if dataset:GetColumn(columnName) == nil then
+                return self:SetError("SkillData missing column " .. columnName)
+            end
+        end
+        local rowCount = dataset:GetRowCount()
+        if rowCount == nil or rowCount <= 0 then return self:SetError("SkillData has no rows") end
+        -- GetColumn logs a Maker error for missing names; probe the header for optional fields.
+        local columns = dataset.Columns
+        local hasPreHitStartFrames = columns ~= nil and columns:Contains("PreHitStartFrames")
+        for rowIndex = 1, rowCount do
+            local profile = self:ParseRow(dataset:GetRow(rowIndex), rowIndex, hasPreHitStartFrames)
+            if profile == nil then
+                self._T.bySlot = {}
+                self._T.byId = {}
+                return false
+            end
+            self._T.bySlot[profile.Slot] = profile
+            self._T.byId[profile.SkillId] = profile
+        end
+        self.IsLoaded = true
+        log("[VRF][PlayerSkill] catalog loaded rows=" .. tostring(rowCount))
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ResolveEffectOffsets(any monsterCatalog)
+        -- Fold each effect's registered offset (EffectOffsetData, per effect clip) into the skill so combat reads plain numbers.
+        if monsterCatalog == nil then return end
+        for _, skill in pairs(self._T.byId) do
+            local cast = monsterCatalog:GetEffectOffset(skill.CastEffectRUID)
+            local hit = monsterCatalog:GetEffectOffset(skill.HitEffectRUID)
+            skill.CastEffectOffsetX, skill.CastEffectOffsetY = cast.x, cast.y
+            skill.HitEffectOffsetX, skill.HitEffectOffsetY = hit.x, hit.y
+            local pre = monsterCatalog:GetEffectOffset(skill.PreHitEffectRUID)
+            skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY = pre.x, pre.y
+        end
+    end
+
+    method any GetSkillBySlot(integer slot)
+        -- Resolve the skill a hotkey or button slot stands for; nil when the slot has none.
+        return self._T.bySlot[slot]
+    end
+
+    method any GetSkill(string skillId)
+        -- Resolve a validated skill by its stable id.
+        return self._T.byId[skillId]
+    end
+
+
+end

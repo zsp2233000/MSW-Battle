@@ -28,6 +28,8 @@ script BattleUnit extends Component
     @Sync property integer HitEffectSerial = 0
     @Sync property string LastHitEffectRUID = ""
     @Sync property boolean KnockbackActive = false
+    @Sync property boolean SlowActive = false
+    @Sync property boolean StunActive = false
     @Sync property boolean AttackPoiseActive = false
 
     property number MoveSpeed = 2.0
@@ -334,7 +336,16 @@ script BattleUnit extends Component
         self._T.lastAnimationDamageSerial = self.DamageTakenSerial
         self._T.lastAnimationAttackSerial = self.AttackSerial
 
-        if self.AttackPoiseActive == true or attackPresentationActive then
+        if self.CombatState == "STUNNED" and self.AttackPoiseActive ~= true then
+            -- A stun cuts a running attack clip on screen too: the hurt clip, or the stand without one, until the unit acts again.
+            if stateChanged or damageChanged then
+                if self.HurtAnimationRUID ~= nil and self.HurtAnimationRUID ~= "" then
+                    self:PlayPresentationAnimation(self.HurtAnimationRUID, "ON_HIT", damageChanged)
+                else
+                    self:PlayPresentationAnimation(self.StandAnimationRUID, "IDLE", false)
+                end
+            end
+        elseif self.AttackPoiseActive == true or attackPresentationActive then
             if attackChanged then
                 self:PlayPresentationAnimation(self.AttackAnimationRUID, "ATTACK", true)
             end
@@ -654,6 +665,14 @@ script BattleUnit extends Component
         log("[M1][BattleUnit] death animation finished; hidden locally: " .. self.Entity.Name
             .. ", duration=" .. tostring(self._T.deathAnimationDuration or "unavailable")
             .. ", source=" .. tostring(self._T.deathAnimationCompletionSource))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplyStun(number duration)
+        -- Hold a living unit still and drop the strike it has not delivered; balls already in the air keep flying (ADR 0007).
+        if not self:IsAlive() or duration == nil or duration <= 0 then return end
+        if isvalid(self._T.attackExecution) then self._T.attackExecution:Interrupt() end
+        if isvalid(self._T.motion) then self._T.motion:ApplyStun(duration) end
     end
 
     @ExecSpace("ServerOnly")

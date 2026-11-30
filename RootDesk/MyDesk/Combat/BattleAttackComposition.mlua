@@ -135,16 +135,31 @@ script BattleAttackComposition extends Component
     @ExecSpace("ServerOnly")
     method void Cancel()
         -- Discard unresolved work when the actor stops or is reconfigured; accepted damage batches survive.
+        self:DropUndeliveredStrike()
+        self:ClearProjectiles()
+        self._T.cooldownRemaining = 0
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Interrupt()
+        -- A stun stops the strike not delivered yet and the rest of its animation; balls already flying and the attack interval stay (ADR 0007), unlike Cancel.
+        if self:DropUndeliveredStrike() then log("[VRF][BattleAttack] INTERRUPT owner=" .. self.Entity.Name) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean DropUndeliveredStrike()
+        -- End the strike in hand: its poise, its held facing, its pending blow and its armed effect. Report whether a blow was still to come.
+        ---@type BattleUnit
         local unit = self.Entity:GetComponent("script.BattleUnit")
         if isvalid(unit) then unit.AttackPoiseActive = false end
+        local pending = self._T.pendingTarget ~= nil
         self._T.poiseRemaining = 0
         self._T.attackDirection = nil
         self._T.pendingTarget = nil
         self._T.impactRemaining = -1
         self._T.effectRemaining = -1
-        self:ClearProjectiles()
         if isvalid(self._T.adapter) then self._T.adapter:ResetTarget() end
-        self._T.cooldownRemaining = 0
+        return pending
     end
 
     @ExecSpace("ServerOnly")

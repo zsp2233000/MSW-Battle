@@ -22,8 +22,13 @@ script BattleSession extends Component
     property string PlayerModelId = "battleunit"
     property string EnemyModelId = "battleunit"
     property string MonsterDataSetName = "MonsterData"
+    property string PlayerSkillDataSetName = "SkillData"
     property boolean RequireMatchedFormations = false
     @Sync property string MatchKey = ""
+    @Sync property string SkillBarDefinition = ""
+    @Sync property string SkillBarDetails = ""
+    @Sync property string HomeSkillState = ""
+    @Sync property string AwaySkillState = ""
     @Sync property string HomeProfile = ""
     @Sync property string AwayProfile = ""
     @Sync property string ResultDeaths = ""
@@ -59,6 +64,7 @@ script BattleSession extends Component
         self._T.initialized = false
         self:ClearConfigurationUsers()
         self._T.monsterCatalog = nil
+        self._T.skillCaster = nil
         self._T.dataReady = false
         self:ResetRosterState()
         self:DisableDefaultPlayer()
@@ -71,6 +77,10 @@ script BattleSession extends Component
     method void LoadRosterFromMap()
         -- Load the catalog, then open deployment from the map's validated BattlePlacement entities.
         if self:LoadMonsterData() == false then
+            self:RefreshSnapshot()
+            return
+        end
+        if self.RequireMatchedFormations and self:LoadPlayerSkills() == false then
             self:RefreshSnapshot()
             return
         end
@@ -162,6 +172,7 @@ script BattleSession extends Component
         -- Advance the live server simulation without bypassing native movement or hit resolution.
         self:DisableDefaultPlayer()
         if self._T.initialized ~= true then return end
+        if self.Phase == "ABORTED" or self:AbortIfRoomEmpty("") then return end
         if self.Phase == "RESULT" then self:PublishExperienceResults() end
         if self._T.manualSimulation == true then return end
         if self.Phase == "CONFIG_ERROR" then self:CheckConfigurationReentry() end
@@ -173,21 +184,47 @@ script BattleSession extends Component
         -- Release session-only references when the map instance ends.
         for _, operation in pairs(self._T.settlements or {}) do _MonsterLevelStorage:Finish(operation, "FAILED") end
         if self.RequireMatchedFormations and self.Phase ~= "RESULT" and self.Phase ~= "ABORTED" then
-            self.Phase = "ABORTED"
-            self.Result = ""
-            self._T.resultEntered = true
-            log("[VRF][MatchedBattle] aborted match=" .. self.MatchKey .. " reason=ROOM_RECLAIMED")
+            self:MarkMatchAborted("ROOM_RECLAIMED")
         end
         self:ClearConfigurationUsers()
         self:ClearUnits()
         self._T.pendingDamage = {}
         self._T.pendingKnockbacks = {}
         self._T.monsterCatalog = nil
+        self._T.skillCaster = nil
+        self._T.rectTileMap = nil
         self._T.placedRoster = {}
         self._T.dataReady = false
         self._T.initialized = false
         self._T.manualSimulation = false
         log("[VRF][BattleCleanup] match=" .. self.MatchKey .. " units=0 pending=0 subscriptions=0")
+    end
+
+    @ExecSpace("ServerOnly")
+    method void MarkMatchAborted(string reason)
+        -- An aborted match has no result and cannot enter settlement.
+        self.Phase = "ABORTED"
+        self.Result = ""
+        self._T.resultEntered = true
+        log("[VRF][MatchedBattle] aborted match=" .. self.MatchKey .. " reason=" .. reason)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean AbortIfRoomEmpty(string leavingUserId)
+        -- An actual leave can arrive before the engine removes the entity. A disconnect alone keeps the room alive.
+        if self._T.initialized ~= true or not self.RequireMatchedFormations or self.MatchKey == "" or not self:IsBattleActive() then return false end
+        local users = _UserService.UserEntities
+        local count = users.Count
+        if count > 0 and (count ~= 1 or leavingUserId == "" or not users:ContainsKey(leavingUserId)) then return false end
+        self:MarkMatchAborted("ROOM_EMPTY")
+        self._T.pendingDamage = {}
+        self._T.pendingKnockbacks = {}
+        self:ResetPlayerSkills()
+        for _, record in ipairs(self._T.units) do
+            if isvalid(record.unit) then record.unit:StopForResult() end
+        end
+        self:RefreshSnapshot()
+        return true
     end
 
     @ExecSpace("ServerOnly")
@@ -252,9 +289,10 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
     handler HandleConfigurationUserLeave(UserLeaveEvent event)
-        -- Keep departure evidence when a player exits the surviving world instance.
+        -- Record actual departure for configuration recovery and stop an empty match before room reclamation.
         local record = (self._T.configurationUsers or {})[event.UserId]
         if record ~= nil then record.departed = true; record.disconnected = true end
+        if event.UserId ~= nil then self:AbortIfRoomEmpty(event.UserId) end
     end
 
     @ExecSpace("ServerOnly")
@@ -305,6 +343,8 @@ script BattleSession extends Component
         self.EnemyAlive = 0
         self._T.pendingDamage = {}
         self._T.pendingKnockbacks = {}
+        -- Queued combat work includes the player skills still waiting to hit, and the uses and cooldowns of the match that is ending.
+        self:ResetPlayerSkills()
     end
 
     @ExecSpace("ServerOnly")
@@ -381,11 +421,7 @@ script BattleSession extends Component
 
     method boolean LoadMonsterData()
         -- Delegate the whole data contract to one map-scoped catalog component.
-        local catalog = self.Entity:GetComponent("script.MonsterCatalog")
-        if not isvalid(catalog) then
-            self.Entity:AddComponent("script.MonsterCatalog")
-            catalog = self.Entity:GetComponent("script.MonsterCatalog")
-        end
+        local catalog = self:GetOrAddComponent("script.MonsterCatalog")
         if not isvalid(catalog) then return self:FailConfiguration("MonsterCatalog component unavailable") end
         self._T.monsterCatalog = catalog
         local allowedModelIds = { [self.PlayerModelId] = true, [self.EnemyModelId] = true }
@@ -394,6 +430,115 @@ script BattleSession extends Component
         end
         self._T.dataReady = true
         return true
+    end
+
+    method any GetOrAddComponent(string typeName)
+        -- The one component of a script type on the map entity: the one already there, or a new one.
+        local component = self.Entity:GetComponent(typeName)
+        if not isvalid(component) then
+            self.Entity:AddComponent(typeName)
+            component = self.Entity:GetComponent(typeName)
+        end
+        return component
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean LoadPlayerSkills()
+        -- A matched battle lets its participants cast the table's skills: one component validates the data, one runs the casting rules.
+        local catalog = self:GetOrAddComponent("script.PlayerSkillCatalog")
+        local caster = self:GetOrAddComponent("script.PlayerSkillCaster")
+        if not isvalid(catalog) or not isvalid(caster) then return self:FailConfiguration("PlayerSkill components unavailable") end
+        if catalog:Load(self.PlayerSkillDataSetName) == false then return self:FailConfiguration(catalog.ErrorMessage) end
+        catalog:ResolveEffectOffsets(self._T.monsterCatalog)
+        caster:Configure(catalog, self)
+        self.SkillBarDefinition = caster:BuildBarDefinition()
+        self.SkillBarDetails = caster:BuildBarDetails()
+        self._T.skillCaster = caster
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ResetPlayerSkills()
+        -- Drop every player's skill state and every skill still waiting to hit: a new roster, a result, an abort or a stopped session leaves none behind.
+        if isvalid(self._T.skillCaster) then self._T.skillCaster:Reset() end
+        self.HomeSkillState = ""
+        self.AwaySkillState = ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PublishSkillState(string profile, string text, string cooldownRows)
+        -- Replicate the deadlines and their durations together; each client selects its own side's snapshot.
+        if cooldownRows ~= "" then text = text .. "\n" .. cooldownRows end
+        local side = self:ParticipantSide(profile)
+        if side == "PLAYER" then self.HomeSkillState = text elseif side == "ENEMY" then self.AwaySkillState = text end
+    end
+
+    method string SkillStateForProfile(string profile)
+        -- The published bar state of the side this profile plays; a stranger or a spectator reads nothing.
+        local side = self:ParticipantSide(profile)
+        if side == "PLAYER" then return self.HomeSkillState end
+        if side == "ENEMY" then return self.AwaySkillState end
+        return ""
+    end
+
+    @ExecSpace("Server")
+    method void RequestCastPlayerSkill(integer slot)
+        -- A hotkey or button press from a client: who casts is the sender, never an argument.
+        local result = self:TryCastPlayerSkillForUser(senderUserId, slot)
+        if result ~= nil and result.accepted == false then
+            self:ReceiveCastReply(self.MatchKey, 0, false, result.reason, senderUserId)
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastPlayerSkillForUser(string userId, integer slot)
+        -- The formal cast entry behind the client request and the Maker probes: a real participant standing in this map, during the battle.
+        if not self.RequireMatchedFormations or not isvalid(self._T.skillCaster) then
+            return { accepted = false, reason = "NO_SKILLS", skillId = "" }
+        end
+        local profile = self:ParticipantProfileForUser(userId)
+        if profile == "" then return self._T.skillCaster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
+        return self._T.skillCaster:TryCast(profile, slot)
+    end
+
+    @ExecSpace("Server")
+    method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial)
+        -- A point skill's confirmation from a client: who casts is the sender, the centre is in the field's own coordinates. The sender is told what became of it.
+        local result = self:TryCastPlayerSkillAtForUser(senderUserId, slot, x, y)
+        self:ReceiveCastReply(self.MatchKey, serial, result.accepted, result.reason, senderUserId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveCastReply(string matchKey, integer serial, boolean accepted, string reason)
+        -- The server's answer to one confirmation, handed to the aiming input, which ignores an answer that is not for its own pending confirmation.
+        _PlayerSkillInput:OnCastReply(matchKey, serial, accepted, reason)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastPlayerSkillAtForUser(string userId, integer slot, number x, number y)
+        -- The formal point cast behind the client confirmation: a real participant standing in this map, during the battle, at a centre the field allows.
+        if not self.RequireMatchedFormations or not isvalid(self._T.skillCaster) then
+            return { accepted = false, reason = "NO_SKILLS", skillId = "" }
+        end
+        local profile = self:ParticipantProfileForUser(userId)
+        if profile == "" then return self._T.skillCaster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
+        return self._T.skillCaster:TryCastAt(profile, slot, x, y)
+    end
+
+    method string CheckSkillPoint(number x, number y)
+        -- A point skill's centre is judged by the field's one placement rule: inside the battlefield and on walkable ground, and nothing else. "" when legal.
+        return _FormationMapLayout:CheckPlacement(x, y, {}, "ARENA", self:GetRectTileMapComponent()).reason
+    end
+
+    @ExecSpace("ServerOnly")
+    method string ParticipantProfileForUser(string userId)
+        -- A connected player on a side of this match and standing in its map. Disconnect may leave their entity in the room.
+        if userId == nil or userId == "" or _MatchFlow:IsOffline(userId) then return "" end
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
+        local profile = player.PlayerComponent.ProfileCode
+        if self:ParticipantSide(profile) == "" then return "" end
+        return profile
     end
 
     method any GetMonsterProfile(string monsterId)
@@ -1030,6 +1175,60 @@ script BattleSession extends Component
             hitEffectOffsetX = policy.hitEffectOffsetX, hitEffectOffsetY = policy.hitEffectOffsetY })
     end
 
+    method table GetLivingUnits(string faction)
+        -- One side's living battle units in roster order, judged when asked: dead units and units of the other side are never listed.
+        local living = {}
+        for _, record in ipairs(self._T.units or {}) do
+            if record.faction == faction and record.dead ~= true and isvalid(record.entity) and isvalid(record.unit) and record.unit:IsAlive() then
+                table.insert(living, record.entity)
+            end
+        end
+        return living
+    end
+
+    @ExecSpace("ServerOnly")
+    method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget, any centre)
+        -- Queue the validated skill in the normal damage batch, with what its after-hit control needs: the skill, and a point skill's centre (nil for a field skill).
+        if not self:IsBattleActive() or not isvalid(target) then return end
+        local targetUnit = target:GetComponent("script.BattleUnit")
+        if not isvalid(targetUnit) or not targetUnit:IsAlive() then return end
+        if skill.Damage <= 0 and skill.ControlType == "NONE" then return end
+        table.insert(self._T.pendingDamage, { target = target, amount = skill.Damage, allowHitStop = true,
+            hitEffectRUID = playEffectOnTarget and skill.HitEffectRUID or "",
+            hitEffectOffsetX = playEffectOnTarget and skill.HitEffectOffsetX or 0,
+            hitEffectOffsetY = playEffectOnTarget and skill.HitEffectOffsetY or 0,
+            skill = skill, centre = centre })
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PlaySkillPreHitEffect(Entity target, string effectRUID, number offsetX, number offsetY)
+        -- Show the effect of a skill that has not hit yet on one enemy, in every viewer's own mirrored view, like a hit effect.
+        if not isvalid(target) then return end
+        local presentation = target:GetComponent("script.BattleHitEffectPresentation")
+        if isvalid(presentation) then presentation:PlayHitEffect(effectRUID, offsetX or 0, offsetY or 0) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PlaySkillCastSound(string profile, string soundRUID)
+        -- Play the cast sound at the caster's visible avatar for every viewer.
+        local view = self.Entity:GetComponent("script.BattleView")
+        if isvalid(view) then view:PlayCastSound(profile, soundRUID) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PlaySkillPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY)
+        -- Show a point skill's effect at its centre in every viewer's own view.
+        local view = self.Entity:GetComponent("script.BattleView")
+        if isvalid(view) then view:PlayPointEffect(x, y, effectRUID, offsetX or 0, offsetY or 0) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PlaySkillCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
+        -- Show the cast effect on the caster's visible avatar in every viewer's own view.
+        local view = self.Entity:GetComponent("script.BattleView")
+        if isvalid(view) then view:PlayCastEffect(profile, effectRUID, offsetX, offsetY) end
+    end
+
     method void QueueKnockback(Entity attacker, Entity defender, number distance)
         -- Queue an adapter-requested knockback so movement cannot overwrite it in the same frame.
         if not self:IsBattleActive() or not isvalid(attacker) or not isvalid(defender) or distance == nil or distance <= 0 then return end
@@ -1043,11 +1242,15 @@ script BattleSession extends Component
 
     method any GetRectTileMapComponent()
         -- Resolve the current map's RectTileMap so knockback can respect blocking tiles.
+        -- Found once: the aiming asks it every frame, and the search is through the whole map.
+        local cached = self._T.rectTileMap
+        if isvalid(cached) then return cached end
         local map = self:GetMapEntity()
         if not isvalid(map) then return nil end
         local tileMapEntity = map:GetChildByName("RectTileMap", true)
         if not isvalid(tileMapEntity) then return nil end
-        return tileMapEntity:GetComponent("RectTileMapComponent")
+        self._T.rectTileMap = tileMapEntity:GetComponent("RectTileMapComponent")
+        return self._T.rectTileMap
     end
 
     method boolean IsRectTilePositionBlocked(any tileMap, Vector3 position)
@@ -1084,6 +1287,8 @@ script BattleSession extends Component
                 if isvalid(record.attack) then record.attack:Advance(delta) end
             end
             self:ApplyPendingKnockbacks()
+            -- Player skills whose hit time has come queue their damage now, so it resolves in this step's batch with the monsters' hits.
+            if isvalid(self._T.skillCaster) then self._T.skillCaster:Advance(delta) end
             self:ResolveDamageBatch()
 
             local result = ""
@@ -1101,6 +1306,7 @@ script BattleSession extends Component
                 self.Phase = "RESULT"
                 self._T.pendingDamage = {}
                 self._T.pendingKnockbacks = {}
+                self:ResetPlayerSkills()
                 for _, record in ipairs(self._T.units) do
                     if isvalid(record.unit) then record.unit:StopForResult() end
                 end
@@ -1136,7 +1342,27 @@ script BattleSession extends Component
         for _, hit in ipairs(pending) do
             if isvalid(hit.target) then
                 local unit = hit.target:GetComponent("script.BattleUnit")
-                if isvalid(unit) then unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY) end
+                if isvalid(unit) and unit:IsAlive() then
+                    unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)
+                    if hit.skill ~= nil and unit:IsAlive() then self:ApplySkillControl(hit.target, unit, hit.skill, hit.centre) end
+                end
+            end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplySkillControl(Entity target, BattleUnit unit, table skill, any centre)
+        -- A skill's control lands after its damage, on a unit that damage left alive. Hits earlier in the batch, a monster's blow of this very step among them, have already landed.
+        ---@type BattleUnitMotion
+        local motion = target:GetComponent("script.BattleUnitMotion")
+        if skill.ControlType == "SLOW" then
+            if isvalid(motion) then motion:ApplySlow(skill.SlowRatio, skill.SlowSeconds) end
+        elseif skill.ControlType == "STUN" then
+            unit:ApplyStun(skill.StunSeconds)
+        elseif skill.ControlType == "KNOCKBACK" and centre ~= nil then
+            -- Out from the skill's own centre, never from where the caster's avatar stands; obstacles, the field's edge and attack poise as for a monster's blow.
+            if isvalid(motion) and motion:KnockbackFromPoint(centre.x, centre.y, skill.KnockbackDistance) then
+                self:EmitPresentation("KNOCKBACK", nil, target, 0)
             end
         end
     end

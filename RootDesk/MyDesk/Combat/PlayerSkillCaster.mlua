@@ -1,0 +1,353 @@
+@Component
+script PlayerSkillCaster extends Component
+
+    property number SharedCooldownSeconds = 1
+    property number TimeTolerance = 0.000001
+    property number PointTolerance = 0.000001
+    property number ResyncSeconds = 1
+    property number ResyncTolerance = 0.1
+
+    @ExecSpace("ServerOnly")
+    method void Configure(any catalog, any session)
+        -- Bind the validated skills and the match whose battlefield they act on; a new match starts clean.
+        self._T.catalog = catalog
+        self._T.session = session
+        self:Reset()
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Reset()
+        -- Forget every player's use and cooldown state and every skill still waiting to hit; the battle clock starts over.
+        self._T.clock = 0
+        self._T.sequence = 0
+        self._T.syncElapsed = 0
+        self._T.players = {}
+        self._T.pending = {}
+        log("[VRF][PlayerSkill] RESET")
+    end
+
+    method integer GetPendingCount()
+        -- Skills sent but not yet at their hit time; a pending skill never blocks the next cast.
+        local count = 0
+        for _ in pairs(self._T.pending) do count = count + 1 end
+        return count
+    end
+
+    method any EnsurePlayerState(string profile)
+        -- One record per player: the shared cooldown's end and each skill's own cooldown end and uses left.
+        local player = self._T.players[profile]
+        if player == nil then
+            player = { sharedReadyAt = 0, skills = {} }
+            self._T.players[profile] = player
+        end
+        return player
+    end
+
+    method any EnsureSkillState(any player, any skill)
+        -- A skill's state starts full the first time the player touches it in this match.
+        local state = player.skills[skill.SkillId]
+        if state == nil then
+            state = { readyAt = 0, usesLeft = skill.UsesPerMatch }
+            player.skills[skill.SkillId] = state
+        end
+        return state
+    end
+
+    method number Remaining(number readyAt)
+        -- Seconds left until a ready time on the battle clock; a hair of float drift counts as ready.
+        local left = readyAt - self._T.clock
+        if left <= self.TimeTolerance then return 0 end
+        return left
+    end
+
+    method any GetStatus(string profile, integer slot)
+        -- Read a player's uses and cooldowns without touching any state; nil when the slot has no skill.
+        local skill = self._T.catalog:GetSkillBySlot(slot)
+        if skill == nil then return nil end
+        local player = self._T.players[profile]
+        local state = player ~= nil and player.skills[skill.SkillId] or nil
+        return {
+            skillId = skill.SkillId,
+            usesLeft = state ~= nil and state.usesLeft or skill.UsesPerMatch,
+            cooldownRemaining = state ~= nil and self:Remaining(state.readyAt) or 0,
+            cooldownDuration = skill.CooldownSeconds,
+            sharedRemaining = player ~= nil and self:Remaining(player.sharedReadyAt) or 0,
+        }
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsCastable(table skill)
+        -- Allow built combinations only; an unimplemented control must never fall back to plain damage.
+        if skill.TargetType == "POINT" then return skill.ControlType == "NONE" or skill.ControlType == "SLOW" or skill.ControlType == "STUN" or skill.ControlType == "KNOCKBACK" end
+        return skill.TargetType == "FIELD" and skill.ControlType == "NONE"
+    end
+
+    @ExecSpace("ServerOnly")
+    method string BuildBarDefinition()
+        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon, uses a match, whether the skill can be cast (1 or 0), what it aims at (FIELD or POINT) and its radius in world units, tab separated, names and icons exactly as authored.
+        local rows = {}
+        for slot = 1, self._T.catalog.MaxSlot do
+            local skill = self._T.catalog:GetSkillBySlot(slot)
+            if skill ~= nil then
+                table.insert(rows, string.format("%d\t%s\t%s\t%d\t%d\t%s\t%g", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch, self:IsCastable(skill) and 1 or 0, skill.TargetType, skill.Radius))
+            end
+        end
+        return table.concat(rows, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
+    method string BuildBarDetails()
+        -- Extra per-slot combat info for the HUD tooltip and type badge: slot, damage, cooldown, control type, primary control value, secondary control value.
+        local rows = {}
+        for slot = 1, self._T.catalog.MaxSlot do
+            local skill = self._T.catalog:GetSkillBySlot(slot)
+            if skill ~= nil then
+                local primary, secondary = 0, 0
+                if skill.ControlType == "STUN" then
+                    primary = skill.StunSeconds or 0
+                elseif skill.ControlType == "KNOCKBACK" then
+                    primary = skill.KnockbackDistance or 0
+                elseif skill.ControlType == "SLOW" then
+                    primary = skill.SlowRatio or 0
+                    secondary = skill.SlowSeconds or 0
+                end
+                table.insert(rows, string.format("%d\t%d\t%g\t%s\t%g\t%g",
+                    slot, skill.Damage, skill.CooldownSeconds, skill.ControlType, primary, secondary))
+            end
+        end
+        return table.concat(rows, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
+    method table BuildStateRows(string profile)
+        -- Publish the deadline and full duration of whichever cooldown ends last, so a rebuilt HUD draws the same sweep.
+        local rows = {}
+        local now = _UtilLogic.ServerElapsedSeconds
+        for slot = 1, self._T.catalog.MaxSlot do
+            local status = self:GetStatus(profile, slot)
+            if status ~= nil then
+                local sharedEndsLast = status.sharedRemaining > status.cooldownRemaining
+                local wait = sharedEndsLast and status.sharedRemaining or status.cooldownRemaining
+                local duration = sharedEndsLast and self.SharedCooldownSeconds or status.cooldownDuration
+                -- No wait means a stable zero deadline and duration rather than a moving clock value.
+                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = wait > 0 and now + wait or 0,
+                    cooldownDuration = wait > 0 and duration or 0 })
+            end
+        end
+        return rows
+    end
+
+    @ExecSpace("ServerOnly")
+    method string BuildStateText(string profile)
+        -- The rows as the bar reads them.
+        return self:FormatStateRows(self:BuildStateRows(profile))
+    end
+
+    @ExecSpace("ServerOnly")
+    method string FormatStateRows(table rows)
+        -- Slot, uses left and ready moment, tab separated, one line per slot.
+        local lines = {}
+        for _, row in ipairs(rows) do
+            table.insert(lines, string.format("%d\t%d\t%.3f", row.slot, row.usesLeft, row.readyAt))
+        end
+        return table.concat(lines, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
+    method string FormatCooldownRows(table rows)
+        -- Add tagged duration rows without changing the three-column state rows read by existing consumers.
+        local lines = {}
+        for _, row in ipairs(rows) do
+            if row.cooldownDuration > 0 then
+                table.insert(lines, string.format("D\t%d\t%g", row.slot, row.cooldownDuration))
+            end
+        end
+        return table.concat(lines, "\n")
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PublishState(string profile)
+        -- Tell the bar this player's state, and remember what it was told so a drift can be noticed later.
+        local player = self:EnsurePlayerState(profile)
+        local rows = self:BuildStateRows(profile)
+        local text = self:FormatStateRows(rows)
+        player.published = {}
+        for _, row in ipairs(rows) do player.published[row.slot] = row end
+        self._T.session:PublishSkillState(profile, text, self:FormatCooldownRows(rows))
+        log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Resync()
+        -- The ready moments were computed on the wall clock and the cooldowns run on the battle clock: when a stalled or uneven step makes them drift apart, tell the bar again.
+        for profile, player in pairs(self._T.players) do
+            if player.published ~= nil then
+                local current = self:BuildStateRows(profile)
+                local drifted = false
+                for _, row in ipairs(current) do
+                    local old = player.published[row.slot]
+                    if old == nil or old.usesLeft ~= row.usesLeft or old.cooldownDuration ~= row.cooldownDuration
+                        or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then drifted = true end
+                end
+                if drifted then self:PublishState(profile) end
+            end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Reject(string reason, string profile, integer slot)
+        -- A refused input is reported and leaves every counter and cooldown as it was.
+        log("[VRF][PlayerSkill] REJECT profile=" .. profile .. " slot=" .. tostring(slot) .. " reason=" .. reason)
+        return { accepted = false, reason = reason, skillId = "" }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCast(string profile, integer slot)
+        -- Send a field skill, which has no centre.
+        return self:Send(profile, slot, nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastAt(string profile, integer slot, number x, number y)
+        -- Send a point skill with its centre in the battlefield's own coordinates.
+        return self:Send(profile, slot, { x = x, y = y })
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Send(string profile, integer slot, any point)
+        -- The one entry that sends a skill: accepted or rejected with a reason, and only an accepted cast changes any state.
+        local session = self._T.session
+        if not session:IsBattleActive() then return self:Reject("NOT_BATTLE", profile, slot) end
+        local side = session:ParticipantSide(profile)
+        if side == "" then return self:Reject("NOT_PARTICIPANT", profile, slot) end
+        local skill = self._T.catalog:GetSkillBySlot(slot)
+        if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
+        -- A row whose behaviour is not built yet (a control effect) is valid data; it is refused, never cast as plain damage.
+        if not self:IsCastable(skill) then return self:Reject("UNSUPPORTED", profile, slot) end
+        if skill.TargetType == "POINT" and point == nil then return self:Reject("NEEDS_POINT", profile, slot) end
+        if skill.TargetType ~= "POINT" and point ~= nil then return self:Reject("NOT_POINT_SKILL", profile, slot) end
+        -- Anywhere the field allows, empty ground included; nothing about where the caster or the units stand.
+        if point ~= nil and session:CheckSkillPoint(point.x, point.y) ~= "" then return self:Reject("BAD_POINT", profile, slot) end
+        local player = self:EnsurePlayerState(profile)
+        local state = self:EnsureSkillState(player, skill)
+        if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
+        if self:Remaining(player.sharedReadyAt) > 0 then return self:Reject("SHARED_COOLDOWN", profile, slot) end
+        if self:Remaining(state.readyAt) > 0 then return self:Reject("SKILL_COOLDOWN", profile, slot) end
+
+        -- Accepted: spend a use and start both cooldowns at cast time, regardless of the effect delay.
+        state.usesLeft = state.usesLeft - 1
+        state.readyAt = self._T.clock + skill.CooldownSeconds
+        player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds
+        self._T.sequence = self._T.sequence + 1
+        local startAt = self._T.clock + skill.PreHitStartDelaySeconds
+        local hitAt = startAt + skill.HitDelaySeconds
+        -- Keep both deadlines in the same pending cast, so the match cancels them together.
+        local pendingCast = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence, point = point }
+        if skill.PreHitEffectRUID ~= "" then pendingCast.preHitAt = startAt end
+        self._T.pending[self._T.sequence] = pendingCast
+        if skill.CastEffectRUID ~= "" then
+            session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
+        end
+        if pendingCast.preHitAt ~= nil and skill.PreHitStartDelaySeconds == 0 then self:StartPreHitEffect(pendingCast) end
+        if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
+        -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
+        self:PublishState(profile)
+        log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
+            .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt)
+            .. (point ~= nil and (" point=" .. tostring(point.x) .. "," .. tostring(point.y)) or ""))
+        return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }
+    end
+
+    @ExecSpace("ServerOnly")
+    method void StartPreHitEffect(table pendingCast)
+        -- Play once at the selected point or on the living enemies at effect start; damage is still judged at hit time.
+        pendingCast.preHitAt = nil
+        local session = self._T.session
+        local skill = pendingCast.skill
+        local point = pendingCast.point
+        if point ~= nil then
+            session:PlaySkillPointEffect(point.x, point.y, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+        else
+            for _, target in ipairs(session:GetLivingUnits(pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER")) do
+                session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+            end
+        end
+        log("[VRF][PlayerSkill] PRE_HIT skill=" .. skill.SkillId .. " castAt=" .. tostring(pendingCast.castAt)
+            .. " clock=" .. tostring(self._T.clock) .. " hitAt=" .. tostring(pendingCast.hitAt))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Advance(number delta)
+        -- Start queued effects and resolve due hits on the same battle clock.
+        if not self._T.session:IsBattleActive() then
+            if next(self._T.pending) ~= nil then log("[VRF][PlayerSkill] DROP pending=" .. tostring(self:GetPendingCount()) .. " the battle is not active") end
+            self._T.pending = {}
+            return
+        end
+        self._T.clock = self._T.clock + delta
+        self._T.syncElapsed = self._T.syncElapsed + delta
+        if self._T.syncElapsed >= self.ResyncSeconds then
+            self._T.syncElapsed = 0
+            self:Resync()
+        end
+        local starting, due = nil, {}
+        local now = self._T.clock
+        local deadline = now + self.TimeTolerance
+        for _, pendingCast in pairs(self._T.pending) do
+            if pendingCast.preHitAt ~= nil and pendingCast.preHitAt <= deadline then
+                -- A late battle step must not eat any frames of a pre-hit effect that has not started yet.
+                pendingCast.hitAt = math.max(now, pendingCast.preHitAt) + pendingCast.skill.HitDelaySeconds
+                if starting == nil then starting = {} end
+                table.insert(starting, pendingCast)
+            end
+            if pendingCast.hitAt <= deadline then table.insert(due, pendingCast) end
+        end
+        for _, pendingCast in ipairs(due) do self._T.pending[pendingCast.sequence] = nil end
+        if starting ~= nil then
+            table.sort(starting, function(left, right)
+                if left.preHitAt ~= right.preHitAt then return left.preHitAt < right.preHitAt end
+                return left.sequence < right.sequence
+            end)
+            for _, pendingCast in ipairs(starting) do self:StartPreHitEffect(pendingCast) end
+        end
+        table.sort(due, function(left, right)
+            if left.hitAt ~= right.hitAt then return left.hitAt < right.hitAt end
+            return left.sequence < right.sequence
+        end)
+        for _, pendingCast in ipairs(due) do self:Strike(pendingCast) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsInsideCircle(any unit, table centre, number radius)
+        -- Where the unit's centre stands now, on or inside the circle: the line counts, and a hair of float rounding does not take it away; the picture's size never matters.
+        local position = unit.TransformComponent.WorldPosition
+        local dx = position.x - centre.x
+        local dy = position.y - centre.y
+        return dx * dx + dy * dy <= radius * radius + self.PointTolerance
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Strike(table pendingCast)
+        -- Judge on the field as it is now: the opposing side's living units each take the skill's fixed damage.
+        local session = self._T.session
+        local enemyFaction = pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER"
+        local hit = 0
+        local skill = pendingCast.skill
+        local point = pendingCast.point
+        for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
+            if point == nil or self:IsInsideCircle(target, point, skill.Radius) then
+                -- A point skill's hit effect belongs to the centre, so no target carries one; the centre goes with the hit for a push out from it.
+                session:QueueSkillHit(target, skill, point == nil, point)
+                hit = hit + 1
+            end
+        end
+        if pendingCast.point ~= nil and pendingCast.skill.HitEffectRUID ~= "" then
+            session:PlaySkillPointEffect(pendingCast.point.x, pendingCast.point.y, pendingCast.skill.HitEffectRUID,
+                pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
+        end
+        log("[VRF][PlayerSkill] HIT skill=" .. pendingCast.skill.SkillId .. " side=" .. pendingCast.side .. " castAt=" .. tostring(pendingCast.castAt) .. " hitAt=" .. tostring(pendingCast.hitAt)
+            .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(pendingCast.skill.Damage) .. " targets=" .. tostring(hit)
+            .. (pendingCast.point ~= nil and (" point=" .. tostring(pendingCast.point.x) .. "," .. tostring(pendingCast.point.y)) or ""))
+    end
+
+end

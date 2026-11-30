@@ -17,6 +17,32 @@ CSV 是方便編輯與檢視的檔案；執行時讀取的是 Maker 中的 UserD
 - 戰鬥端由伺服器解出偏移，連同特效 RUID 一起廣播（`BattleHitEffectPresentation:PlayHitEffect/PlayAttackEffect`），用戶端以 `PlayEffectAttached` 的 localPosition 套用；圖鑑列帶有 `attackEffectOffsetX/Y`、`hitEffectOffsetX/Y`、`projectileOffsetX/Y`，明細清單多一列「特效偏移」（三者全為零時顯示未設定）。
 - 目前只登記了三隻精靈的命中特效（`OffsetY = 0.4`），那是初估值，請在戰鬥中目視調整。修改 CSV 後同樣要同步到 Maker 的 `EffectOffsetData` UserDataSet。
 
+## 玩家技能（PlayerSkillData）
+
+配對對局（大廳配對、國戰真人戰、守衛戰）中，真人參戰者在戰鬥階段可從畫面下方按鈕或 `1`–`4` 鍵施放的技能，放在伺服器專用資料表 [`PlayerSkillData.csv`](RootDesk/MyDesk/Data/PlayerSkillData.csv)（資源描述 [`PlayerSkillData.userdataset`](RootDesk/MyDesk/Data/PlayerSkillData.userdataset)）。規格見 [#134](https://github.com/zsp2233000/MSW-Battle/issues/134)，第 1 招（全場純傷害）是 [#135](https://github.com/zsp2233000/MSW-Battle/issues/135)，第 4 招沿用 [#137](https://github.com/zsp2233000/MSW-Battle/issues/137) 的選點操作，並在 [#138](https://github.com/zsp2233000/MSW-Battle/issues/138) 加入緩速；第 2 招是 [#139](https://github.com/zsp2233000/MSW-Battle/issues/139) 的選點暈眩，第 3 招是 [#140](https://github.com/zsp2233000/MSW-Battle/issues/140) 的選點擊退。
+
+- 欄位（共 19 欄，四招都適用）：`SkillId`（穩定 ID，非空、不可重複）、`Slot`（鍵位／順序，1–4 的整數，不可重複）、`DisplayName`、`IconRUID`、`CastEffectRUID`、`HitEffectRUID`、`PreHitEffectRUID`（命中前特效：全場技送出時播在每隻存活敵方怪物附近，選點技送出時在落點播一次，到命中為止）、`CastSoundRUID`（施放音效）、`TargetType`（`FIELD` 全場或 `POINT` 選點）、`Damage`（每個目標的固定傷害，非負整數，0 合法）、`HitDelayFrames`（命中前特效動畫的影格數：播完這麼多影格後命中，時間取各影格自己的 Delay 加總；沒有命中前特效時一影格為 1/60 秒；0 為送出即命中，超過片段影格數會被拒絕）、`CooldownSeconds`（該招個別冷卻，非負秒數）、`UsesPerMatch`（每場次數上限，正整數）、`Radius`（選點半徑，世界單位，`POINT` 必填且為正數，`FIELD` 留空）、`ControlType`（`NONE`／留空、`STUN`、`KNOCKBACK`、`SLOW`），以及按類型使用的控場數值：`StunSeconds`（秒，正數）、`KnockbackDistance`（世界單位，正數）、`SlowRatio`（分數，`0.30` 表示 30%，大於 0 且不超過 1）與 `SlowSeconds`（秒，正數）。
+- 名稱與素材由設計者填：`DisplayName`、`IconRUID`、`CastEffectRUID`、`HitEffectRUID`、`PreHitEffectRUID`、`CastSoundRUID` 可以空白，缺少時傷害、冷卻與次數完全不變（沒有特效就不播）。非空的 RUID 必須是 32 位十六進位；施放、命中和命中前特效必須是動畫片段（`AnimationClip`），施放音效必須是音訊（`AudioClip`），圖示只檢查格式。特效的位置修正沿用 `EffectOffsetData`（以特效素材登記）；施放特效播在施放者的可見角色所在的位置，直立、不隨視角鏡像翻轉。
+- 暈眩先結算傷害，只套在仍存活的敵人身上：期間不走位、不發起攻擊，尚未打出的一擊被打斷（畫面上攻擊動畫改為受擊再待機）；已發射的球照常飛到並結算（ADR 0007 的出手者死亡、離場與戰鬥結果仍會讓球消失）。同一步裡先結算的怪物直接命中不撤回。重複暈眩保留較晚的到期時間，不疊加；暈眩與緩速各自倒數，暈眩結束時緩速還在就按緩速走。
+- 擊退也是先結算傷害，只推仍存活的敵人：由落點朝敵人的站位點往外推 `KnockbackDistance`（斜向也一樣），方向只看落點，不看施放者的角色在哪裡；正好站在圓心的敵人，往它自己隊伍的開場側推（主場 `PLAYER` 往左、客場 `ENEMY` 往右）。位移沿用怪物擊退的同一條規則（`BattleUnitMotion` 的 `PushAway`）：停在障礙格前最後一個可通行點、不超出戰場矩形；正在出手、有攻擊霸體的敵人照扣血但不位移。障礙不擋圓內的傷害，只擋位移。
+- 共同冷卻固定 1 秒，不在表內，由 `PlayerSkillCaster.SharedCooldownSeconds` 決定；它與各招的個別冷卻並存，兩者都從成功送出的那一刻起算。
+- `BattleSession:LoadPlayerSkills` 只在配對對局載入這張表（`PlayerSkillCatalog:Load`）。欄位缺漏、重複的 `SkillId` 或 `Slot`、數值不合法（傷害為負、`Slot` 不在 1–4、半徑非正、`SlowRatio` 寫成 30 而不是 0.30…）、`TargetType` 或 `ControlType` 不認識、RUID 格式或類型不符，整張表載入失敗，戰鬥停止並記錄 `CONFIG_ERROR`（和 `MonsterData` 同一條路徑）；資料表不存在也一樣。客戶端不提供任何數值。
+- `STUN`、`KNOCKBACK` 和 `SLOW` 只支援選點技（`POINT`）；全場的控場列會被驗證，但不能施放（`UNSUPPORTED`）。目前四列：`skill_field_damage`（第 1 鍵，對每個存活敵人造成 20 點傷害，個別冷卻 14 秒、每場 2 次）；`skill_point_stun`（第 2 鍵，半徑 1.4、固定傷害 12、暈眩 1 秒，個別冷卻 12 秒、每場 2 次；命中影格 8，約 0.48 秒；#134 的 0.45 秒落在第 7 格（0.42 秒）與第 8 格之間，兩者一樣近，取較晚的第 8 格）；`skill_point_knockback`（第 3 鍵，半徑 1.4、固定傷害 15、由落點往外擊退 0.8，個別冷卻 9 秒、每場 2 次；命中影格 6，約 0.36 秒，最接近 #134 的 0.35 秒）；`skill_point_damage`（第 4 鍵，半徑 1.6、固定傷害 10、走位減速 30% 持續 2.5 秒，個別冷卻 8 秒、每場 3 次）。第 4 招保留原本特效與命中影格；第 2、3 招的五個 RUID 沿用第 4 招，名稱留給設計者填（空白時按鈕顯示「技能 2」、「技能 3」）。調整表格後要同步到 Maker 的 `PlayerSkillData` UserDataSet。
+
+底部技能列（`ui/BattleGroup.ui` 的 `SkillBar`，`PlayerSkillInput` 繪製）固定四格、依 `1`–`4` 排列，只在配對對局的戰鬥階段顯示給參戰者。每格顯示鍵位、圖示、名稱、剩餘次數；冷卻中蓋暗色遮罩並顯示離真正可施放的秒數（共同與個別冷卻較長者，無條件進位），次數用完以灰色遮罩加「用完」標示（有無圖示都一樣）且按鈕與鍵都不送出；表內沒有該 `Slot` 的格子只留鍵位，不蓋遮罩、不施放；尚未實作的控場列會顯示名稱與圖示，但標為尚未實作（灰色遮罩），客戶端也不送出請求。`DisplayName` 不可含 Tab 或換行（技能列用它們分隔資料，含有就整張表載入失敗）。`DisplayName` 空白時名稱區顯示介面備援文字「技能 N」（不寫回 CSV）；`IconRUID` 空白時不顯示圖示。畫面只依伺服器同步的內容更新（`BattleSession` 的 `SkillBarDefinition`、`HomeSkillState`、`AwaySkillState`，只有被接受的施放才會更新），不憑本機輸入先扣次數或重開倒數；倒數的「可施放時刻」以伺服器時間計算，戰鬥步進每秒檢查一次，與步進時鐘差超過 0.1 秒就重發一次，所以步進停滯不會讓倒數飄走。雙方的狀態文字都會同步到所有客戶端（只有次數與可施放時刻，沒有落點資訊），客戶端只讀自己那一側；所以兩個近乎同時的輸入只會反映伺服器接受的那一次。選點技能（目前是第 2、3、4 格）按下去只進入瞄準，瞄準中按另一格選點技就換成那一格的亮框與半徑，每格的 `Aim` 亮框在該格被瞄準時亮起，見下面的「選點技能」。
+
+施放入口是 `BattleSession:RequestCastPlayerSkill(slot)`（客戶端請求，施放者永遠是送出請求的玩家）和它呼叫的 `TryCastPlayerSkillForUser(userId, slot)`；規則在 `PlayerSkillCaster`，時鐘是戰鬥階段累積的步進時間（Maker 的 `BeginManualSimulation`／`AdvanceForTest` 同樣推進它）。驗收方式見 [tests/README.md](tests/README.md) 的「玩家技能 1（#135）」。
+
+### 選點技能（#137）
+
+按 `4`（或第 4 格按鈕）進入瞄準：該格亮框，游標處顯示一個瞄準圈（`PlayerSkillInput.RingRUID` 的圖，直徑是技能半徑的兩倍、單位為世界單位，畫在單位後面一點、地面前面，所以圈內的怪物看得見）。圈只畫在自己的畫面，不碰撞、不廣播，對手看不到。游標在戰場上的合法位置是亮青色，不合法（戰場外、障礙格、沒有地面）變紅（`InvalidRingRUID` 留空時用同一張圖著紅色），移到 HUD 上時圈暫時隱藏、瞄準保留。`Esc` 或右鍵取消（不扣次數）；按可用的 `1` 收起瞄準並直接放全場技；瞄準中再按 `4` 不做事；離開戰鬥或換一場對局時瞄準清除。
+
+在合法地面按左鍵確認：客戶端把游標轉回戰場座標（客場看到的戰場是 `x → 1 - x` 的鏡射，所以客場的點先轉回來）並送出 `BattleSession:RequestCastPlayerSkillAt(slot, x, y, serial)`，此時預覽收起、等伺服器回覆。伺服器用 `FormationMapLayout:CheckPlacement(x, y, {}, "ARENA", 地圖的 RectTileMap)` 判斷圓心（`BattleSession:CheckSkillPoint`，客戶端預覽用同一條規則）：矩形最小邊含、最大邊不含，圓心要有可行走地面，障礙格、缺地面、外側都無效（不扣次數、回覆 `BAD_POINT`）；不看施放者位置、不看哪一方半場、不看附近有沒有單位。合法圓心靠邊時圈面可以越界。每次確認的結果用 `Client` RPC `ReceiveCastReply(matchKey, serial, accepted, reason)` 單獨回給送出者；客戶端只接受「正在等待的那一個序號、同一場對局」的回覆，舊局或舊序號的回覆不會重開瞄準，被拒絕就回到未瞄準（圈與亮框消失、可重新選招），次數與冷卻看同步的權威狀態；超過 `ConfirmTimeoutSeconds`（2 秒）沒有回覆也會放開。
+
+命中時才取敵人當下的站位點：到圓心的距離 `<= 半徑`（含 `PointTolerance` 的浮點容差，壓線算命中，圖像大小無關），走進來才打到、走出去就閃過，落點固定、不追蹤。只傷害敵方存活單位；命中特效只在落點播一次（打空也播，次數照扣），命中前特效在送出時於落點播一次，兩者都經 `BattleView:PlayPointEffect`，依觀看者鏡射。`PlayerSkillCaster` 對選點技仍用同一套次數、共同冷卻與個別冷卻；命中延遲超過 1 秒時，共同冷卻結束後可以放另一招，上一招仍待命中也一樣。技能列定義多了兩欄（`TargetType`、`Radius`），客戶端靠它們決定哪一格要瞄準、圈多大。
+
+第 4 招先扣血，只有命中後還活著的敵人才緩速。重複命中不累乘移速，而是保留較晚的到期時間；攻擊間隔、出手動畫、投射物速度與擊退不受影響。死亡與終局清除緩速。
+
 ## 怪物圖鑑
 
 大廳的「怪物圖鑑」按鈕（只在 Maker Play 顯示）開啟一本書：左頁依資料表順序列出全部怪物，右頁上方是舞台、下方是所選怪物的資源明細，並可試播待機、移動、出手、受傷、死亡。設計取捨見 [ADR 0008](docs/adr/0008-monster-dex-local-playback.md)。
@@ -84,7 +110,7 @@ CSV 是方便編輯與檢視的檔案；執行時讀取的是 Maker 中的 UserD
 - 投射物：`ProjectileRUID` 與 `ProjectileSpeed` 兩欄必須存在；留空的怪物維持瞬發。球在 `AttackEffectFrame` 出發，追蹤出手時鎖定的目標，目標死亡或離場則消失；出手者死亡、戰鬥結果或重新配置時，在途的球一併丟棄且不造成傷害。
 - `TANK`：`KnockbackDistance` 必須大於 0，其他種類可填 0。坦克的每次範圍攻擊共用一個攻擊間隔，每個目標各自抽取傷害。
 
-三種怪物的走位、出手與命中共用前方矩形判定。水平範圍外直線接近，水平已重疊時只上下對齊；進入範圍後站定，出手朝向維持到攻擊動畫結束。命中影格不重新轉向。戰士與射手只打出手時鎖定的目標；坦克打命中影格時範圍內的所有敵方存活單位，每個目標一次，走路不造成傷害。坦克命中會擊退目標，不造成受擊停頓；目標正在攻擊時仍受傷害，但免疫擊退，攻擊不會因此中斷。
+三種怪物的走位、出手與命中共用前方矩形判定。水平範圍外直線接近，水平已重疊時只上下對齊；進入範圍後站定，出手朝向維持到攻擊動畫結束。命中影格不重新轉向。戰士與射手只打出手時鎖定的目標；坦克打命中影格時範圍內的所有敵方存活單位，每個目標一次，走路不造成傷害。坦克命中會擊退目標，不造成受擊停頓；目標正在攻擊時仍受傷害，但免疫擊退，攻擊不會因此中斷。擊退在 `KnockbackRecoveryDuration`（0.06 秒）內走完 `KnockbackDistance`；#140 之前最後一步的速度在同一步被歸零，實際只走約 0.70（設定 0.8），現在走滿設定距離，結束後下一步先把剩下的速度清掉，單位不會滑行。
 
 坦克正式攻擊動畫為 `34dfeaf570954ce49503dc8100c2ddee`；命中影格為第 8 格，攻擊間隔為 5 秒，依專案負責人最新資料設定。
 

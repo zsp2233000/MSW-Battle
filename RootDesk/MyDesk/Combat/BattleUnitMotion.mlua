@@ -2,8 +2,8 @@
 script BattleUnitMotion extends Component
 
     @ExecSpace("ServerOnly")
-    method void Configure(BattleUnit unit, BattleSession session)
-        -- Bind the actor and the sole roster owner, resetting motion on every configuration.
+    method void Configure(BattleUnit unit, any session)
+        -- Bind the actor and roster owner; Maker cannot resolve a BattleSession parameter here.
         self._T.unit = unit
         self._T.session = session
         self:Stop()
@@ -12,7 +12,7 @@ script BattleUnitMotion extends Component
 
     @ExecSpace("ServerOnly")
     method void Advance(number delta)
-        -- Pursue first, then let knockback override velocity even during hit stop.
+        -- Clear a finished push's leftover velocity, pursue, then let a push under way override the velocity even during hit stop.
         local unit = self._T.unit
         local session = self._T.session
         if not isvalid(unit) or unit.IsDead then return end
@@ -20,8 +20,69 @@ script BattleUnitMotion extends Component
             unit:StopForResult()
             return
         end
+        -- Slow and stun time elapse on their own clocks, even when hit stop, an attack, knockback or the other effect prevents pursuit.
+        if self._T.slowRemaining ~= nil then
+            self._T.slowRemaining = self:CountDown(self._T.slowRemaining, delta, "SLOW_EXPIRED")
+            if self._T.slowRemaining == nil then
+                self._T.slowRatio = nil
+                unit.SlowActive = false
+            end
+        end
+        if self._T.stunRemaining ~= nil then
+            self._T.stunRemaining = self:CountDown(self._T.stunRemaining, delta, "STUN_EXPIRED")
+            if self._T.stunRemaining == nil then unit.StunActive = false end
+        end
+        self:SettleKnockback()
         self:AdvancePursuit(delta)
         self:AdvanceKnockback(delta)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SettleKnockback()
+        -- A push's last step leaves its velocity for the body to carry once; clear it before pursuit sets this step's own, since not every pursuit branch sets one.
+        if self._T.knockbackSettling ~= true then return end
+        self._T.knockbackSettling = false
+        local kinematic = self.Entity.KinematicbodyComponent
+        if isvalid(kinematic) then kinematic.MoveVelocity = Vector2(0, 0) end
+        log("[VRF][BattleUnitMotion] KNOCKBACK_SETTLED " .. self.Entity.Name)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplySlow(number ratio, number duration)
+        -- Replace the pursuit modifier rather than multiplying it, and never shorten the remaining time.
+        self._T.slowRatio = ratio
+        self._T.slowRemaining = math.max(self._T.slowRemaining or 0, duration)
+        local unit = self._T.unit
+        if isvalid(unit) then unit.SlowActive = true end
+        log("[VRF][BattleUnitMotion] SLOW_APPLIED " .. self.Entity.Name .. " ratio=" .. tostring(ratio))
+    end
+
+    @ExecSpace("ServerOnly")
+    method any CountDown(number remaining, number delta, string expiredEvent)
+        -- One step of a control effect's own clock: the time left, or nil (logged) once it has run out.
+        local left = remaining - delta
+        if left > 0.000001 then return left end
+        log("[VRF][BattleUnitMotion] " .. expiredEvent .. " " .. self.Entity.Name)
+        return nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplyStun(number duration)
+        -- Hold pursuit and new strikes from this step on; a repeat keeps the later end rather than adding a second stun.
+        self._T.stunRemaining = math.max(self._T.stunRemaining or 0, duration)
+        local unit = self._T.unit
+        if isvalid(unit) then unit.StunActive = true end
+        self:HoldStunned()
+        log("[VRF][BattleUnitMotion] STUN_APPLIED " .. self.Entity.Name .. " seconds=" .. tostring(duration))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void HoldStunned()
+        -- The one place a stunned actor is stopped and shown stunned.
+        local movement = self.Entity.MovementComponent
+        if isvalid(movement) then movement:Stop() end
+        local unit = self._T.unit
+        if isvalid(unit) then unit.CombatState = "STUNNED" end
     end
 
     @ExecSpace("ServerOnly")
@@ -37,27 +98,39 @@ script BattleUnitMotion extends Component
 
     @ExecSpace("ServerOnly")
     method boolean Knockback(Entity attacker, number distance)
-        -- Accept displacement intent and hide direction, bounds and safe-path calculation.
+        -- A monster's blow: a push out from where an opposing attacker stands.
+        local unit = self._T.unit
+        if not isvalid(attacker) or not isvalid(unit) then return false end
+        ---@type BattleUnit
+        local attackerUnit = attacker:GetComponent("script.BattleUnit")
+        local attackerTransform = attacker.TransformComponent
+        if not isvalid(attackerUnit) or not isvalid(attackerTransform) or attackerUnit.Faction == unit.Faction then return false end
+        local from = attackerTransform.WorldPosition
+        return self:KnockbackFromPoint(from.x, from.y, distance)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean KnockbackFromPoint(number x, number y, number distance)
+        -- The one rule of every knockback, a monster's blow or a point skill: straight away from the point, inside the battlefield and short of any obstacle,
+        -- never during an attack poise. A unit standing on the point itself goes toward the side its own team opened on (the home side, PLAYER, deploys left
+        -- of the field's middle and the away side, ENEMY, right of it), which is also the way the opposing attacker's side pushes.
         local unit = self._T.unit
         local session = self._T.session
-        if not isvalid(attacker) or not isvalid(unit) or not unit:IsAlive() then return false end
+        if not isvalid(unit) or not unit:IsAlive() then return false end
         if unit.AttackPoiseActive then
             log("[VRF][BattleUnitMotion] KNOCKBACK_IMMUNE " .. self.Entity.Name)
             return false
         end
-        local attackerUnit = attacker:GetComponent("script.BattleUnit")
-        local attackerTransform = attacker.TransformComponent
         local defenderTransform = self.Entity.TransformComponent
         local body = self.Entity.KinematicbodyComponent
-        if not isvalid(attackerUnit) or not isvalid(attackerTransform) or not isvalid(defenderTransform)
-            or not isvalid(body) or attackerUnit.Faction == unit.Faction or distance == nil or distance <= 0 then return false end
-        local from = attackerTransform.WorldPosition
+        if not isvalid(defenderTransform) or not isvalid(body) or distance == nil or distance <= 0 then return false end
         local current = defenderTransform.WorldPosition
-        local dx = current.x - from.x
-        local dy = current.y - from.y
+        local dx = current.x - x
+        local dy = current.y - y
         local length = math.sqrt(dx * dx + dy * dy)
         if length < 0.001 then
-            if attackerUnit.Faction == "PLAYER" then dx = 1 else dx = -1 end
+            dx = -1
+            if unit.Faction == "ENEMY" then dx = 1 end
             dy = 0
             length = 1
         end
@@ -77,13 +150,21 @@ script BattleUnitMotion extends Component
         self._T.currentTarget = nil
         self._T.retargetRemaining = 0
         self._T.hitStopRemaining = 0
+        if self._T.slowRemaining ~= nil then log("[VRF][BattleUnitMotion] SLOW_CLEARED " .. self.Entity.Name) end
+        self._T.slowRemaining = nil
+        self._T.slowRatio = nil
+        if self._T.stunRemaining ~= nil then log("[VRF][BattleUnitMotion] STUN_CLEARED " .. self.Entity.Name) end
+        self._T.stunRemaining = nil
         self._T.knockbackRemaining = 0
         self._T.knockbackStepX = 0
         self._T.knockbackStepY = 0
+        self._T.knockbackSettling = false
         local unit = self._T.unit
         if isvalid(unit) then
             unit.CurrentTargetName = ""
             unit.KnockbackActive = false
+            unit.SlowActive = false
+            unit.StunActive = false
         end
         local movement = self.Entity.MovementComponent
         if isvalid(movement) then movement:Stop() end
@@ -109,6 +190,13 @@ script BattleUnitMotion extends Component
         local unit = self._T.unit
         local session = self._T.session
         self:ConstrainToArena()
+
+        if self._T.stunRemaining ~= nil then
+            -- Stunned: no step and no new strike. The hit stop's own time still runs out meanwhile.
+            self._T.hitStopRemaining = math.max(0, self._T.hitStopRemaining - delta)
+            self:HoldStunned()
+            return
+        end
 
         if unit.AttackPoiseActive then
             local movement = self.Entity.MovementComponent
@@ -160,15 +248,16 @@ script BattleUnitMotion extends Component
             if distance <= 0 then return end
             local directionX = dx / distance
             local directionY = dy / distance
-            local maximumStep = unit.MoveSpeed * delta
+            local speed = unit.MoveSpeed * (1 - (self._T.slowRatio or 0))
+            local maximumStep = speed * delta
             if position.x + directionX * maximumStep < session.ArenaMinX or position.x + directionX * maximumStep > session.ArenaMaxX then directionX = 0 end
             if position.y + directionY * maximumStep < session.ArenaMinY or position.y + directionY * maximumStep > session.ArenaMaxY then directionY = 0 end
             local directionLength = math.sqrt(directionX * directionX + directionY * directionY)
             local movement = self.Entity:GetComponent("MovementComponent")
             if isvalid(movement) then
-                if directionLength > 0.0001 then
+                if speed > 0 and directionLength > 0.0001 then
                     unit:FaceDirection(directionX)
-                    movement.InputSpeed = unit.MoveSpeed * 1.2
+                    movement.InputSpeed = speed * 1.2
                     movement:MoveToDirection(Vector2(directionX / directionLength, directionY / directionLength), delta)
                 else
                     movement:Stop()
@@ -329,10 +418,11 @@ script BattleUnitMotion extends Component
         kinematic.MoveVelocity = Vector2(velocityX, velocityY)
 
         if math.abs(safe.x - targetX) + math.abs(safe.y - targetY) > 0.0001 then
-            -- End at the last collision-free point; the body resolves the movement through physics.
+            -- End at the last collision-free point; the body resolves the movement through physics, once.
             self._T.knockbackStepX = 0
             self._T.knockbackStepY = 0
             self._T.knockbackRemaining = 0
+            self._T.knockbackSettling = true
             unit.KnockbackActive = false
             log("[VRF][BattleUnitMotion] KNOCKBACK_BLOCKED " .. self.Entity.Name)
             return
@@ -342,7 +432,9 @@ script BattleUnitMotion extends Component
         self._T.knockbackStepY = self._T.knockbackStepY - stepY
         self._T.knockbackRemaining = math.max(0, self._T.knockbackRemaining - delta)
         if self._T.knockbackRemaining == 0 then
-            kinematic.MoveVelocity = Vector2(0, 0)
+            -- The body moves after this step, so this velocity carries the last share of the push: zeroing it here lost that share (0.8 travelled 0.70 on
+            -- real frames). The next step clears it before anything else moves the unit.
+            self._T.knockbackSettling = true
             unit.KnockbackActive = false
             log("[VRF][BattleUnitMotion] KNOCKBACK_FINISHED " .. self.Entity.Name)
         end
