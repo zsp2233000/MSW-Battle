@@ -177,17 +177,21 @@ local function newMatch(options)
         return { entity = entity, unit = unit, attack = attack, record = record }
     end
     -- A real fighter (#139): the shipped BattleUnit, BattleUnitMotion and BattleAttackComposition. Only the engine is faked: the native attack (a strike,
-    -- or a ball's arrival, queues its hit through QueueDamage as the HitEvent handler does), the collider overlap that decides the attack range (the
-    -- horizontal distance), and the RectTile movement, integrated after each step.
+    -- or a ball's arrival, queues its hit through QueueDamage as the HitEvent handler does; a tank's blow first reports itself through OnNativeHit, as
+    -- AreaAttack does), the collider overlap that decides the attack range (the horizontal distance), and the RectTile body (#140): the movement writes
+    -- the body's velocity, and after each step the body moves by velocity times SpeedFactor. The fake body does not stop at tiles, so whatever keeps
+    -- a unit out of an obstacle is the production code's own doing.
     local fighters = {}
     function match:fighter(name, faction, monsterId, options)
         local entity = { Name = name, Id = name, CurrentMap = map, HitComponent = { ColliderOffset = { x = 0, y = 0 } } }
-        local transform = { WorldPosition = { x = options.x or 0, y = 0 }, Scale = { x = 1, y = 1, z = 1 } }
-        local movement = { vx = 0, vy = 0, InputSpeed = 1 }
-        function movement:Stop() self.vx, self.vy = 0, 0 end
-        function movement:MoveToDirection(direction) self.vx, self.vy = direction.x * self.InputSpeed / 1.2, direction.y * self.InputSpeed / 1.2 end
-        entity.TransformComponent, entity.MovementComponent = transform, movement
-        local components = { TransformComponent = transform, MovementComponent = movement }
+        local transform = { WorldPosition = { x = options.x or 0, y = options.y or 0 }, Scale = { x = 1, y = 1, z = 1 } }
+        local body = { MoveVelocity = Vector2(0, 0), SpeedFactor = Vector2(1, 1) }
+        function body:SetWorldPosition(position) transform.WorldPosition.x, transform.WorldPosition.y = position.x, position.y end
+        local movement = { InputSpeed = 1 }
+        function movement:Stop() body.MoveVelocity = Vector2(0, 0) end
+        function movement:MoveToDirection(direction) body.MoveVelocity = Vector2(direction.x * self.InputSpeed / 1.2, direction.y * self.InputSpeed / 1.2) end
+        entity.TransformComponent, entity.MovementComponent, entity.KinematicbodyComponent = transform, movement, body
+        local components = { TransformComponent = transform, MovementComponent = movement, KinematicbodyComponent = body }
         function entity:GetComponent(typeName) return components[typeName] end
         function entity:Destroy() end
         local unit, motion, attack = instance(_BattleUnit, entity), instance(_BattleUnitMotion, entity), instance(_BattleAttackComposition, entity)
@@ -196,15 +200,18 @@ local function newMatch(options)
         function adapter:ResetTarget() end
         function adapter:ResolveImpact(target)
             if self.execution:UsesProjectile() then self.execution:LaunchProjectile(target) return end
+            if options.knockback ~= nil then self.execution:OnNativeHit(self, target) end
             session:QueueDamage(target, self.execution:RollDamage(), entity)
         end
         function adapter:ResolveProjectileArrival(target) session:QueueDamage(target, self.execution:RollDamage(), entity) end
         components["script.BattleUnit"], components["script.BattleUnitMotion"] = unit, motion
-        components["script.BattleAttackComposition"], components["script.SingleTargetAttack"] = attack, adapter
+        components["script.BattleAttackComposition"] = attack
+        components[options.knockback ~= nil and "script.AreaAttack" or "script.SingleTargetAttack"] = adapter
         local range = options.range or 1
         function attack:IsTargetInRange(target) return math.abs(target.TransformComponent.WorldPosition.x - transform.WorldPosition.x) <= range + 0.000001 end
-        function attack:IsTargetInReachColumn() return false end
-        local profile = { MonsterType = options.projectile and "SHOOTER" or "ASSAULT", Level = 1, MaxHp = options.hp or 100, MoveSpeed = options.speed or 1,
+        function attack:IsTargetInReachColumn() return options.column == true end
+        local profile = { MonsterType = options.knockback ~= nil and "TANK" or (options.projectile and "SHOOTER" or "ASSAULT"), KnockbackDistance = options.knockback or 0,
+            Level = 1, MaxHp = options.hp or 100, MoveSpeed = options.speed or 1,
             AttackDamageMin = 7, AttackDamageMax = 7, AttackIntervalSeconds = 1, AttackRange = range, AttackRangeY = 0.5, RetargetIntervalSeconds = 0.5,
             ImpactDelaySeconds = 0.3, AttackEffectDelaySeconds = 0.3, HitStopDurationSeconds = 0.2, DieAnimationRUID = "",
             ProjectileRUID = options.projectile and string.rep("b", 32) or "", ProjectileSpeed = 2, AttackSoundRUID = "", AttackEffectRUID = "",
@@ -214,7 +221,7 @@ local function newMatch(options)
         local record = { entity = entity, unit = unit, attack = attack, faction = faction, monsterId = monsterId, monsterName = monsterId, unitKind = profile.MonsterType, dead = false }
         table.insert(session._T.units, record)
         if faction == "PLAYER" then session.PlayerAlive = session.PlayerAlive + 1 else session.EnemyAlive = session.EnemyAlive + 1 end
-        table.insert(fighters, { transform = transform, movement = movement })
+        table.insert(fighters, { transform = transform, body = body })
         return { entity = entity, unit = unit, attack = attack, record = record, position = transform.WorldPosition }
     end
     function match:begin()
@@ -226,8 +233,9 @@ local function newMatch(options)
         for _ = 1, count do
             session:StepSimulation(1 / 60)
             for _, fighter in ipairs(fighters) do
-                fighter.transform.WorldPosition.x = fighter.transform.WorldPosition.x + fighter.movement.vx / 60
-                fighter.transform.WorldPosition.y = fighter.transform.WorldPosition.y + fighter.movement.vy / 60
+                local velocity, factor = fighter.body.MoveVelocity, fighter.body.SpeedFactor
+                fighter.transform.WorldPosition.x = fighter.transform.WorldPosition.x + velocity.x * factor.x / 60
+                fighter.transform.WorldPosition.y = fighter.transform.WorldPosition.y + velocity.y * factor.y / 60
             end
             match.clock = match.clock + 1
         end
@@ -788,6 +796,182 @@ do
     check(striker.unit.IsDead and striker.attack:GetProjectileCount() == 0, "the killed shooter's ball is gone")
     match:stepsTo(arrival + 10)
     check(strikes(guard) == 0, "and strikes nobody")
+end
+
+-- KNOCKBACK (#140): the shipped slot 3 (15 damage, radius 1.4, pushed 0.8 out), sent through the point-confirmation entry. Judged by what can be seen:
+-- HP, and where each unit stands once the push has played out; no motion state is read. The units stand still (no pace, nobody within reach).
+local function knockMatch()
+    local match = newMatch()
+    match:user("u-home", "home")
+    match:user("u-away", "away")
+    match:unit("home_anchor", "PLAYER", "monster_home", 400).entity.TransformComponent.WorldPosition = { x = -12, y = -6 }
+    match:unit("away_anchor", "ENEMY", "monster_away", 400).entity.TransformComponent.WorldPosition = { x = 12, y = -6 }
+    local function still(name, faction, x, y, hp)
+        return match:fighter(name, faction, faction == "PLAYER" and "monster_home" or "monster_away", { x = x, y = y, hp = hp or 100, speed = 0 })
+    end
+    -- Send as one side's player, wait for the hit on the watched unit, then let the push play out.
+    local function land(userId, x, y, watched)
+        local hp = watched.unit.Hp
+        local sent = match.session:TryCastPlayerSkillAtForUser(userId, 3, x, y)
+        check(sent.accepted == true, "the knockback is sent at (" .. tostring(x) .. ", " .. tostring(y) .. "): " .. tostring(sent.reason))
+        for _ = 1, 30 do
+            match:steps(1)
+            if watched.unit.Hp ~= hp then
+                match:steps(10)
+                return
+            end
+        end
+        error("the knockback never landed")
+    end
+    return match, still, land
+end
+local function at(fighter, x, y, label)
+    local p = fighter.position
+    check(math.abs(p.x - x) < 0.0001 and math.abs(p.y - y) < 0.0001, label .. string.format(": at (%.4f, %.4f)", p.x, p.y))
+end
+
+-- OUT FROM THE CENTRE: after the damage every struck survivor is pushed 0.8 straight out from the centre, on whichever side of it it stands, a slant
+-- included; the one the damage kills stays where it fell, and one outside the circle is not touched.
+do
+    local match, still, land = knockMatch()
+    local east = still("east", "ENEMY", 6, 0)
+    local west = still("west", "ENEMY", 4.9, 0)
+    local slant = still("slant", "ENEMY", 6.1, 0.8) -- 0.6 across and 0.8 up from the centre: one unit out on the 3-4-5 slant
+    local fragile = still("fragile", "ENEMY", 5.5, -0.6, 15)
+    local outside = still("outside", "ENEMY", 7.5, 0)
+    match:begin()
+    land("u-home", 5.5, 0, east)
+    check(east.unit.Hp == 85 and west.unit.Hp == 85 and slant.unit.Hp == 85 and outside.unit.Hp == 100, "the fixed 15 lands on every enemy in the circle and nobody else")
+    at(east, 6.8, 0, "the one right of the centre is pushed right")
+    at(west, 4.1, 0, "the one left of it is pushed left, toward its own enemy's side: the centre decides, not the team")
+    at(slant, 6.58, 1.44, "the slanted one is pushed along its slant")
+    check(fragile.unit.IsDead, "the fixed damage kills the fragile one")
+    at(fragile, 5.5, -0.6, "and a unit the damage killed is not pushed")
+    at(outside, 7.5, 0, "an enemy outside the circle stays where it is")
+end
+
+-- ON THE CENTRE: a unit standing exactly on the centre goes toward the side its own team opened on (home on the left of the field's middle, away on the
+-- right), whoever casts and wherever the caster's avatar stands: the home player's enemy goes right, the away player's enemy goes left.
+do
+    local match, still, land = knockMatch()
+    local awayUnit = still("away_on_centre", "ENEMY", 5, 1)
+    local homeUnit = still("home_on_centre", "PLAYER", -5, 1)
+    match:begin()
+    land("u-home", 5, 1, awayUnit)
+    at(awayUnit, 5.8, 1, "the home player's enemy is pushed right, to the away team's side")
+    land("u-away", -5, 1, homeUnit)
+    check(homeUnit.unit.Hp == 85, "the away player's skill strikes the home unit")
+    at(homeUnit, -5.8, 1, "which is pushed left, to the home team's side")
+end
+
+-- OBSTACLES (cell 3,0 is the square x 3 to 4, y 0 to 1): the push stops at the last free point before an obstacle on its way, and an obstacle between
+-- the centre and an enemy in the circle shields it from nothing. Damage is never blocked by an obstacle.
+do
+    local match, still, land = knockMatch()
+    match.map.blocked["3,0"] = true
+    local short = still("short_of_it", "ENEMY", 2.4, 0.5)
+    match:begin()
+    land("u-home", 1.5, 0.5, short)
+    check(short.unit.Hp == 85, "the enemy in front of the obstacle takes the fixed damage")
+    check(short.position.x > 2.9 and short.position.x < 3 and math.abs(short.position.y - 0.5) < 0.0001, "and is pushed up to the obstacle, never into it: x=" .. tostring(short.position.x))
+end
+do
+    local match, still, land = knockMatch()
+    match.map.blocked["3,0"] = true
+    local beyond = still("beyond_it", "ENEMY", 4.05, 0.5)
+    match:begin()
+    check(match.session:CheckSkillPoint(2.9, 0.5) == "" and match.session:CheckSkillPoint(3.5, 0.5) == "BLOCKED", "the centre is open ground, the cell between it and the enemy an obstacle")
+    land("u-home", 2.9, 0.5, beyond)
+    check(beyond.unit.Hp == 85, "an enemy in the circle behind the obstacle takes the fixed damage")
+    at(beyond, 4.85, 0.5, "and with its own way out free it is pushed the whole 0.8")
+end
+
+-- THE EDGE: by the walls of the ground (as on template: the column x 9, the row y 5) a legal centre may reach past them with its circle, but nobody is
+-- pushed into a wall: not the one beside it, not the one above it, not the one in the corner pushed at both.
+do
+    local match, still, land = knockMatch()
+    for y = -6, 6 do match.map.blocked["9," .. tostring(y)] = true end
+    for x = -9, 9 do match.map.blocked[tostring(x) .. ",5"] = true end
+    local side = still("by_the_side", "ENEMY", 8.8, 4.3)
+    local top = still("by_the_top", "ENEMY", 8.3, 4.8)
+    local corner = still("in_the_corner", "ENEMY", 8.7, 4.7)
+    match:begin()
+    check(match.session:CheckSkillPoint(8.3, 4.3) == "", "a centre by the corner of the ground is legal, its circle reaching over both walls")
+    land("u-home", 8.3, 4.3, side)
+    check(side.unit.Hp == 85 and top.unit.Hp == 85 and corner.unit.Hp == 85, "all three take the fixed damage")
+    check(side.position.x > 8.9 and side.position.x < 9 and math.abs(side.position.y - 4.3) < 0.0001, "the one by the side wall stops before it: x=" .. tostring(side.position.x))
+    check(top.position.y > 4.9 and top.position.y < 5 and math.abs(top.position.x - 8.3) < 0.0001, "the one below the top wall stops before it: y=" .. tostring(top.position.y))
+    check(corner.position.x > 8.9 and corner.position.x < 9 and corner.position.y > 4.9 and corner.position.y < 5, "the one in the corner stops before both")
+end
+-- THE FRAME: with no wall in the way the push still ends inside the battlefield rectangle.
+do
+    local match, still, land = knockMatch()
+    local high = still("by_the_frame", "ENEMY", 0, 7.6)
+    match:begin()
+    land("u-home", 0, 7.3, high)
+    check(high.position.y > 7.6 and high.position.y <= match.session.ArenaMaxY, "pushed to the frame of the field, not past it: y=" .. tostring(high.position.y))
+end
+
+-- ATTACK POISE: an enemy in the middle of its strike takes the damage but is not moved, neither then nor when the strike ends; an enemy beside it that is
+-- not striking is pushed by the same cast.
+do
+    local match = newMatch()
+    match:user("u-home", "home")
+    match:unit("guard", "PLAYER", "monster_home", 400)
+    local striker = match:fighter("striker", "ENEMY", "monster_away", { x = 0.5, hp = 100, speed = 0 })
+    local idle = match:fighter("idle", "ENEMY", "monster_away", { x = 1.3, y = 1.1, hp = 100, speed = 0 }) -- out of reach of the guard
+    match:begin()
+    repeat match:steps(1) until striker.unit.AttackPoiseActive or match.clock > 60
+    check(striker.unit.AttackPoiseActive and not idle.unit.AttackPoiseActive, "the striker is in its strike, the other one is not")
+    check(match.session:TryCastPlayerSkillAtForUser("u-home", 3, 0.7, 0.3).accepted, "the knockback is sent between them")
+    repeat match:steps(1) until striker.unit.Hp ~= 100 or match.clock > 90
+    check(striker.unit.Hp == 85 and idle.unit.Hp == 85 and striker.unit.AttackPoiseActive, "both take the fixed damage, the striker still in its strike")
+    match:steps(40)
+    check(not striker.unit.AttackPoiseActive, "the strike is over")
+    at(striker, 0.5, 0, "the striker was never moved")
+    at(idle, 1.78, 1.74, "the one beside it was pushed out along its slant")
+end
+
+-- THE MONSTERS' OWN KNOCKBACK (the skill reuses it, and it is not changed for the skill): a tank's blow pushes its target straight away from the tank
+-- by the tank's own distance, the whole of it.
+do
+    local match = newMatch()
+    match:user("u-home", "home")
+    match:fighter("tank", "PLAYER", "monster_home", { x = -2, y = 0.5, hp = 400, speed = 0, knockback = 0.8 })
+    local target = match:fighter("target", "ENEMY", "monster_away", { x = -1.4, y = 0.95, hp = 400, speed = 0, range = 0.1 })
+    match:begin()
+    repeat match:steps(1) until target.unit.Hp ~= 400 or match.clock > 120
+    check(target.unit.Hp == 393, "the tank's blow lands")
+    match:steps(10)
+    at(target, -0.76, 1.43, "and pushes the target 0.8 straight away from the tank")
+end
+-- ...and the push ends where it ends: a pushed unit that then has no way to walk (its target in its column, on its own row) stays where it was left.
+do
+    local match = newMatch()
+    match:user("u-home", "home")
+    match:fighter("tank", "PLAYER", "monster_home", { x = -2, y = 0.5, hp = 400, speed = 0, knockback = 0.8 })
+    local target = match:fighter("target", "ENEMY", "monster_away", { x = -1.4, y = 0.5, hp = 400, speed = 0, range = 0.1, column = true })
+    match:begin()
+    repeat match:steps(1) until target.unit.Hp ~= 400 or match.clock > 120
+    match:steps(10)
+    at(target, -0.6, 0.5, "pushed 0.8 straight away from the tank")
+    match:steps(60)
+    at(target, -0.6, 0.5, "and a second later it is still there")
+
+    -- The same when a wall stands in the way only once the push is under way (cell -1,0 is the square x -1 to 0, raised right after the blow): stopped
+    -- before the wall, and still there a second later, not drifting into it.
+    match = newMatch()
+    match:user("u-home", "home")
+    match:fighter("tank", "PLAYER", "monster_home", { x = -2, y = 0.5, hp = 400, speed = 0, knockback = 0.8 })
+    target = match:fighter("target", "ENEMY", "monster_away", { x = -1.4, y = 0.5, hp = 400, speed = 0, range = 0.1, column = true })
+    match:begin()
+    repeat match:steps(1) until target.unit.Hp ~= 400 or match.clock > 120
+    match.map.blocked["-1,0"] = true
+    match:steps(10)
+    local stopped = target.position.x
+    check(stopped > -1.1 and stopped < -1, "pushed up to the wall, not into it: x=" .. tostring(stopped))
+    match:steps(60)
+    at(target, stopped, 0.5, "and a second later it is still there")
 end
 
 -- POINT EFFECT (#137): an effect at a field point plays in each viewer's own view, mirrored for the viewer on the other side, and only for the sides of the match.

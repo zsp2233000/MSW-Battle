@@ -39,7 +39,9 @@ do
     check(skill.ControlType == "NONE" and skill.Radius == 0, "a pure damage skill: no control, no radius")
     local stun = catalog:GetSkillBySlot(2)
     check(stun ~= nil and stun.SkillId == "skill_point_stun" and stun.ControlType == "STUN" and stun.StunSeconds == 1, "slot 2 is the point stun (#139)")
-    check(catalog:GetSkillBySlot(3) == nil, "no skill on slot 3 yet")
+    local knock = catalog:GetSkillBySlot(3)
+    check(knock ~= nil and knock.SkillId == "skill_point_knockback" and knock.TargetType == "POINT" and knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8, "slot 3 is the point knockback (#140)")
+    check(knock.Damage == 15 and knock.Radius == 1.4 and knock.HitDelayFrames == 6 and knock.CooldownSeconds == 9 and knock.UsesPerMatch == 2, "15 damage in a 1.4-unit circle, 6 frames to hit, 9 s own cooldown, 2 uses")
 end
 
 -- FOUR ROWS: the data contract is the whole #134 table, so all four skills load and keep every number as written, even though only slot 1 ships.
@@ -239,7 +241,7 @@ do
     local enemyUnit = world:add("enemy", "ENEMY", 100)
     local stranger = caster:TryCast("spectator", 1)
     check(stranger.accepted == false and stranger.reason == "NOT_PARTICIPANT", "someone who is not a side of this match casts nothing")
-    local missing = caster:TryCast("home", 3)
+    local missing = caster:TryCast("home", 5)
     check(missing.accepted == false and missing.reason == "NO_SKILL", "a slot without a skill casts nothing")
     world.active = false
     local closed = caster:TryCast("home", 1)
@@ -401,7 +403,7 @@ do
     local base = SHIPPED.rows[1]
     local rows = {
         copyRow(base, {}),
-        copyRow(base, { SkillId = "skill_point_knockback", Slot = "3", TargetType = "POINT", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
+        copyRow(base, { SkillId = "skill_field_knockback", Slot = "3", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
         copyRow(base, { SkillId = "skill_field_stun", Slot = "2", ControlType = "STUN", StunSeconds = "1" }),
         copyRow(base, { SkillId = "skill_field_slow", Slot = "4", ControlType = "SLOW", SlowRatio = "0.30", SlowSeconds = "2.5" }),
     }
@@ -409,7 +411,7 @@ do
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
     local world, caster = battlefield(catalog)
     local enemy = world:add("enemy", "ENEMY", 100)
-    -- Stun and slow are built as point skills only (#138, #139); a field stun or slow is a row of the right shape that is still refused.
+    -- Stun, knockback and slow are built as point skills only (#138, #139, #140); a field one is a row of the right shape that is still refused.
     for _, slot in ipairs({ 2, 3, 4 }) do
         local result = caster:TryCast("home", slot)
         check(result.accepted == false and result.reason == "UNSUPPORTED", "slot " .. tostring(slot) .. " is refused as not built yet: " .. tostring(result.reason))
@@ -464,6 +466,21 @@ do
     check(status.usesLeft == 1 and approx(status.cooldownRemaining, 12) and approx(status.sharedRemaining, 1), "one use, the own 12 s and the shared second start at the send")
     caster:Advance(0.41)
     check(enemy.hp == 88, "it hits the enemy in its circle for its own damage")
+end
+
+-- POINT KNOCKBACK SEND (#140): a point knockback is sent like the other point skills: with a centre it spends a use and starts its own wait, without one it asks for the centre.
+do
+    local knock = pointRow({ SkillId = "skill_point_knockback", Slot = "3", Damage = "15", CooldownSeconds = "9", UsesPerMatch = "2", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" })
+    local world, caster = battlefield(pointCatalog(nil, { knock }))
+    local enemy = world:add("enemy", "ENEMY", 100, 3, 1)
+    local noCentre = caster:TryCast("home", 3)
+    check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "the knockback asks for a centre: " .. tostring(noCentre.reason))
+    local sent = caster:TryCastAt("home", 3, 3, 1)
+    check(sent.accepted == true and sent.skillId == "skill_point_knockback", "a centre on the field is accepted: " .. tostring(sent.reason))
+    local status = caster:GetStatus("home", 3)
+    check(status.usesLeft == 1 and approx(status.cooldownRemaining, 9) and approx(status.sharedRemaining, 1), "one use, the own 9 s and the shared second start at the send")
+    caster:Advance(0.41)
+    check(enemy.hp == 85, "it hits the enemy in its circle for its own damage")
 end
 
 -- POINT CENTRE (#137): the centre is judged by the battlefield's one placement rule; a centre that is not legal is refused and costs nothing, a legal one is taken wherever it is.
@@ -658,6 +675,7 @@ do
         copyRow(base, {}),
         copyRow(base, { SkillId = "skill_point_stun", Slot = "2", TargetType = "POINT", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" }),
         copyRow(base, { SkillId = "skill_point_knockback", Slot = "3", TargetType = "POINT", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
+        copyRow(base, { SkillId = "skill_field_knockback", Slot = "4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" }),
     }
     local catalog = instance(_PlayerSkillCatalog)
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
@@ -665,7 +683,8 @@ do
     local lines = {}
     for line in string.gmatch(caster:BuildBarDefinition(), "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[1], -10) == "\t1\tFIELD\t0" and string.sub(lines[2], -12) == "\t1\tPOINT\t1.4", "the built skills are castable, the point stun among them (#139): " .. tostring(lines[2]))
-    check(string.sub(lines[3], -12) == "\t0\tPOINT\t1.4", "the knockback, not built yet, is not: " .. tostring(lines[3]))
+    check(string.sub(lines[3], -12) == "\t1\tPOINT\t1.4", "so is the point knockback (#140): " .. tostring(lines[3]))
+    check(string.sub(lines[4], -10) == "\t0\tFIELD\t0", "a field knockback, not built, is not: " .. tostring(lines[4]))
     local tabbed = instance(_PlayerSkillCatalog)
     check(tabbed:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { DisplayName = "a\tb" }) })) == false and string.find(tabbed.ErrorMessage, "DisplayName", 1, true) ~= nil, "a name with a tab would break the bar's rows: " .. tabbed.ErrorMessage)
     local lined = instance(_PlayerSkillCatalog)

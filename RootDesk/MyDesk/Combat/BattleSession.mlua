@@ -1154,8 +1154,8 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget)
-        -- Queue the validated skill in the normal damage batch, preserving its after-hit slow or stun if present.
+    method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget, any centre)
+        -- Queue the validated skill in the normal damage batch, with what its after-hit control needs: the skill, and a point skill's centre (nil for a field skill).
         if not self:IsBattleActive() or not isvalid(target) then return end
         local targetUnit = target:GetComponent("script.BattleUnit")
         if not isvalid(targetUnit) or not targetUnit:IsAlive() then return end
@@ -1164,7 +1164,7 @@ script BattleSession extends Component
             hitEffectRUID = playEffectOnTarget and skill.HitEffectRUID or "",
             hitEffectOffsetX = playEffectOnTarget and skill.HitEffectOffsetX or 0,
             hitEffectOffsetY = playEffectOnTarget and skill.HitEffectOffsetY or 0,
-            skill = skill })
+            skill = skill, centre = centre })
     end
 
     @ExecSpace("ServerOnly")
@@ -1311,21 +1311,26 @@ script BattleSession extends Component
                 local unit = hit.target:GetComponent("script.BattleUnit")
                 if isvalid(unit) and unit:IsAlive() then
                     unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)
-                    if hit.skill ~= nil and unit:IsAlive() then self:ApplySkillControl(hit.target, unit, hit.skill) end
+                    if hit.skill ~= nil and unit:IsAlive() then self:ApplySkillControl(hit.target, unit, hit.skill, hit.centre) end
                 end
             end
         end
     end
 
     @ExecSpace("ServerOnly")
-    method void ApplySkillControl(Entity target, BattleUnit unit, table skill)
+    method void ApplySkillControl(Entity target, BattleUnit unit, table skill, any centre)
         -- A skill's control lands after its damage, on a unit that damage left alive. Hits earlier in the batch, a monster's blow of this very step among them, have already landed.
+        ---@type BattleUnitMotion
+        local motion = target:GetComponent("script.BattleUnitMotion")
         if skill.ControlType == "SLOW" then
-            ---@type BattleUnitMotion
-            local motion = target:GetComponent("script.BattleUnitMotion")
             if isvalid(motion) then motion:ApplySlow(skill.SlowRatio, skill.SlowSeconds) end
         elseif skill.ControlType == "STUN" then
             unit:ApplyStun(skill.StunSeconds)
+        elseif skill.ControlType == "KNOCKBACK" and centre ~= nil then
+            -- Out from the skill's own centre, never from where the caster's avatar stands; obstacles, the field's edge and attack poise as for a monster's blow.
+            if isvalid(motion) and motion:KnockbackFromPoint(centre.x, centre.y, skill.KnockbackDistance) then
+                self:EmitPresentation("KNOCKBACK", nil, target, 0)
+            end
         end
     end
 

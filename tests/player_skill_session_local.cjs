@@ -1,8 +1,9 @@
 // Maker-free check of the player skills inside the production BattleSession (#135). Run (use `set -o pipefail` in Bash):
 //   node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
 // The production Lua bodies of BattleSession, BattleView, PlayerSkillCaster, PlayerSkillCatalog, MonsterLevelStorage and MonsterProgression run against fake
-// users, fake battle units that take the damage they are handed, an in-memory storage and the shipped PlayerSkillData.csv. The slow and stun scenarios
-// (#138, #139) also run the shipped BattleUnit, BattleUnitMotion and BattleAttackComposition, with only the native attack, collider overlap and movement faked. StepSimulation, QueueDamage,
+// users, fake battle units that take the damage they are handed, an in-memory storage and the shipped PlayerSkillData.csv. The slow, stun and knockback
+// scenarios (#138, #139, #140) also run the shipped BattleUnit, BattleUnitMotion and BattleAttackComposition, with only the native attack, collider overlap
+// and the RectTile body (velocity times SpeedFactor, no tile stop of its own) faked. StepSimulation, QueueDamage,
 // QueueSkillHit, ResolveDamageBatch, NotifyDeath, the cast entry, the settlement of monster experience and the cast effect are the shipped ones; only the
 // monsters' attacks are scripted (they call the same QueueDamage the native HitEvent handler calls). This is not Maker; the Maker probe
 // (player_skill_runtime_probe.lua) plays real matches.

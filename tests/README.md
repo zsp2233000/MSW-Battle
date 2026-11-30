@@ -20,6 +20,35 @@ Verified #64 in Maker on 2026-11-09: `MonsterProgression` (20:19:05), `MonsterLe
 
 `match_state_runtime_probe.lua` runs in the client of a fresh Play after the lobby is ready. It checks the public snapshot receiver and `MatchFlowState` projection/presentation: action selection, busy locks, elapsed wait, explicit failure effects, attempt isolation, return-failure precedence, and stale/foreign-room rejection. It sends no queue or storage commands; stop Play afterwards to discard its synthetic observations. Require `[VRF][MatchState] PASS`. Matchmaking probes read the single `MatchFlowInput.Snapshot` (`state`, `reasonCode`, `started`, `busy`, `summary`, `attempt`) rather than the former separate properties.
 
+## 玩家技能 3：從落點向外擊退（#140）
+
+- 本機：`node --test tests/player_skill_data_contract.test.cjs` 檢查正式第 3 列（半徑 1.4、傷害 15、擊退 0.8、冷卻 9 秒、2 次、命中影格 6 約 0.36 秒，五個 RUID 與第 4 列相同）。`player_skill_local.cjs` 檢查選點擊退可以施放、要求圓心，全場擊退仍拒絕（`UNSUPPORTED`）。`player_skill_session_local.cjs` 從正式的選點確認入口施放正式列，用正式的 `BattleUnit`、`BattleUnitMotion`、`BattleAttackComposition`；只模擬原生攻擊、碰撞框重疊與 RectTile 剛體（移動寫入 `MoveVelocity`，每步依速度乘 `SpeedFactor` 前進；假剛體不會被地形擋住，所以擋住單位的只會是正式程式）。比對了：圓心左右兩側與 3-4-5 斜向的存活者各被推 0.8、被傷害打死的不動、圈外的不動；正好在圓心時主場敵人往右、客場敵人往左；障礙格在外推路徑上時停在格前、障礙在圓心與敵人之間時照常受傷並推滿 0.8；靠地面角落的牆（x 9 欄、y 5 列）時不進牆；沒有牆時不超出戰場矩形；攻擊霸體中的怪物受傷但不位移，旁邊沒出手的被同一招推開。坦克擊退另有兩組：推滿 0.8 的方向，以及推完後無路可走（目標在同一欄同一列）的單位一秒後仍在原地，包括推的途中才出現牆的情況。判斷依據只有血量、位置與 `AttackPoiseActive`。
+- Maker：不需要測試資料集，全部用正式列。Play，讓唯一的本機玩家進入 `template`，等 `BattleSession` 初始化（剛傳送過去時 `BeginManualSimulation` 可能還拿不到時鐘，等一秒再跑）。先在 `server_main` 執行 [`player_skill_knockback_runtime_probe.lua`](player_skill_knockback_runtime_probe.lua) 的 `STEP = "SERVER_VIEWS"`（在 template 加上 `script.BattleView`，客戶端才有鏡射的單位畫面），再到 `client` 執行 `CLIENT_SETUP`，最後 `CLIENT_CLEANUP`。每個 `SERVER_*` 場景自建安靜的單位（不走、不打），`READY` 後由玩家自己施放：按 `3`，在戰場上點提示的位置。正好在圓心的情況改成按 `3` 之後在 `client` 執行 `CLIENT_CONFIRM`（`CONFIRM_X`、`CONFIRM_Y` 填觀看者看到的座標），走的是左鍵點擊在換算成世界座標之後的同一段程式（`ConfirmAt` → `RequestCastPlayerSkillAt`），因為點擊無法剛好落在單位的站位點上。場景判定完會印 `SETTLED`，維持 3 秒讓 `client` 執行 `CLIENT_VIEW` 檢查本方畫面；接著交換主客場的 profile 印 `FLIPPED`，再維持 3 秒讓 `CLIENT_VIEW` 從另一方的畫面看同一個結果，然後清除場景。探針只寫場景設定，跟 #138、#139 的探針一樣：`RequireMatchedFormations`、`MatchKey`、主客場 profile、離場時的 `Phase`。交換 profile 只改變由哪一方觀看，不改血量、計時器、佇列或結果。障礙場景用地面自己的牆磚在 (3, 0) 格臨時立一道牆，結束時改回原本的地磚。點擊換算沿用 #139：畫面 x = 915.9 + 90.05·x、y = 540 + 90·y（客場看到的 x 是 1 - x）。
+  - `SERVER_GEOMETRY`：點 (2, 0)。`KEast` (2.6, 0)、`KWest` (1.4, 0)、`KSlant` (2.6, 0.8)、`KFragile` (2, -0.7，HP 15)、`KOutside` (2, -2.2)。
+  - `SERVER_CENTRE_HOME`：`KCentre` 是敵方，在 (2, 0.5)，`CLIENT_CONFIRM` 2, 0.5。`SERVER_CENTRE_AWAY`：玩家是客場，`KCentre` 是主場單位，在 (-2, 0.5)，`CLIENT_CONFIRM` 3, 0.5。
+  - `SERVER_OBSTACLE_PATH`：牆在 (3, 0) 格，`KShort` (2.4, 0.5)，點 (1.5, 0.5)。`SERVER_OBSTACLE_BETWEEN`：同一道牆，`KBeyond` (4.05, 0.5)，點 (2.9, 0.5)。
+  - `SERVER_EDGE`：點 (8.3, 4.3)，`KSide` (8.8, 4.3)、`KTop` (8.3, 4.8)、`KCorner` (8.7, 4.7)。
+  - `SERVER_POISE`：守衛 (3, 0)，`KStriker` 戰士 (3.6, 0)，`KBystander` (4.3, 0.8)。`WINDUP` 一出現就按 `3`、點 (3.9, 0.3)，命中要落在出手動畫內。
+  - 正式列另由 `player_skill_point_runtime_probe.lua` 核對（slot 3：0.36 s、可施放）。怪物擊退的回歸用 `unit_motion_physics_runtime_probe.lua` 與 `tank_contact_runtime_probe.lua`，各在全新 Play 執行。
+
+**Maker 實測（2026-11-30，最終程式）**：`template`（RectTile），每個場景都按真的 `Alpha3`，除了圓心兩場外都用戰場左鍵確認；請求全部被接受。位移是命中前與命中後 0.6 秒的站位差。
+
+| 場景 | 確認點（戰場座標） | 結果 |
+| --- | --- | --- |
+| 偏心、斜向、死亡 | 點擊 → (1.999, 0.000) | `KEast`、`KWest`、`KSlant` 都是 200 → 185，位移 (+0.800, 0)、(-0.800, 0)、(+0.480, +0.640)；`KFragile` 死亡、原地不動；`KOutside` 不受傷、不動 |
+| 圓心（主場） | `CLIENT_CONFIRM` 看到 (2, 0.5) → (2.000, 0.500) | 185，往右 0.800，也就是客場的開場側 |
+| 圓心（客場） | `CLIENT_CONFIRM` 看到 (3, 0.5) → (-2.000, 0.500) | 185，往左 0.800，也就是主場的開場側 |
+| 障礙在外推路徑上 | 點擊 → (1.499, 0.500) | 185；從 2.400 推到 2.965，停在牆（x 3）前，`KNOCKBACK blocked by RectTile collision` |
+| 障礙在圓心與敵人之間 | 點擊 → (2.899, 0.500) | 185（隔牆照常受傷），往右推滿 0.800 |
+| 地面角落 | 點擊 → (8.299, 4.300)，圈越過兩面牆 | 三隻都是 185；`KSide` 停在 x 8.988、`KTop` 停在 y 5.000（小於 5）、`KCorner` 停在 (8.983, 4.982)，都沒進牆 |
+| 攻擊霸體 | 點擊 → (3.899, 0.300)；`WINDUP` 0.138 s，出手動畫 0.840 s，命中 0.830 s | `KStriker` 185、`KNOCKBACK_IMMUNE`、原地不動，出手結束後也沒移動；`KBystander` 185，沿斜向推 (+0.501, +0.624)，長度 0.800 |
+
+每個場景都出現 `[VRF][Knock140] … PASS`，而且兩次 `CLIENT_VIEW` 都是 PASS：本方畫面中每個存活單位的畫面位置等於同步的戰場位置，交換主客場後另一方畫面中等於鏡射位置（x → 1 - x）。正式列 `[VRF][PointProbe] SERVER PASS`；Build Console 與 Console 都沒有 Error（Build 只有原本的 2 個警告）。
+
+**共用擊退的修正**：這張票也修了怪物與技能共用的擊退最後一步。原本在同一步把最後一段速度歸零，這一段就沒走到：同一顆技能在 Maker 的實際幀上，`KNOCKBACK_START distance=0.8` 只走了 0.6999；坦克擊退也一樣短。現在最後一段保留給剛體走完，下一步在任何追擊動作之前先清掉剩下的速度。只保留不清，會讓沒有路可走的單位繼續滑行；修正中途實際量到坦克的 0.8 推了 2.708。最終程式量到坦克推 0.800，1.4 秒後位置不變。`unit_motion_physics_runtime_probe.lua`（40 項）與 `tank_contact_runtime_probe.lua`（18 項）在全新 Play 都是 PASS。
+
+未在 Maker 實測的項目：底部按鈕（只用了鍵盤）；正式特效畫面（只確認了單位畫面的位置）；兩個真實帳號同時觀看（雙方視角是同一個客戶端交換主客場後看同一個結果）；守衛戰與國戰的流程；斷線重連。Play 已停止。
+
 ## 玩家技能 2：選點暈眩與瞄準切招（#139）
 
 - 本機：`node --test tests/player_skill_data_contract.test.cjs tests/player_skill_contract.test.cjs` 檢查正式第 2 列（半徑 1.4、傷害 12、暈眩 1 秒、冷卻 12 秒、2 次、命中影格 8，五個 RUID 與第 4 列相同）。`player_skill_local.cjs` 檢查選點暈眩可以施放，全場暈眩、全場緩速和擊退仍然拒絕（`UNSUPPORTED`）。`player_skill_session_local.cjs` 從正式的選點確認入口施放測試列，並執行正式的 `BattleUnit`、`BattleUnitMotion`、`BattleAttackComposition`；只模擬原生攻擊、碰撞框重疊與 RectTile 移動。在受控時鐘上它比對了這些情況：暈眩在出手前一步生效時，那一擊不會打出；與直接命中同一步生效時，該擊照常結算，之後 3 秒不再出手；球已發射時照常抵達；暈眩打死射手時，球依 ADR 0007 一起消失。另外比對兩次暈眩只從第二次起算 3 秒、較短的暈眩不縮短較長的、暈眩結束後剩下的緩速仍是 70%。判斷依據只有血量、位移、`AttackSerial` 與 `GetProjectileCount`，不讀狀態計時器。

@@ -61,6 +61,17 @@ if isvalid(map) then
                 check(stun.ControlType == "STUN" and stun.StunSeconds == 1 and stun.CooldownSeconds == 12 and stun.UsesPerMatch == 2, "the formal 1 s stun, 12 s own cooldown, 2 uses")
                 check(math.abs(stun.HitDelaySeconds - 0.48) < 0.001, "the hit lands 0.48 s after the send: " .. tostring(stun.HitDelaySeconds))
             end
+            -- #140: slot 3 is the point knockback, hitting after 6 frames of slot 4's pre-hit clip (0.06 s each).
+            local knock = catalog:GetSkillBySlot(3)
+            check(knock ~= nil, "slot 3 exists")
+            if knock ~= nil then
+                log("[VRF][PointProbe] slot 3 id=" .. knock.SkillId .. " target=" .. knock.TargetType .. " radius=" .. tostring(knock.Radius) .. " damage=" .. tostring(knock.Damage)
+                    .. " frames=" .. tostring(knock.HitDelayFrames) .. " seconds=" .. tostring(knock.HitDelaySeconds) .. " cooldown=" .. tostring(knock.CooldownSeconds) .. " uses=" .. tostring(knock.UsesPerMatch)
+                    .. " knockback=" .. tostring(knock.KnockbackDistance))
+                check(knock.SkillId == "skill_point_knockback" and knock.TargetType == "POINT" and knock.Radius == 1.4 and knock.Damage == 15, "a point skill of radius 1.4 with fixed damage 15")
+                check(knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8 and knock.CooldownSeconds == 9 and knock.UsesPerMatch == 2, "the formal 0.8 push, 9 s own cooldown, 2 uses")
+                check(math.abs(knock.HitDelaySeconds - 0.36) < 0.001, "the hit lands 0.36 s after the send: " .. tostring(knock.HitDelaySeconds))
+            end
             local caster = map:AddComponent("script.PlayerSkillCaster")
             caster = map:GetComponent("script.PlayerSkillCaster")
             if isvalid(caster) and loaded then
@@ -68,6 +79,7 @@ if isvalid(map) then
                 log("[VRF][PointProbe] bar definition=" .. string.gsub(caster:BuildBarDefinition(), "\n", ";"))
                 check(caster:IsCastable(catalog:GetSkillBySlot(4)), "slot 4 is castable")
                 check(caster:IsCastable(catalog:GetSkillBySlot(2)), "slot 2 is castable")
+                check(caster:IsCastable(catalog:GetSkillBySlot(3)), "slot 3 is castable")
             end
         end
     end

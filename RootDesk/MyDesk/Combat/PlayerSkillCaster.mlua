@@ -77,7 +77,7 @@ script PlayerSkillCaster extends Component
     @ExecSpace("ServerOnly")
     method boolean IsCastable(table skill)
         -- Allow built combinations only; an unimplemented control must never fall back to plain damage.
-        if skill.TargetType == "POINT" then return skill.ControlType == "NONE" or skill.ControlType == "SLOW" or skill.ControlType == "STUN" end
+        if skill.TargetType == "POINT" then return skill.ControlType == "NONE" or skill.ControlType == "SLOW" or skill.ControlType == "STUN" or skill.ControlType == "KNOCKBACK" end
         return skill.TargetType == "FIELD" and skill.ControlType == "NONE"
     end
 
@@ -270,8 +270,8 @@ script PlayerSkillCaster extends Component
         local point = pendingCast.point
         for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
             if point == nil or self:IsInsideCircle(target, point, skill.Radius) then
-                -- A point skill's hit effect belongs to the centre, so no target carries one.
-                session:QueueSkillHit(target, skill, point == nil)
+                -- A point skill's hit effect belongs to the centre, so no target carries one; the centre goes with the hit for a push out from it.
+                session:QueueSkillHit(target, skill, point == nil, point)
                 hit = hit + 1
             end
         end

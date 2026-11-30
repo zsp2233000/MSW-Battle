@@ -32,7 +32,7 @@ test('the table keeps stable id, key, presentation columns apart from the number
 
 test('the first skill carries the #134 test values: field damage 20, hits after 0.25 s, 14 s cooldown, 2 uses', () => {
   const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
-  assert.deepEqual(rows.map(row => row.Slot), ['1', '2', '4'], 'the field damage skill, the point stun skill and the point slow skill ship, in slot order');
+  assert.deepEqual(rows.map(row => row.Slot), ['1', '2', '3', '4'], 'the field damage skill and the point stun, knockback and slow skills ship, in slot order');
   const first = rows[0];
   assert.equal(first.SkillId, 'skill_field_damage');
   assert.equal(first.Slot, '1');
@@ -63,6 +63,26 @@ test('slot 2 deals 12 damage in a 1.4-unit circle and stuns for 1 s, with the pr
     assert.equal(stun[column], slow[column], `${column} is the one slot 4 shows`);
   }
   for (const column of ['KnockbackDistance', 'SlowRatio', 'SlowSeconds']) assert.equal(stun[column], '', `${column} belongs to a control type this skill does not have`);
+});
+
+test('slot 3 deals 15 damage in a 1.4-unit circle and pushes 0.8 units out from the centre, with the presentation of slot 4 (#140)', () => {
+  const { rows } = csvRows('RootDesk/MyDesk/Data/PlayerSkillData.csv');
+  const knock = rows.find(row => row.Slot === '3');
+  const slow = rows.find(row => row.Slot === '4');
+  assert.equal(knock.SkillId, 'skill_point_knockback');
+  assert.equal(knock.TargetType, 'POINT');
+  assert.equal(knock.ControlType, 'KNOCKBACK');
+  assert.equal(Number(knock.Radius), 1.4);
+  assert.equal(Number(knock.Damage), 15);
+  assert.equal(Number(knock.KnockbackDistance), 0.8);
+  assert.equal(Number(knock.CooldownSeconds), 9);
+  assert.equal(Number(knock.UsesPerMatch), 2);
+  // #134 asks for 0.35 s; the pre-hit clip of slot 4 has 0.06 s frames, and the 6th (0.36 s) is the nearest frame boundary (the 5th is 0.30 s).
+  assert.equal(Number(knock.HitDelayFrames), 6);
+  for (const column of ['IconRUID', 'CastEffectRUID', 'HitEffectRUID', 'PreHitEffectRUID', 'CastSoundRUID']) {
+    assert.equal(knock[column], slow[column], `${column} is the one slot 4 shows`);
+  }
+  for (const column of ['StunSeconds', 'SlowRatio', 'SlowSeconds']) assert.equal(knock[column], '', `${column} belongs to a control type this skill does not have`);
 });
 
 test('slot 4 deals 10 damage in a 1.6-unit circle and slows by 30% for 2.5 s (#138)', () => {
