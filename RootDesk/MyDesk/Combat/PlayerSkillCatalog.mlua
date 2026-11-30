@@ -70,15 +70,15 @@ script PlayerSkillCatalog extends Component
         return true
     end
 
-    method any ParseRow(any row, integer rowIndex)
+    method any ParseRow(any row, integer rowIndex, boolean hasPreHitStartFrames)
         -- Validate one complete skill row and build its authoritative profile.
         if row == nil then
-            self:SetError("PlayerSkillData row missing at index " .. tostring(rowIndex))
+            self:SetError("SkillData row missing at index " .. tostring(rowIndex))
             return nil
         end
         local skillId = row:GetItem("SkillId")
         if self:IsBlank(skillId) then
-            self:SetError("PlayerSkillData row " .. tostring(rowIndex) .. " missing SkillId")
+            self:SetError("SkillData row " .. tostring(rowIndex) .. " missing SkillId")
             return nil
         end
         if self._T.byId[skillId] ~= nil then
@@ -112,6 +112,15 @@ script PlayerSkillCatalog extends Component
         self:ReadRUID(row, "PreHitEffectRUID", skillId, ResourceType.AnimationClip, profile)
         self:ReadRUID(row, "CastSoundRUID", skillId, ResourceType.AudioClip, profile)
         if self.ErrorMessage ~= "" then return nil end
+        -- Optional column: older tables and blank cells start the effect immediately.
+        local startFrames = hasPreHitStartFrames and row:GetItem("PreHitStartFrames") or nil
+        profile.PreHitStartFrames = self:IsBlank(startFrames) and 0 or self:ReadInteger(startFrames, "PreHitStartFrames", skillId, 0)
+        if self.ErrorMessage ~= "" then return nil end
+        if profile.PreHitStartFrames > 0 and profile.PreHitEffectRUID == "" then
+            self:SetError("PreHitStartFrames requires PreHitEffectRUID for " .. skillId)
+            return nil
+        end
+        profile.PreHitStartDelaySeconds = profile.PreHitStartFrames / 60
         if self:ResolveHitDelay(profile) == false then return nil end
         profile.CastEffectOffsetX = 0
         profile.CastEffectOffsetY = 0
@@ -123,7 +132,7 @@ script PlayerSkillCatalog extends Component
     end
 
     method boolean ResolveHitDelay(table profile)
-        -- The hit lands after HitDelayFrames frames of the pre-hit effect clip (their own delays); without that effect a frame is 1/60 s.
+        -- Measure the gap from effect start to hit using the clip's own frame delays. With no clip, measure from cast at the fallback frame rate.
         if profile.PreHitEffectRUID == "" then
             profile.HitDelaySeconds = profile.HitDelayFrames / self.FallbackFramesPerSecond
             return true
@@ -196,7 +205,7 @@ script PlayerSkillCatalog extends Component
         self.IsLoaded = false
         self._T.bySlot = {}
         self._T.byId = {}
-        if dataset == nil then return self:SetError("PlayerSkillData table unavailable") end
+        if dataset == nil then return self:SetError("SkillData table unavailable") end
         local requiredColumns = {
             "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "PreHitEffectRUID", "CastSoundRUID",
             "TargetType", "Damage", "HitDelayFrames", "CooldownSeconds", "UsesPerMatch",
@@ -204,13 +213,16 @@ script PlayerSkillCatalog extends Component
         }
         for _, columnName in ipairs(requiredColumns) do
             if dataset:GetColumn(columnName) == nil then
-                return self:SetError("PlayerSkillData missing column " .. columnName)
+                return self:SetError("SkillData missing column " .. columnName)
             end
         end
         local rowCount = dataset:GetRowCount()
-        if rowCount == nil or rowCount <= 0 then return self:SetError("PlayerSkillData has no rows") end
+        if rowCount == nil or rowCount <= 0 then return self:SetError("SkillData has no rows") end
+        -- GetColumn logs a Maker error for missing names; probe the header for optional fields.
+        local columns = dataset.Columns
+        local hasPreHitStartFrames = columns ~= nil and columns:Contains("PreHitStartFrames")
         for rowIndex = 1, rowCount do
-            local profile = self:ParseRow(dataset:GetRow(rowIndex), rowIndex)
+            local profile = self:ParseRow(dataset:GetRow(rowIndex), rowIndex, hasPreHitStartFrames)
             if profile == nil then
                 self._T.bySlot = {}
                 self._T.byId = {}

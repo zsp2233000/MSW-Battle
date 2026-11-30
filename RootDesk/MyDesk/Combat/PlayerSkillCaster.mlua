@@ -234,28 +234,21 @@ script PlayerSkillCaster extends Component
         if self:Remaining(player.sharedReadyAt) > 0 then return self:Reject("SHARED_COOLDOWN", profile, slot) end
         if self:Remaining(state.readyAt) > 0 then return self:Reject("SKILL_COOLDOWN", profile, slot) end
 
-        -- Accepted: one use, both cooldowns and the hit time start together from the moment of sending.
+        -- Accepted: spend a use and start both cooldowns at cast time, regardless of the effect delay.
         state.usesLeft = state.usesLeft - 1
         state.readyAt = self._T.clock + skill.CooldownSeconds
         player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds
         self._T.sequence = self._T.sequence + 1
-        local hitAt = self._T.clock + skill.HitDelaySeconds
-        -- Kept by sequence number, so a step that settles other casts never rewrites the container this one was just added to.
-        self._T.pending[self._T.sequence] = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence, point = point }
+        local startAt = self._T.clock + skill.PreHitStartDelaySeconds
+        local hitAt = startAt + skill.HitDelaySeconds
+        -- Keep both deadlines in the same pending cast, so the match cancels them together.
+        local pendingCast = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence, point = point }
+        if skill.PreHitEffectRUID ~= "" then pendingCast.preHitAt = startAt end
+        self._T.pending[self._T.sequence] = pendingCast
         if skill.CastEffectRUID ~= "" then
             session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
         end
-        if skill.PreHitEffectRUID ~= "" then
-            if point ~= nil then
-                -- The skill is on its way to its centre: it shows there, once.
-                session:PlaySkillPointEffect(point.x, point.y, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
-            else
-                -- The skill is on its way: every enemy standing now shows it near itself until the hit. Who is struck is still judged at the hit.
-                for _, target in ipairs(session:GetLivingUnits(side == "PLAYER" and "ENEMY" or "PLAYER")) do
-                    session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
-                end
-            end
-        end
+        if pendingCast.preHitAt ~= nil and skill.PreHitStartDelaySeconds == 0 then self:StartPreHitEffect(pendingCast) end
         if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
         -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
         self:PublishState(profile)
@@ -266,8 +259,26 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method void StartPreHitEffect(table pendingCast)
+        -- Play once at the selected point or on the living enemies at effect start; damage is still judged at hit time.
+        pendingCast.preHitAt = nil
+        local session = self._T.session
+        local skill = pendingCast.skill
+        local point = pendingCast.point
+        if point ~= nil then
+            session:PlaySkillPointEffect(point.x, point.y, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+        else
+            for _, target in ipairs(session:GetLivingUnits(pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER")) do
+                session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+            end
+        end
+        log("[VRF][PlayerSkill] PRE_HIT skill=" .. skill.SkillId .. " castAt=" .. tostring(pendingCast.castAt)
+            .. " clock=" .. tostring(self._T.clock) .. " hitAt=" .. tostring(pendingCast.hitAt))
+    end
+
+    @ExecSpace("ServerOnly")
     method void Advance(number delta)
-        -- One battle step: move the clock, then hit with every skill whose delay has passed, earliest first.
+        -- Start queued effects and resolve due hits on the same battle clock.
         if not self._T.session:IsBattleActive() then
             if next(self._T.pending) ~= nil then log("[VRF][PlayerSkill] DROP pending=" .. tostring(self:GetPendingCount()) .. " the battle is not active") end
             self._T.pending = {}
@@ -279,11 +290,26 @@ script PlayerSkillCaster extends Component
             self._T.syncElapsed = 0
             self:Resync()
         end
-        local due = {}
+        local starting, due = nil, {}
+        local now = self._T.clock
+        local deadline = now + self.TimeTolerance
         for _, pendingCast in pairs(self._T.pending) do
-            if pendingCast.hitAt <= self._T.clock + self.TimeTolerance then table.insert(due, pendingCast) end
+            if pendingCast.preHitAt ~= nil and pendingCast.preHitAt <= deadline then
+                -- A late battle step must not eat any frames of a pre-hit effect that has not started yet.
+                pendingCast.hitAt = math.max(now, pendingCast.preHitAt) + pendingCast.skill.HitDelaySeconds
+                if starting == nil then starting = {} end
+                table.insert(starting, pendingCast)
+            end
+            if pendingCast.hitAt <= deadline then table.insert(due, pendingCast) end
         end
         for _, pendingCast in ipairs(due) do self._T.pending[pendingCast.sequence] = nil end
+        if starting ~= nil then
+            table.sort(starting, function(left, right)
+                if left.preHitAt ~= right.preHitAt then return left.preHitAt < right.preHitAt end
+                return left.sequence < right.sequence
+            end)
+            for _, pendingCast in ipairs(starting) do self:StartPreHitEffect(pendingCast) end
+        end
         table.sort(due, function(left, right)
             if left.hitAt ~= right.hitAt then return left.hitAt < right.hitAt end
             return left.sequence < right.sequence
