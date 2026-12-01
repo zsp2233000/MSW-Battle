@@ -1,5 +1,14 @@
 # Battle verification
 
+## 左營水岸地圖（#143）
+
+- 離線：`node --test tests/faction_war_contract.test.cjs tests/faction_war_lobby_npc_contract.test.cjs`。地圖契約比對已放置實例的局部立足點與地圖的世界座標連鎖，檢查出生／抵達、NPC 和傳送門高度、靜態素材及重複模型。素材清單在 [`fixtures/zuoying_sprites.json`](fixtures/zuoying_sprites.json)，以官方資源檢索的 `getResource` 逐筆核對；既有的共用 NPC／傳送門外觀不在新增場景素材清單內。
+- Maker：單一測試玩家（驗排隊需有有效的出戰隊伍），Refresh → 確認 Build Console 無 Error → Play。執行 [`zuoying_waterfront_runtime_probe.lua`](zuoying_waterfront_runtime_probe.lua) 的 `SETUP`（`server_main`）及 `FRONTLINE`（`client`），應在 `x=0`、`y≈-0.15` 著地。此探針隔離陣營、最後城鎮、國戰盤面及票券存檔；不要加入其他玩家，完成或中止時先 `CANCEL` 若仍在排隊，再 `CLEANUP`，看到 PASS 才停止 Play。
+- 從中央只按方向鍵往兩端走（各約 6 秒，不跳躍），執行 `WEST`／`EAST` 確認伺服器 `NearGate`。西門按 E 到楠梓，再由楠梓的左營門回來，執行 `ARRIVED`。東門先保留鼓山為 B 方：在 `WarNpc` 按 E、執行 `QUEUE`，步行到西側己方門，按 E 後應留在左營並跳出排隊專用離城提示（`LOCKED`）。`CANCEL` 後用 `ALLY_EAST` 將測試盤面的鼓山改為 A 方，再到東門按 E 驗證雙向傳送及 `ARRIVED`。`LobbyNpc` 按 E 後執行 `LOBBY_OPEN`；`WarNpc` 按 E 後可執行 `SELECT_OPEN` 檢查選目標模式的互動鎖。回到左營後，站在東門附近執行 `FALL` 驗證失守撤回楠梓。
+- 實測：Build Console／Console 均 0 Error，只有既有的兩項 Build 警告與城鎮 `InteractionComponent` 的 `LWA-3019`。前線及兩門返回都在 `(0,-0.149)` 著地，西門 `(-11.115,-0.449)`、東門 `(11.213,-0.449)` 通過距離檢查；繼續向東到 `x=14.600` 仍著地。兩門往返、東西兩門的排隊離城鎖（包含己方楠梓門）、整備面板、M 查看模式、東岸失城撤離與資料清理皆已走過。未重跑真實重連、戰後返回與發布環境。
+- 實機畫面：[西側廟埕](../docs/evidence/issue143/west.png) · [中央雙塔與湖心亭](../docs/evidence/issue143/central.png) · [東側水岸（含排隊離城提示）](../docs/evidence/issue143/east.png)。虎塔前採官方虎紋浮雕搭配石座，暮色以漸層與官方靜態景片疊成。未調整移動速度；中央到門的實測步行時間不是規格估算的 3.5 秒。
+- 全套 `node --test tests/*.test.cjs`：324 通過、兩個既有失敗：`target_select_contract` 的觸控尺寸、`worldmap_fullscreen_contract` 的重建一致性；同兩項已在未修改的 `main` 重現。
+
 GM 面板 #85: [editing, audit and Maker probe guide](../docs/Issue-85-GM-Panel.md). Require the server PASS, the connected client PASS after both conflict choices, and the fixture's `MODE='CLEANUP'` PASS.
 
 GM 面板 #84: [execution guide and manual checklist](../docs/Issue-84-GM-Panel.md). Run `gm_panel_runtime_probe.lua` in `server_main`, set up `gm_panel_ui_fixture.lua`, run `gm_panel_ui_client_runtime_probe.lua` in `client`, then always rerun the fixture with `CLEANUP=true`. Require each terminal PASS and the fixture's CLEANUP_PASS before stopping Play. `gm_panel_contract.test.cjs` covers permissions, sender identity, published availability and UI bindings.
