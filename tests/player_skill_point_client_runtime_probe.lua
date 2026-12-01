@@ -17,10 +17,7 @@ local function near(a, b) return math.abs(a - b) < 0.001 end
 local logic = _PlayerSkillInput
 local function arm()
     logic._T.views = { [4] = { radius = 1.6, aims = true, canRequest = true } }
-    local aim = logic:GetAim()
-    aim.mode = "AIMING"
-    aim.slot = 4
-    return aim
+    return { mode = "AIMING", slot = 4 }
 end
 -- One draw and what the real entity shows right after it.
 local function draw(judged)
@@ -92,7 +89,4 @@ check(parts ~= nil and isvalid(parts.Aim), "the slot 4 frame exists")
 
 logic:DestroyRing()
 check(logic._T.ring == nil, "the ring goes with the bar")
-local last = logic:GetAim()
-last.mode = "NONE"
-last.slot = 0
 if failures == 0 then log("[VRF][PointProbe] CLIENT PASS") else log_error("[VRF][PointProbe] CLIENT FAIL failures=" .. tostring(failures)) end

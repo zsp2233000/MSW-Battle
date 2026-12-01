@@ -21,12 +21,10 @@ if STEP == "CLIENT_SETUP" or STEP == "CLIENT_CLEANUP" then
 end
 if STEP == "CLIENT_CONFIRM" then
     -- The left click's own path after its screen-to-world step: confirm the aimed slot at an exact shown point and send it as the click does.
-    local input = _PlayerSkillInput
-    local faction = input:GetLocalFaction(session)
-    local action = input:ConfirmAt(session, faction, CONFIRM_X, CONFIRM_Y, false, _UtilLogic.ElapsedSeconds)
-    assert(action.kind == "SEND", "press 3 first: the slot must be aimed (got " .. tostring(action.kind) .. ")")
-    log(tag .. string.format("CLIENT_CONFIRM faction=%s shown=%.3f,%.3f field=%.3f,%.3f", faction, CONFIRM_X, CONFIRM_Y, action.x, action.y))
-    session:RequestCastPlayerSkillAt(action.slot, action.x, action.y, action.serial)
+    local aim = _PlayerSkillAim:View()
+    assert(aim.mode == "AIMING" and aim.slot == 3, "press 3 first")
+    _PlayerSkillInput:ConfirmWorldPoint(CONFIRM_X, CONFIRM_Y, false)
+    log(tag .. string.format("CLIENT_CONFIRM shown=%.3f,%.3f (see PlayerSkillInput CONFIRM for the sent field point)", CONFIRM_X, CONFIRM_Y))
     return
 end
 if STEP == "CLIENT_VIEW" then

@@ -87,9 +87,7 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
   }
   const cast = body(input, 'Cast');
   assert.match(cast, /self:GetCastableSession\(\)/);
-  assert.match(body(input, 'PressSlot'), /view == nil or view\.canRequest == false then return \{ kind = "IGNORE" \}/, 'a used-up or empty slot sends nothing');
-  assert.match(cast, /self:PressSlot\(slot, session\.MatchKey\)/, 'the key and the button go through the one press');
-  assert.match(cast, /action\.kind == "CAST_FIELD"[^]*session:RequestCastPlayerSkill\(slot\)/, 'only a field skill is sent by the press');
+  // Slot eligibility and the number of requests are exercised through PlayerSkillInput in player_skill_rules.lua.
   assert.doesNotMatch(cast, /usesLeft|UsesLeft/, 'the press deducts nothing: the bar changes only when the server publishes');
   const gate = body(input, 'GetCastableSession');
   for (const term of ['RequireMatchedFormations', 'session.Phase ~= "BATTLE"', 'session.Result ~= ""', 'ParticipantSide(player.PlayerComponent.ProfileCode) == ""']) {
@@ -183,7 +181,6 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
   const input = source(INPUT);
   const hide = body(input, 'SetBarEnabled');
   assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}/, 'a press cannot use a hidden bar’s previous views');
-  assert.match(body(input, 'PressSlot'), /view == nil or view\.canRequest == false then return/, 'a press before the bar has drawn the new match sends nothing');
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
   const session = source(SESSION);
@@ -197,7 +194,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.match(request, /self:TryCastPlayerSkillAtForUser\(senderUserId, slot, x, y\)/, 'who casts is the sender, never an argument');
   assert.match(request, /self:ReceiveCastReply\(self\.MatchKey, serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
   assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
-  assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(matchKey, serial, accepted, reason\)/);
+  assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
   assert.match(body(session, 'TryCastPlayerSkillAtForUser'), /ParticipantProfileForUser\(userId\)[^]*TryCastAt\(profile, slot, x, y\)/);
   assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
@@ -212,21 +209,20 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.doesNotMatch(body(caster, 'IsInsideCircle'), /Size|Bound|Collider|Sprite/, 'the picture never decides a hit');
 
   const input = source(INPUT);
-  assert.match(body(input, 'JudgeCursor'), /session:CheckSkillPoint\(point\.x, point\.y\)/, 'the preview asks the same rule as the server');
-  assert.match(body(input, 'ConfirmAt'), /aim\.mode = "CONFIRMING"[^]*aim\.serial = self\._T\.serial/, 'a click fixes the point, takes the next serial and waits');
+  const aim = source('RootDesk/MyDesk/Combat/PlayerSkillAim.mlua');
+  assert.match(body(aim, 'Preview'), /session:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
+  // Request count, timeout and stale replies are exercised through the Lua interfaces, not by pinning assignment order.
   const touch = body(input, 'HandleScreenTouch');
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
-  assert.match(touch, /session:RequestCastPlayerSkillAt\(action\.slot, action\.x, action\.y, action\.serial\)/);
-  assert.match(touch, /GetLocalFaction\(session\)/, 'the click is turned back into field coordinates for the away side');
+  assert.match(touch, /self:ConfirmWorldPoint\(world\.x, world\.y,/);
+  assert.match(body(input, 'ConfirmWorldPoint'), /session:RequestCastPlayerSkillAt\(action\.slot, action\.x, action\.y, action\.serial\)/);
   assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');
   const keys = body(input, 'HandleKey');
-  assert.match(keys, /KeyboardKey\.Escape or key == KeyboardKey\.Mouse1[^]*self:Cancel\(\)/, 'Esc and the right button cancel');
-  assert.match(body(input, 'OnUpdate'), /self:SyncAim\(session\)[^]*self:ExpireAim\([^)]*\)[^]*self:ApplyAim\(session\)/, 'leaving the battle ends the pointing every frame');
-  assert.match(body(input, 'ApplyAim'), /self:SetAiming\(slot, aim\.mode ~= "NONE" and aim\.slot == slot\)/, 'the aimed slot is lit');
+  assert.match(keys, /KeyboardKey\.Escape or key == KeyboardKey\.Mouse1[^]*self:CancelAiming\(\)/, 'Esc and the right button cancel');
   assert.match(body(input, 'ShowRing'), /view\.radius \* 2/, 'the ring is the skill\'s diameter in world units, not a fixed size');
-  for (const name of ['FieldPoint', 'JudgeCursor', 'GetAim', 'PressSlot', 'Cancel', 'ConfirmAt', 'OnCastReply', 'ExpireAim', 'SyncAim', 'ApplyAim', 'ShowRing', 'EnsureRing', 'DestroyRing', 'HandleScreenTouch']) {
+  for (const name of ['OnCastReply', 'ApplyAim', 'ShowRing', 'EnsureRing', 'DestroyRing', 'HandleScreenTouch']) {
     assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
   }
 });

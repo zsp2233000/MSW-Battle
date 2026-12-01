@@ -510,8 +510,8 @@ script BattleSession extends Component
 
     @ExecSpace("Client")
     method void ReceiveCastReply(string matchKey, integer serial, boolean accepted, string reason)
-        -- The server's answer to one confirmation, handed to the aiming input, which ignores an answer that is not for its own pending confirmation.
-        _PlayerSkillInput:OnCastReply(matchKey, serial, accepted, reason)
+        -- Deliver the result with its originating session so the client never applies a previous room's reply.
+        _PlayerSkillInput:OnCastReply(self, matchKey, serial, accepted, reason)
     end
 
     @ExecSpace("ServerOnly")

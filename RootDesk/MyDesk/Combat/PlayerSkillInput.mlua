@@ -6,7 +6,6 @@ script PlayerSkillInput extends Logic
     property number ReadyFlashSeconds = 0.28
     property number RejectFlashSeconds = 0.32
     property number FeedbackBannerSeconds = 1.4
-    property number ConfirmTimeoutSeconds = 2
     property string HoverSoundRUID = "159bf70a74634bfc8e91a29e527a4be5"
     property string ClickSoundRUID = "972843e759204d3e9ad84e7d3fa94f83"
     property number UiSoundVolume = 0.65
@@ -32,11 +31,8 @@ script PlayerSkillInput extends Logic
         self._T.barSnapshot = nil
         self._T.keyHandler = nil
         self._T.partsReady = false
-        self._T.aim = nil
-        self._T.serial = 0
         self._T.aimLit = {}
         self._T.hoveredSlot = 0
-        self._T.lastRequestedSlot = 0
         self._T.feedbackText = ""
         self._T.feedbackUntil = 0
         self._T.ring = nil
@@ -97,10 +93,7 @@ script PlayerSkillInput extends Logic
 
         if isvalid(ui.cancelAimBtn) and self._T.cancelButtonHandler == nil then
             self._T.cancelButtonHandler = ui.cancelAimBtn:ConnectEvent(ButtonClickEvent, function(event)
-                if self:Cancel() then
-                    self:PlayUiSound(self.ClickSoundRUID)
-                    log("[VRF][PlayerSkillInput] CANCEL aim via button")
-                end
+                self:CancelAiming()
             end)
         end
 
@@ -139,6 +132,7 @@ script PlayerSkillInput extends Logic
         self._T.enterHandlers = {}
         self._T.exitHandlers = {}
         self._T.cancelButtonHandler = nil
+        _PlayerSkillAim:Reset()
         self:SetBarEnabled(false)
     end
 
@@ -147,19 +141,16 @@ script PlayerSkillInput extends Logic
         -- The bar shows only while this client can cast: a participant of a matched battle, during its battle phase. What it shows is the server's word.
         local session = self:GetCastableSession()
         self:SetBarEnabled(session ~= nil)
-        -- Leaving the battle or a new match ends the pointing, and a confirmation whose answer never came is let go.
-        self:SyncAim(session)
-        self:ExpireAim(_UtilLogic.ElapsedSeconds)
+        _PlayerSkillAim:Advance(session, _UtilLogic.ElapsedSeconds)
         if session ~= nil then self:Refresh(session) end
-        self:ApplyAim(session)
-        self:UpdateTooltip()
+        self:ApplyAim(session, _PlayerSkillAim:View())
+        -- Ring sprite loading can yield to input; draw the tooltip from the current selection after that wait.
+        self:UpdateTooltip(_PlayerSkillAim:View())
     end
 
     @ExecSpace("ClientOnly")
-    method void Refresh(any session)
-        -- Read the local side's slot facts when the replicated fields change; draw against the server clock.
-        self:EnsureParts()
-        if not self._T.partsReady then return end
+    method table ReadBarSnapshot(any session)
+        -- Decode fresh replicated slot facts only when the local side's data or battle changes.
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
         local definition = session.SkillBarDefinition
         local details = session.SkillBarDetails or ""
@@ -175,6 +166,15 @@ script PlayerSkillInput extends Logic
             self._T.barSnapshot = cached
             log("[VRF][PlayerSkillInput] bar snapshot match=" .. session.MatchKey)
         end
+        return cached
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Refresh(any session)
+        -- Draw the latest slot facts against the server clock.
+        self:EnsureParts()
+        if not self._T.partsReady then return end
+        local cached = self:ReadBarSnapshot(session)
         local now = _UtilLogic.ServerElapsedSeconds
         for slot = 1, self.SlotCount do
             local view = _PlayerSkillSlotSnapshot:SlotView(cached.slots, slot, now)
@@ -444,11 +444,10 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void UpdateTooltip()
+    method void UpdateTooltip(table aim)
         -- Show a hover info card above the hovered slot when idle; hide while aiming or when no skill is hovered.
         local ui = self._T.ui
         if ui == nil or not isvalid(ui.tooltip) then return end
-        local aim = self:GetAim()
         local slot = self._T.hoveredSlot or 0
         local view = slot > 0 and self._T.views ~= nil and self._T.views[slot] or nil
         if not self._T.barVisible or aim.mode ~= "NONE" or view == nil or not view.hasSkill then
@@ -489,14 +488,13 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void ApplyAim(any session)
-        -- Draw the pointing: the lit frame of the aimed slot, the aim banner, and the ring under the cursor. Nothing here is sent; the state of the pointing decides what shows.
-        local aim = self:GetAim()
+    method void ApplyAim(any session, table aim)
+        -- Draw the aim results in the slot frame, banner, and ring without mutating the selection.
         for slot = 1, self.SlotCount do self:SetAiming(slot, aim.mode ~= "NONE" and aim.slot == slot) end
         local judged = nil
         if aim.mode == "AIMING" and session ~= nil then
             local world = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
-            judged = self:JudgeCursor(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI())
+            judged = _PlayerSkillAim:Preview(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI())
         end
         self:UpdateAimBanner(aim, judged)
         self:ShowRing(judged, aim)
@@ -587,119 +585,12 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table FieldPoint(number shownX, number shownY, string faction)
-        -- A point as this viewer sees it, in the field's own coordinates: the away viewer sees the field mirrored about x = 0.5, so its point is turned back.
-        if faction == "ENEMY" then return { x = _FormationMapLayout:MirrorX(shownX), y = shownY } end
-        return { x = shownX, y = shownY }
-    end
-
-    @ExecSpace("ClientOnly")
-    method table JudgeCursor(any session, string faction, number shownX, number shownY, boolean overUi)
-        -- What the cursor shows while aiming: nothing over the HUD, otherwise the ring where the viewer sees the cursor, legal or not by the field's own rule.
-        if overUi then return { shown = false, valid = false, reason = "", x = 0, y = 0, shownX = shownX, shownY = shownY } end
-        local point = self:FieldPoint(shownX, shownY, faction)
-        local reason = session:CheckSkillPoint(point.x, point.y)
-        return { shown = true, valid = reason == "", reason = reason, x = point.x, y = point.y, shownX = shownX, shownY = shownY }
-    end
-
-    @ExecSpace("ClientOnly")
-    method table GetAim()
-        -- The pointing as the client keeps it: NONE, AIMING a slot, or CONFIRMING a sent point while the server's word is awaited.
-        local aim = self._T.aim
-        if aim == nil then
-            aim = { mode = "NONE", slot = 0, serial = 0, matchKey = "", sentAt = 0 }
-            self._T.aim = aim
-        end
-        return aim
-    end
-
-    @ExecSpace("ClientOnly")
-    method table PressSlot(integer slot, string matchKey)
-        -- A key or a button: a slot that aims starts the pointing, any other available slot is sent at once (and closes the pointing). The server judges the rest.
-        local aim = self:GetAim()
-        if aim.mode == "CONFIRMING" then return { kind = "IGNORE" } end
-        local view = self._T.views ~= nil and self._T.views[slot] or nil
-        if view == nil or view.canRequest == false then return { kind = "IGNORE" } end
-        if view.aims then
-            if aim.mode == "AIMING" and aim.slot == slot then return { kind = "IGNORE" } end
-            aim.mode = "AIMING"
-            aim.slot = slot
-            aim.matchKey = matchKey
-            return { kind = "AIM", slot = slot }
-        end
-        -- Only an available field skill closes the pointing: one still cooling would only be refused by the server, so it leaves the pointing alone.
-        if aim.mode == "AIMING" and view.status ~= "READY" then return { kind = "IGNORE" } end
-        aim.mode = "NONE"
-        aim.slot = 0
-        return { kind = "CAST_FIELD", slot = slot }
-    end
-
-    @ExecSpace("ClientOnly")
-    method boolean Cancel()
-        -- Esc, the right button, or the aim banner cancel button: the pointing ends without a use spent. A confirmation already sent is the server's to answer.
-        local aim = self:GetAim()
-        if aim.mode ~= "AIMING" then return false end
-        aim.mode = "NONE"
-        aim.slot = 0
-        return true
-    end
-
-    @ExecSpace("ClientOnly")
-    method table ConfirmAt(any session, string faction, number shownX, number shownY, boolean overUi, number now)
-        -- A left click while aiming: sent only from legal ground off the HUD. The point is fixed here, and the client then waits for the server's word.
-        local aim = self:GetAim()
-        if aim.mode ~= "AIMING" then return { kind = "IGNORE" } end
-        local judged = self:JudgeCursor(session, faction, shownX, shownY, overUi)
-        if not judged.shown or not judged.valid then return { kind = "IGNORE" } end
-        self._T.serial = (self._T.serial or 0) + 1
-        aim.mode = "CONFIRMING"
-        aim.serial = self._T.serial
-        aim.matchKey = session.MatchKey
-        aim.sentAt = now
-        return { kind = "SEND", slot = aim.slot, x = judged.x, y = judged.y, serial = aim.serial }
-    end
-
-    @ExecSpace("ClientOnly")
-    method void OnCastReply(string matchKey, integer serial, boolean accepted, string reason)
-        -- The server's word on a cast request: ends a matching confirmation in flight, and surfaces brief visual feedback on refusals.
-        local aim = self:GetAim()
-        if aim.mode == "CONFIRMING" then
-            if aim.serial ~= serial or aim.matchKey ~= matchKey then return end
-            local slot = aim.slot
-            aim.mode = "NONE"
-            aim.slot = 0
-            if not accepted and reason ~= "" then
-                self:TriggerRejectFeedback(slot, reason)
-            end
-            log("[VRF][PlayerSkillInput] REPLY serial=" .. tostring(serial) .. " accepted=" .. tostring(accepted) .. " reason=" .. tostring(reason))
-            return
-        end
-        if serial == 0 and not accepted and reason ~= "" then
-            self:TriggerRejectFeedback(self._T.lastRequestedSlot or 0, reason)
-            log("[VRF][PlayerSkillInput] REPLY_FIELD accepted=false reason=" .. tostring(reason))
-        end
-    end
-
-    @ExecSpace("ClientOnly")
-    method void ExpireAim(number now)
-        -- A word that never comes does not hold the pointing for ever.
-        local aim = self:GetAim()
-        if aim.mode == "CONFIRMING" and now - aim.sentAt > self.ConfirmTimeoutSeconds then
-            aim.mode = "NONE"
-            aim.slot = 0
-            log("[VRF][PlayerSkillInput] REPLY timed out serial=" .. tostring(aim.serial))
-        end
-    end
-
-    @ExecSpace("ClientOnly")
-    method void SyncAim(any session)
-        -- Leaving the battle, or another match, ends whatever was being pointed at.
-        local aim = self:GetAim()
-        if aim.mode == "NONE" then return end
-        if session == nil or session.MatchKey ~= aim.matchKey then
-            aim.mode = "NONE"
-            aim.slot = 0
-        end
+    method void OnCastReply(any origin, string matchKey, integer serial, boolean accepted, string reason)
+        -- Forward replies only from the current battle and show the aim flow's refusal, if any.
+        local session = self:GetCastableSession()
+        if session == nil or session ~= origin then return end
+        local action = _PlayerSkillAim:Reply(session, matchKey, serial, accepted, reason, _UtilLogic.ElapsedSeconds)
+        if action.kind == "REJECT" then self:TriggerRejectFeedback(action.slot, action.reason) end
     end
 
     @ExecSpace("ClientOnly")
@@ -740,39 +631,54 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
-        -- A key or a button. A field skill is sent at once; a point skill starts the pointing and is sent only by a click on the field. Nothing is deducted here.
+        -- Wait for this battle's first draw, but use current cooldown facts even between draws.
         local session = self:GetCastableSession()
-        if session == nil then return end
-        local action = self:PressSlot(slot, session.MatchKey)
+        local bar = self._T.barSnapshot
+        local view = nil
+        if session ~= nil and bar ~= nil and bar.session == session and bar.matchKey == session.MatchKey then
+            local current = self:ReadBarSnapshot(session)
+            view = _PlayerSkillSlotSnapshot:SlotView(current.slots, slot, _UtilLogic.ServerElapsedSeconds)
+        end
+        local action = _PlayerSkillAim:PressSlot(session, slot, view, _UtilLogic.ElapsedSeconds)
         if action.kind == "CAST_FIELD" then
-            self._T.lastRequestedSlot = slot
             self:PlayUiSound(self.ClickSoundRUID)
-            log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
-            session:RequestCastPlayerSkill(slot)
+            log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(action.slot))
+            session:RequestCastPlayerSkill(action.slot)
         elseif action.kind == "AIM" then
             self:PlayUiSound(self.ClickSoundRUID)
-            log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(slot))
-        else
-            local view = self._T.views ~= nil and self._T.views[slot] or nil
-            if view ~= nil and view.hasSkill and view.status == "EXHAUSTED" then
-                self:TriggerRejectFeedback(slot, "NO_USES")
-            end
+            log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(action.slot))
+        elseif action.kind == "REJECT" then
+            self:TriggerRejectFeedback(action.slot, action.reason)
         end
     end
 
     @ExecSpace("ClientOnly")
     method void HandleScreenTouch(ScreenTouchEvent event)
-        -- The left click that fixes the point: only while aiming, only the first touch, and only off the HUD.
-        if event == nil or event.TouchId ~= 1 then return end
-        if self:GetAim().mode ~= "AIMING" then return end
-        local session = self:GetCastableSession()
-        if session == nil then return end
+        -- Convert the first touch to the viewer's world point; only the aim flow can issue a confirmation.
+        if event == nil or event.TouchId ~= 1 or _PlayerSkillAim:View().mode ~= "AIMING" then return end
         local world = _UILogic:ScreenToWorldPosition(event.TouchPoint)
-        local action = self:ConfirmAt(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI(event.TouchId), _UtilLogic.ElapsedSeconds)
+        self:ConfirmWorldPoint(world.x, world.y, _InputService:IsPointerOverUI(event.TouchId))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ConfirmWorldPoint(number shownX, number shownY, boolean overUi)
+        -- Send the fixed field point only when the aim flow accepts the click.
+        local session = self:GetCastableSession()
+        local faction = session ~= nil and self:GetLocalFaction(session) or ""
+        local action = _PlayerSkillAim:ConfirmAt(session, faction, shownX, shownY, overUi, _UtilLogic.ElapsedSeconds)
         if action.kind == "SEND" then
             self:PlayUiSound(self.ClickSoundRUID)
             log("[VRF][PlayerSkillInput] CONFIRM slot=" .. tostring(action.slot) .. " field=" .. tostring(action.x) .. "," .. tostring(action.y) .. " serial=" .. tostring(action.serial))
             session:RequestCastPlayerSkillAt(action.slot, action.x, action.y, action.serial)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void CancelAiming()
+        -- Keyboard, right button and cancel button all use the same intent and feedback.
+        if _PlayerSkillAim:Cancel(self:GetCastableSession(), _UtilLogic.ElapsedSeconds) then
+            self:PlayUiSound(self.ClickSoundRUID)
+            log("[VRF][PlayerSkillInput] CANCEL aim")
         end
     end
 
@@ -782,10 +688,7 @@ script PlayerSkillInput extends Logic
         if event == nil then return end
         local key = event.key
         if key == KeyboardKey.Escape or key == KeyboardKey.Mouse1 then
-            if self:Cancel() then
-                self:PlayUiSound(self.ClickSoundRUID)
-                log("[VRF][PlayerSkillInput] CANCEL aim")
-            end
+            self:CancelAiming()
             return
         end
         if key == KeyboardKey.Alpha1 or key == KeyboardKey.Keypad1 then self:Cast(1)
