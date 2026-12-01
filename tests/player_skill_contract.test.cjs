@@ -50,7 +50,7 @@ test('skills load for matched battles only, a bad table stops the match like Mon
   assert.match(loader, /catalog:Load\(self\.PlayerSkillDataSetName\) == false then return self:FailConfiguration\(catalog\.ErrorMessage\)/);
   assert.match(loader, /catalog:ResolveEffectOffsets\(self\._T\.monsterCatalog\)/);
   assert.match(loader, /caster:Configure\(catalog, self\)/);
-  assert.match(session, /property string PlayerSkillDataSetName = "PlayerSkillData"/);
+  assert.match(session, /property string PlayerSkillDataSetName = "SkillData"/);
   assert.match(body(session, 'ClearUnits'), /self:ResetPlayerSkills\(\)/, 'clearing the roster drops the state, with the damage and knockbacks that are queued with it');
   for (const [name, why] of [['ResetRosterState', 'a new roster is a new match'], ['FailConfiguration', 'a stopped session'], ['OnEndPlay', 'an aborted room']]) {
     assert.match(body(session, name), /self:ClearUnits\(\)/, why);
@@ -155,43 +155,23 @@ test('the cast effect plays on the caster avatar of each viewer, and a missing e
   assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY\)/);
 });
 
-test('the catalog asks for every column of the table, so a column added to the CSV cannot be missed by the loader', () => {
-  const header = fs.readFileSync('RootDesk/MyDesk/Data/PlayerSkillData.csv', 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0].split(',');
-  const loader = source('RootDesk/MyDesk/Combat/PlayerSkillCatalog.mlua').match(/local requiredColumns = \{([^]*?)\}/)[1];
-  const required = [...loader.matchAll(/"(\w+)"/g)].map(match => match[1]);
-  assert.deepEqual([...required].sort(), [...header].sort());
+test('the catalog recognizes every column of the skill table, including the optional pre-hit start', () => {
+  const header = fs.readFileSync('RootDesk/MyDesk/Data/SkillData.csv', 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0].split(',');
+  const loader = body(source('RootDesk/MyDesk/Combat/PlayerSkillCatalog.mlua'), 'LoadFrom');
+  const required = [...loader.match(/local requiredColumns = \{([^]*?)\}/)[1].matchAll(/"(\w+)"/g)].map(match => match[1]);
+  assert.match(loader, /columns:Contains\("PreHitStartFrames"\)/);
+  assert.deepEqual([...required, 'PreHitStartFrames'].sort(), [...header].sort());
 });
 
 
-test('the server publishes the slots once and its own state after its accepted cast, and the client draws only from those texts', () => {
+test('the existing Maker sync fields carry the skill bar snapshot and only the server can publish it', () => {
   const session = source(SESSION);
-  for (const name of ['SkillBarDefinition', 'HomeSkillState', 'AwaySkillState']) assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
-  assert.match(body(session, 'LoadPlayerSkills'), /self\.SkillBarDefinition = caster:BuildBarDefinition\(\)/);
-  assert.match(body(session, 'PublishSkillState'), /side == "PLAYER" then self\.HomeSkillState = text elseif side == "ENEMY" then self\.AwaySkillState = text/);
-  assert.match(body(session, 'ResetPlayerSkills'), /self\.HomeSkillState = ""[^]*self\.AwaySkillState = ""/);
-  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
-  const accepted = caster.slice(caster.indexOf('-- Accepted:'), caster.indexOf('return { accepted = true'));
-  assert.match(accepted, /self:PublishState\(profile\)/);
-  const reject = body(caster, 'Reject');
-  assert.doesNotMatch(reject, /PublishSkillState/, 'a refusal publishes nothing');
-  const refresh = body(source(INPUT), 'Refresh');
-  assert.match(refresh, /ProfileCode/, 'a client reads the state of its own profile');
-  assert.match(refresh, /_UtilLogic\.ServerElapsedSeconds/, 'the wait runs on the server clock');
-});
-
-test('the bar helpers carry their execution space, the client reads its side through the session, and a drift is re-announced from the battle step', () => {
-  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
-  for (const name of ['IsCastable', 'BuildBarDefinition', 'BuildStateRows', 'BuildStateText', 'PublishState', 'Resync']) {
-    assert.match(caster, new RegExp(`@ExecSpace\\("ServerOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is server only`);
+  for (const name of ['SkillBarDefinition', 'SkillBarDetails', 'HomeSkillState', 'AwaySkillState']) {
+    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
   }
-  assert.match(body(caster, 'Advance'), /self:Resync\(\)/, 'the battle step checks for drift');
-  assert.match(body(caster, 'Send'), /not self:IsCastable\(skill\)/, 'one rule says what can be cast, for the refusal and for the bar');
-  const input = source(INPUT);
-  for (const name of ['SplitText', 'ParseBarDefinition', 'ParseBarState', 'BuildSlotView']) {
-    assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
-  }
-  assert.match(body(input, 'Refresh'), /session:SkillStateForProfile\(profile\)/);
-  assert.match(body(input, 'Refresh'), /\[VRF\]\[PlayerSkillInput\] bar state=/, 'a changed state leaves a trace');
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PublishSkillState\(/);
+  assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method void Refresh\(/);
+  // Side routing, resync, and HUD behavior are covered through the real Lua modules in player_skill_session_rules.lua.
 });
 
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
@@ -202,7 +182,7 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
   }
   const input = source(INPUT);
   const hide = body(input, 'SetBarEnabled');
-  assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}[^]*self\._T\.stateText = nil/, 'a hidden bar drops the views and texts of the last match');
+  assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}/, 'a press cannot use a hidden bar’s previous views');
   assert.match(body(input, 'PressSlot'), /view == nil or view\.canRequest == false then return/, 'a press before the bar has drawn the new match sends nothing');
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);

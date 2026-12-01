@@ -83,113 +83,36 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method string BuildBarDefinition()
-        -- What the bottom bar needs to draw its slots, one row per skill in the table: slot, name, icon, uses a match, whether the skill can be cast (1 or 0), what it aims at (FIELD or POINT) and its radius in world units, tab separated, names and icons exactly as authored.
-        local rows = {}
-        for slot = 1, self._T.catalog.MaxSlot do
-            local skill = self._T.catalog:GetSkillBySlot(slot)
-            if skill ~= nil then
-                table.insert(rows, string.format("%d\t%s\t%s\t%d\t%d\t%s\t%g", slot, skill.DisplayName, skill.IconRUID, skill.UsesPerMatch, self:IsCastable(skill) and 1 or 0, skill.TargetType, skill.Radius))
-            end
-        end
-        return table.concat(rows, "\n")
-    end
-
-    @ExecSpace("ServerOnly")
-    method string BuildBarDetails()
-        -- Extra per-slot combat info for the HUD tooltip and type badge: slot, damage, cooldown, control type, primary control value, secondary control value.
-        local rows = {}
-        for slot = 1, self._T.catalog.MaxSlot do
-            local skill = self._T.catalog:GetSkillBySlot(slot)
-            if skill ~= nil then
-                local primary, secondary = 0, 0
-                if skill.ControlType == "STUN" then
-                    primary = skill.StunSeconds or 0
-                elseif skill.ControlType == "KNOCKBACK" then
-                    primary = skill.KnockbackDistance or 0
-                elseif skill.ControlType == "SLOW" then
-                    primary = skill.SlowRatio or 0
-                    secondary = skill.SlowSeconds or 0
-                end
-                table.insert(rows, string.format("%d\t%d\t%g\t%s\t%g\t%g",
-                    slot, skill.Damage, skill.CooldownSeconds, skill.ControlType, primary, secondary))
-            end
-        end
-        return table.concat(rows, "\n")
-    end
-
-    @ExecSpace("ServerOnly")
-    method table BuildStateRows(string profile)
-        -- Publish the deadline and full duration of whichever cooldown ends last, so a rebuilt HUD draws the same sweep.
-        local rows = {}
-        local now = _UtilLogic.ServerElapsedSeconds
+    method table CaptureSlotState(string profile)
+        -- Give the snapshot module authoritative uses and waits without handing it the casting rules.
+        local statuses = {}
         for slot = 1, self._T.catalog.MaxSlot do
             local status = self:GetStatus(profile, slot)
             if status ~= nil then
-                local sharedEndsLast = status.sharedRemaining > status.cooldownRemaining
-                local wait = sharedEndsLast and status.sharedRemaining or status.cooldownRemaining
-                local duration = sharedEndsLast and self.SharedCooldownSeconds or status.cooldownDuration
-                -- No wait means a stable zero deadline and duration rather than a moving clock value.
-                table.insert(rows, { slot = slot, usesLeft = status.usesLeft, readyAt = wait > 0 and now + wait or 0,
-                    cooldownDuration = wait > 0 and duration or 0 })
+                status.slot = slot
+                table.insert(statuses, status)
             end
         end
-        return rows
-    end
-
-    @ExecSpace("ServerOnly")
-    method string BuildStateText(string profile)
-        -- The rows as the bar reads them.
-        return self:FormatStateRows(self:BuildStateRows(profile))
-    end
-
-    @ExecSpace("ServerOnly")
-    method string FormatStateRows(table rows)
-        -- Slot, uses left and ready moment, tab separated, one line per slot.
-        local lines = {}
-        for _, row in ipairs(rows) do
-            table.insert(lines, string.format("%d\t%d\t%.3f", row.slot, row.usesLeft, row.readyAt))
-        end
-        return table.concat(lines, "\n")
-    end
-
-    @ExecSpace("ServerOnly")
-    method string FormatCooldownRows(table rows)
-        -- Add tagged duration rows without changing the three-column state rows read by existing consumers.
-        local lines = {}
-        for _, row in ipairs(rows) do
-            if row.cooldownDuration > 0 then
-                table.insert(lines, string.format("D\t%d\t%g", row.slot, row.cooldownDuration))
-            end
-        end
-        return table.concat(lines, "\n")
+        return _PlayerSkillSlotSnapshot:Capture(statuses, self.SharedCooldownSeconds, _UtilLogic.ServerElapsedSeconds)
     end
 
     @ExecSpace("ServerOnly")
     method void PublishState(string profile)
-        -- Tell the bar this player's state, and remember what it was told so a drift can be noticed later.
+        -- Send the complete snapshot together, and retain the facts for later drift checks.
         local player = self:EnsurePlayerState(profile)
-        local rows = self:BuildStateRows(profile)
-        local text = self:FormatStateRows(rows)
-        player.published = {}
-        for _, row in ipairs(rows) do player.published[row.slot] = row end
-        self._T.session:PublishSkillState(profile, text, self:FormatCooldownRows(rows))
+        local snapshot = self:CaptureSlotState(profile)
+        local text = _PlayerSkillSlotSnapshot:EncodeState(snapshot)
+        player.published = snapshot
+        self._T.session:PublishSkillState(profile, text)
         log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
     end
 
     @ExecSpace("ServerOnly")
     method void Resync()
-        -- The ready moments were computed on the wall clock and the cooldowns run on the battle clock: when a stalled or uneven step makes them drift apart, tell the bar again.
+        -- A stalled or uneven battle step can move the wall-clock deadline relative to its last publication.
         for profile, player in pairs(self._T.players) do
-            if player.published ~= nil then
-                local current = self:BuildStateRows(profile)
-                local drifted = false
-                for _, row in ipairs(current) do
-                    local old = player.published[row.slot]
-                    if old == nil or old.usesLeft ~= row.usesLeft or old.cooldownDuration ~= row.cooldownDuration
-                        or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then drifted = true end
-                end
-                if drifted then self:PublishState(profile) end
+            if player.published ~= nil and _PlayerSkillSlotSnapshot:HasDrift(self:CaptureSlotState(profile), player.published, self.ResyncTolerance) then
+                self:PublishState(profile)
             end
         end
     end

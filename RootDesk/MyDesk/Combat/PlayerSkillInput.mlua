@@ -29,10 +29,7 @@ script PlayerSkillInput extends Logic
         self._T.ui = {}
         self._T.shown = {}
         self._T.views = {}
-        self._T.definitionText = nil
-        self._T.detailsText = nil
-        self._T.details = {}
-        self._T.stateText = nil
+        self._T.barSnapshot = nil
         self._T.keyHandler = nil
         self._T.partsReady = false
         self._T.aim = nil
@@ -160,38 +157,36 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void Refresh(any session)
-        -- Draw every slot from the synced texts of this player's side and the server clock; the texts are parsed only when they change.
+        -- Read the local side's slot facts when the replicated fields change; draw against the server clock.
         self:EnsureParts()
-        -- Drawing waits for every part: a slot drawn into a half imported bar would be remembered as done.
         if not self._T.partsReady then return end
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
-        local stateText = session:SkillStateForProfile(profile)
-        if self._T.definitionText ~= session.SkillBarDefinition then
-            self._T.definitionText = session.SkillBarDefinition
-            self._T.definition = self:ParseBarDefinition(session.SkillBarDefinition)
-            log("[VRF][PlayerSkillInput] bar definition=" .. (string.gsub(session.SkillBarDefinition, "\n", ";")))
+        local definition = session.SkillBarDefinition
+        local details = session.SkillBarDetails or ""
+        local state = session:SkillStateForProfile(profile)
+        local cached = self._T.barSnapshot
+        if cached == nil or cached.session ~= session or cached.matchKey ~= session.MatchKey then
+            self._T.shown = {}
+            cached = nil
         end
-        local detailsText = session.SkillBarDetails or ""
-        if self._T.detailsText ~= detailsText then
-            self._T.detailsText = detailsText
-            self._T.details = self:ParseBarDetails(detailsText)
-        end
-        if self._T.stateText ~= stateText then
-            self._T.stateText = stateText
-            self._T.state = self:ParseBarState(stateText)
-            log("[VRF][PlayerSkillInput] bar state=" .. (string.gsub(stateText, "\n", ";")))
+        if cached == nil or cached.definition ~= definition or cached.details ~= details or cached.state ~= state then
+            cached = { session = session, matchKey = session.MatchKey, definition = definition, details = details, state = state,
+                slots = _PlayerSkillSlotSnapshot:Decode(definition, details, state) }
+            self._T.barSnapshot = cached
+            log("[VRF][PlayerSkillInput] bar snapshot match=" .. session.MatchKey)
         end
         local now = _UtilLogic.ServerElapsedSeconds
         for slot = 1, self.SlotCount do
-            local view = self:BuildSlotView(slot, self._T.definition, self._T.state, now)
+            local view = _PlayerSkillSlotSnapshot:SlotView(cached.slots, slot, now)
             self._T.views[slot] = view
             self:ApplyView(slot, view, now)
         end
     end
 
     @ExecSpace("ClientOnly")
-    method table ResolveTagStyle(table view, any detail)
+    method table ResolveTagStyle(table view)
         -- Pick a concise 2-char effect label and color pill so slots are immediately distinguishable at a glance.
+        local detail = view.detail
         local control = detail ~= nil and detail.controlType or "NONE"
         if control == "STUN" then
             return { text = "暈眩", color = Color(0.48, 0.30, 0.88, 0.94) }
@@ -212,7 +207,6 @@ script PlayerSkillInput extends Logic
         if parts == nil then return end
         local previous = self._T.shown[slot]
         self._T.shown[slot] = view
-        local detail = self._T.details ~= nil and self._T.details[slot] or nil
 
         if isvalid(parts.Slot) and (previous == nil or previous.hasSkill ~= view.hasSkill) then
             local btn = parts.Slot.ButtonComponent
@@ -227,7 +221,7 @@ script PlayerSkillInput extends Logic
             end
         end
         if isvalid(parts.Tag) then
-            local style = view.hasSkill and self:ResolveTagStyle(view, detail) or nil
+            local style = view.hasSkill and self:ResolveTagStyle(view) or nil
             local tagText = style ~= nil and style.text or ""
             if previous == nil or previous.tagText ~= tagText or previous.hasSkill ~= view.hasSkill then
                 view.tagText = tagText
@@ -264,12 +258,12 @@ script PlayerSkillInput extends Logic
         end
         if isvalid(parts.Cd) then
             local text = view.status == "EXHAUSTED" and view.exhaustedText or (view.displayCooldownText or view.cooldownText)
-            if previous == nil or previous.shownCdText ~= text or previous.status ~= view.status or previous.isSharedOnly ~= view.isSharedOnly then
+            if previous == nil or previous.shownCdText ~= text or previous.status ~= view.status or previous.cooldownSource ~= view.cooldownSource then
                 local label = parts.Cd.TextGUIRendererComponent
                 label.Text = text
                 if view.status == "EXHAUSTED" then
                     label.FontColor = Color(0.90, 0.60, 0.61, 0.95)
-                elseif view.isSharedOnly then
+                elseif view.cooldownSource == "SHARED" then
                     label.FontColor = Color(0.82, 0.87, 0.94, 0.82)
                 else
                     label.FontColor = Color(1, 1, 1, 1)
@@ -284,19 +278,15 @@ script PlayerSkillInput extends Logic
     @ExecSpace("ClientOnly")
     method void ApplyCooldownVisual(integer slot, table parts, table view, any previous, number now)
         -- Use the full server-provided cooldown even on the first frame after reconnect; distinguish GCD vs own CD and animate ready/reject flashes.
-        local fill = view.mask == "GRAY" and 1 or 0
+        local fill = view.maskFill
         local wasCooling = previous ~= nil and previous.status == "COOLDOWN"
-        if view.status == "COOLDOWN" then
-            fill = view.cooldownDuration > 0 and math.min(1, view.remaining / view.cooldownDuration) or 1
-        end
-        view.maskFill = fill
         if isvalid(parts.Mask) then
             local sprite = parts.Mask.SpriteGUIRendererComponent
             if previous == nil or previous.maskFill ~= fill then sprite.FillAmount = fill end
-            if previous == nil or previous.mask ~= view.mask or previous.isSharedOnly ~= view.isSharedOnly then
+            if previous == nil or previous.mask ~= view.mask or previous.cooldownSource ~= view.cooldownSource then
                 if view.mask == "GRAY" then
                     sprite.Color = Color(0.18, 0.15, 0.13, 0.72)
-                elseif view.isSharedOnly then
+                elseif view.cooldownSource == "SHARED" then
                     sprite.Color = Color(0.09, 0.06, 0.04, 0.48)
                 else
                     sprite.Color = Color(0.08, 0.05, 0.03, 0.76)
@@ -304,8 +294,9 @@ script PlayerSkillInput extends Logic
                 parts.Mask:SetEnable(view.mask ~= "")
             end
         end
-        if view.status == "COOLDOWN" and not wasCooling then
-            log("[VRF][PlayerSkillInput] cooldown sweep start slot=" .. tostring(slot) .. " fill=" .. tostring(fill) .. " duration=" .. tostring(view.cooldownDuration))
+        if view.status == "COOLDOWN" and (not wasCooling or previous.cooldownSource ~= view.cooldownSource) then
+            log("[VRF][PlayerSkillInput] cooldown sweep start slot=" .. tostring(slot) .. " source=" .. view.cooldownSource
+                .. " count=" .. view.count .. " countdown=" .. view.displayCooldownText .. " fill=" .. tostring(fill) .. " duration=" .. tostring(view.cooldownDuration))
         end
 
         if not isvalid(parts.Slot) then return end
@@ -464,7 +455,7 @@ script PlayerSkillInput extends Logic
             if ui.tooltip.Enable then ui.tooltip:SetEnable(false) end
             return
         end
-        local detail = self._T.details ~= nil and self._T.details[slot] or nil
+        local detail = view.detail
         if isvalid(ui.tooltipTitle) then
             ui.tooltipTitle.TextGUIRendererComponent.Text = view.name
         end
@@ -596,131 +587,6 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table SplitText(string text, string separator)
-        -- Split on a one character separator and keep empty fields, so a blank name or icon stays a blank cell.
-        local parts = {}
-        local start = 1
-        while true do
-            local found, _ = string.find(text, separator, start, true)
-            if found == nil then
-                table.insert(parts, string.sub(text, start))
-                return parts
-            end
-            table.insert(parts, string.sub(text, start, found - 1))
-            start = found + 1
-        end
-    end
-
-    @ExecSpace("ClientOnly")
-    method table ParseBarDefinition(string text)
-        -- The server's slot rows (slot, name, icon, uses a match, castable) by slot; a row that does not read is skipped.
-        local definition = {}
-        if text == nil or text == "" then return definition end
-        for _, line in ipairs(self:SplitText(text, "\n")) do
-            local cells = self:SplitText(line, "\t")
-            local slot = tonumber(cells[1])
-            local maxUses = tonumber(cells[4])
-            if slot ~= nil and maxUses ~= nil then
-                definition[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1", target = cells[6] == "POINT" and "POINT" or "FIELD", radius = tonumber(cells[7]) or 0 }
-            end
-        end
-        return definition
-    end
-
-    @ExecSpace("ClientOnly")
-    method table ParseBarDetails(string text)
-        -- Parse per-slot combat details (damage, cooldown, control type and values) published for the HUD tooltip and badges.
-        local details = {}
-        if text == nil or text == "" then return details end
-        for _, line in ipairs(self:SplitText(text, "\n")) do
-            local cells = self:SplitText(line, "\t")
-            local slot = tonumber(cells[1])
-            local damage = tonumber(cells[2])
-            local cooldown = tonumber(cells[3])
-            if slot ~= nil and damage ~= nil and cooldown ~= nil then
-                details[slot] = {
-                    damage = damage,
-                    cooldown = cooldown,
-                    controlType = cells[4] or "NONE",
-                    primary = tonumber(cells[5]) or 0,
-                    secondary = tonumber(cells[6]) or 0,
-                }
-            end
-        end
-        return details
-    end
-
-    @ExecSpace("ClientOnly")
-    method table ParseBarState(string text)
-        -- Read three-column state rows, then the tagged cooldown durations that accompany them.
-        local state = {}
-        if text == nil or text == "" then return state end
-        for _, line in ipairs(self:SplitText(text, "\n")) do
-            local cells = self:SplitText(line, "\t")
-            if cells[1] == "D" then
-                local slot = tonumber(cells[2])
-                if slot ~= nil and state[slot] ~= nil then state[slot].cooldownDuration = tonumber(cells[3]) or 0 end
-            else
-                local slot = tonumber(cells[1])
-                local usesLeft = tonumber(cells[2])
-                local readyAt = tonumber(cells[3])
-                if slot ~= nil and usesLeft ~= nil and readyAt ~= nil then state[slot] = { usesLeft = usesLeft, readyAt = readyAt } end
-            end
-        end
-        return state
-    end
-
-    @ExecSpace("ClientOnly")
-    method table BuildSlotView(integer slot, table definition, table state, number now)
-        -- Everything one slot shows, from the server's two texts and the server clock; nothing here comes from a local guess.
-        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY", mask = "", cooldownText = "", displayCooldownText = "", exhaustedText = "", canRequest = false, aims = false, radius = 0, isSharedOnly = false }
-        local skill = definition[slot]
-        if skill == nil then return view end
-        local row = state[slot]
-        local usesLeft = row ~= nil and row.usesLeft or skill.maxUses
-        local readyAt = row ~= nil and row.readyAt or 0
-        view.hasSkill = true
-        view.name = skill.name ~= "" and skill.name or ("技能 " .. view.key)
-        view.icon = skill.icon
-        view.aims = skill.target == "POINT"
-        view.radius = skill.radius
-        view.count = string.format("%d", usesLeft)
-        if not skill.castable then
-            -- Valid data whose behaviour is not built yet: shown, never sent.
-            view.status = "UNAVAILABLE"
-            view.mask = "GRAY"
-            return view
-        end
-        if usesLeft <= 0 then
-            view.status = "EXHAUSTED"
-            view.mask = "GRAY"
-            view.exhaustedText = "用完"
-            return view
-        end
-        -- A cooling slot still sends: the server judges the wait, so a press a hair early is refused there, not lost here.
-        view.canRequest = true
-        local remaining = readyAt - now
-        if remaining > 0 then
-            view.status = "COOLDOWN"
-            view.mask = "DARK"
-            view.remaining = remaining
-            view.cooldownDuration = row.cooldownDuration or 0
-            view.cooldownText = string.format("%d", math.ceil(remaining))
-            local detail = self._T.details ~= nil and self._T.details[slot] or nil
-            local ownCd = detail ~= nil and detail.cooldown or 0
-            view.isSharedOnly = view.cooldownDuration > 0 and view.cooldownDuration <= 1.05 and (ownCd == 0 or ownCd > 1.5)
-            if remaining < 1 then
-                view.displayCooldownText = string.format("%.1f", remaining)
-            else
-                view.displayCooldownText = view.cooldownText
-            end
-        else
-            view.status = "READY"
-        end
-        return view
-    end
-
-    @ExecSpace("ClientOnly")
     method table FieldPoint(number shownX, number shownY, string faction)
         -- A point as this viewer sees it, in the field's own coordinates: the away viewer sees the field mirrored about x = 0.5, so its point is turned back.
         if faction == "ENEMY" then return { x = _FormationMapLayout:MirrorX(shownX), y = shownY } end
@@ -846,10 +712,7 @@ script PlayerSkillInput extends Logic
             -- Nothing of one match may be read in the next: the next frame draws from the new match's texts, and a press waits for it.
             self._T.views = {}
             self._T.shown = {}
-            self._T.definitionText = nil
-            self._T.detailsText = nil
-            self._T.details = {}
-            self._T.stateText = nil
+            self._T.barSnapshot = nil
             self._T.hoveredSlot = 0
             self._T.feedbackText = ""
             self._T.feedbackUntil = 0

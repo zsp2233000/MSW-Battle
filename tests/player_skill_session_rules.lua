@@ -43,7 +43,7 @@ local documents = {}
 -- Tables a scenario adds for itself, by name, with the shipped columns.
 local extraDatasets = {}
 local skillDatasets = { GetTable = function(_, name)
-    if name == "PlayerSkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end
+    if name == "SkillData" then return dataset(SHIPPED.columns, SHIPPED.rows) end
     if name == "PlayerSkillSlowTestData" then return dataset(SLOW_TEST.columns, SLOW_TEST.rows) end
     if name == "PlayerSkillStunTestData" then return dataset(STUN_TEST.columns, STUN_TEST.rows) end
     if extraDatasets[name] ~= nil then return dataset(SHIPPED.columns, extraDatasets[name]) end
@@ -1020,7 +1020,7 @@ do
     match:unit("away_1", "ENEMY", "monster_away", 400)
     match:begin()
     local session = match.session
-    check(session.SkillBarDefinition == match.session._T.skillCaster:BuildBarDefinition() and session.SkillBarDefinition ~= "", "the slots are published when the match loads its skills")
+    check(session.SkillBarDefinition ~= "" and session.SkillBarDetails ~= "", "the slot facts are published when the match loads its skills")
     check(session.HomeSkillState == "" and session.AwaySkillState == "", "no state before a cast")
     check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "home casts")
     check(string.sub(session.HomeSkillState, 1, 3) == "1\t1" and session.AwaySkillState == "", "only the caster's side shows the spent use")
@@ -1031,6 +1031,95 @@ do
     check(session:SkillStateForProfile("stranger") == "" and session:SkillStateForProfile("") == "", "a stranger reads nothing, never the away side's")
     session:ResetRosterState()
     check(session.HomeSkillState == "" and session.AwaySkillState == "", "a new roster empties both")
+end
+
+-- The HUD reads the real replicated fields of BattleSession; only the engine UI entities and clock are stand-ins.
+local function skillBarClient()
+    Color = setmetatable({ Lerp = function(from) return from end }, {
+        __call = function(_, r, g, b, a) return { r = r, g = g, b = b, a = a } end,
+    })
+    DataRef = function(ruid) return ruid end
+    _InputService = { ConnectEvent = function() return {} end }
+    local children = {}
+    local function entity()
+        return {
+            SpriteGUIRendererComponent = { OutlineColor = Color(1, 1, 1, 1) }, TextGUIRendererComponent = {},
+            ButtonComponent = {}, UITransformComponent = {}, ConnectEvent = function() return {} end,
+            SetEnable = function(self, enabled) self.Enable = enabled end,
+        }
+    end
+    local bar = entity()
+    function bar:GetChildByName(name) return children[name] end
+    for slot = 1, 4 do
+        for _, part in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Tag" }) do
+            children[part .. slot] = entity()
+        end
+    end
+    local input = instance(_PlayerSkillInput)
+    input.skillBar = bar
+    input:OnBeginPlay()
+    return input, children
+end
+
+-- A fresh HUD partway through a shared cooldown uses the server's cause even when the skill's own cooldown is short.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    extraDatasets.ShortCooldown = { copyRow(SHIPPED.rows[1], { CooldownSeconds = "0.5" }) }
+    local match = newMatch()
+    local home = match:user("u-home", "home")
+    local away = match:user("u-away", "away")
+    match:unit("home_1", "PLAYER", "monster_home", 400)
+    match:unit("away_1", "ENEMY", "monster_away", 400)
+    local session = match.session
+    session.PlayerSkillDataSetName = "ShortCooldown"
+    match:begin()
+    check(session:TryCastPlayerSkillForUser("u-home", 1).accepted, "the short-cooldown skill is cast")
+    match:steps(37)
+    _UtilLogic.ServerElapsedSeconds = 1000.625
+    local input, parts = skillBarClient()
+    _UserService.LocalPlayer = home
+    input:OnUpdate(0)
+    local mask = parts.Mask1.SpriteGUIRendererComponent
+    check(parts.Count1.TextGUIRendererComponent.Text == "x1" and parts.Cd1.TextGUIRendererComponent.Text == "0.4", "rebuilt HUD shows the spent use and time to the later deadline")
+    check(parts.Mask1.Enable and math.abs(mask.FillAmount - 0.375) < 0.001 and mask.Color.a == 0.48, "the sweep uses the full shared duration and the shared cooldown color")
+    check(parts.Mask2.Enable == false and parts.Cd2.Enable == false, "an empty slot has no mask or countdown even during shared cooldown")
+    _UserService.LocalPlayer = away
+    local awayInput, awayParts = skillBarClient()
+    awayInput:OnUpdate(0)
+    check(awayParts.Count1.TextGUIRendererComponent.Text == "x2" and awayParts.Mask1.Enable == false, "the other side reads its own untouched state")
+
+    -- The same client immediately enters another active match, with no intervening hidden frame.
+    local nextMatch = newMatch()
+    _UserService.LocalPlayer = nextMatch:user("u-home", "home")
+    nextMatch.session.PlayerSkillDataSetName = "ShortCooldown"
+    nextMatch.session.MatchKey = "match-2"
+    nextMatch:begin()
+    input:OnUpdate(0)
+    check(parts.Count1.TextGUIRendererComponent.Text == "x2" and parts.Mask1.Enable == false and parts.Cd1.Enable == false,
+        "the next match restores both uses and clears the previous match's countdown")
+end
+
+-- Advancing the server clock without advancing the simulation can expire a client countdown. A resync restores it from authority.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    local match = newMatch()
+    _UserService.LocalPlayer = match:user("u-home", "home")
+    match:unit("home_1", "PLAYER", "monster_home", 400)
+    match:unit("away_1", "ENEMY", "monster_away", 400)
+    local session = match.session
+    match:begin()
+    check(session:TryCastPlayerSkillForUser("u-home", 1).accepted, "a cast starts the individual 14 second cooldown")
+    local input, parts = skillBarClient()
+    local mask = parts.Mask1.SpriteGUIRendererComponent
+    _UtilLogic.ServerElapsedSeconds = 1015
+    input:OnUpdate(0)
+    check(parts.Mask1.Enable == false, "the original deadline elapsed on the displayed clock")
+    match:steps(120)
+    input:OnUpdate(0)
+    check(parts.Mask1.Enable and mask.Color.a == 0.76 and math.abs(mask.FillAmount - 12 / 14) < 0.001,
+        "after resync the individual sweep shows the corrected 12 seconds out of 14")
+    check(parts.Cd1.TextGUIRendererComponent.Text == "12" and parts.Count1.TextGUIRendererComponent.Text == "x1",
+        "resync corrects the countdown without spending another use")
 end
 
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

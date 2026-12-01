@@ -1,5 +1,5 @@
 // Shared by player_skill_local.cjs and player_skill_session_local.cjs (#135): lowers production mLua scripts to plain Lua for fengari and builds the chunk a
-// rules file runs in. The shipped PlayerSkillData.csv is read here and handed to the rules as data, so the expected values in the rules are literals from the
+// rules file runs in. The shipped SkillData.csv is read here and handed to the rules as data, so the expected values in the rules are literals from the
 // ticket and never recomputed from the table. Only the declaration lines are lowered; every method body is the production text.
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -28,7 +28,7 @@ function chunk(modules, rules) {
   return `local ok, failure = xpcall(function()
 Vector2 = function(x, y) return { x = x, y = y } end
 Vector3 = function(x, y, z) return { x = x, y = y, z = z } end
-SHIPPED = ${skillTable('../RootDesk/MyDesk/Data/PlayerSkillData.csv')}
+SHIPPED = ${skillTable('../RootDesk/MyDesk/Data/SkillData.csv')}
 SLOW_TEST = ${skillTable('fixtures/PlayerSkillSlowTestData.csv')}
 STUN_TEST = ${skillTable('fixtures/PlayerSkillStunTestData.csv')}
 ${modules.map(([name, folder]) => load(name, folder)).join('\n')}

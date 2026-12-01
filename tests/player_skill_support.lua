@@ -19,6 +19,7 @@ local function dataset(columns, rows)
     local known = {}
     for _, name in ipairs(columns) do known[name] = true end
     return {
+        Columns = { Contains = function(_, name) return known[name] == true end },
         GetRowCount = function() return #rows end,
         GetColumn = function(_, name) if known[name] then return {} end return nil end,
         GetRow = function(_, index)

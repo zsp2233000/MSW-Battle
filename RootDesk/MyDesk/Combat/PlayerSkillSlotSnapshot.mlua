@@ -1,0 +1,160 @@
+@Logic
+script PlayerSkillSlotSnapshot extends Logic
+
+    @ExecSpace("ServerOnly")
+    method boolean CanEncodeLabel(string label)
+        -- Empty labels are valid; a field may not contain a wire separator.
+        return string.find(label, "[\t\r\n]") == nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method table EncodeBar(any catalog, any caster)
+        -- Publish the static skill facts (definition and tooltip details) through the existing sync fields.
+        local definitions, details = {}, {}
+        for slot = 1, catalog.MaxSlot do
+            local skill = catalog:GetSkillBySlot(slot)
+            if skill ~= nil then
+                table.insert(definitions, string.format("%d\t%s\t%s\t%d\t%d\t%s\t%g", slot, skill.DisplayName, skill.IconRUID,
+                    skill.UsesPerMatch, caster:IsCastable(skill) and 1 or 0, skill.TargetType, skill.Radius))
+                local primary, secondary = 0, 0
+                if skill.ControlType == "STUN" then
+                    primary = skill.StunSeconds or 0
+                elseif skill.ControlType == "KNOCKBACK" then
+                    primary = skill.KnockbackDistance or 0
+                elseif skill.ControlType == "SLOW" then
+                    primary, secondary = skill.SlowRatio or 0, skill.SlowSeconds or 0
+                end
+                table.insert(details, string.format("%d\t%d\t%g\t%s\t%g\t%g",
+                    slot, skill.Damage, skill.CooldownSeconds, skill.ControlType, primary, secondary))
+            end
+        end
+        return { definition = table.concat(definitions, "\n"), details = table.concat(details, "\n") }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Capture(table statuses, number sharedDuration, number now)
+        -- Project battle-clock waits onto server time; the skill's own cooldown wins ties as before.
+        local snapshot = {}
+        for _, status in ipairs(statuses) do
+            local sharedEndsLast = status.sharedRemaining > status.cooldownRemaining
+            local remaining = sharedEndsLast and status.sharedRemaining or status.cooldownRemaining
+            local duration = sharedEndsLast and sharedDuration or status.cooldownDuration
+            table.insert(snapshot, {
+                slot = status.slot, usesLeft = status.usesLeft,
+                readyAt = remaining > 0 and now + remaining or 0,
+                cooldownDuration = remaining > 0 and duration or 0,
+                cooldownSource = remaining > 0 and (sharedEndsLast and "SHARED" or "SKILL") or "",
+            })
+        end
+        return snapshot
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean HasDrift(table current, table published, number tolerance)
+        -- A change in the selected cooldown or slot facts matters even if the deadline didn't move.
+        if #current ~= #published then return true end
+        for index, row in ipairs(current) do
+            local old = published[index]
+            if old.slot ~= row.slot or old.usesLeft ~= row.usesLeft or old.cooldownDuration ~= row.cooldownDuration
+                or old.cooldownSource ~= row.cooldownSource or math.abs(old.readyAt - row.readyAt) > tolerance then return true end
+        end
+        return false
+    end
+
+    @ExecSpace("ServerOnly")
+    method string EncodeState(table snapshot)
+        -- Keep the three-column state and D rows readable by older clients; append the cause to D.
+        local lines, cooldowns = {}, {}
+        for _, row in ipairs(snapshot) do
+            table.insert(lines, string.format("%d\t%d\t%.3f", row.slot, row.usesLeft, row.readyAt))
+            if row.cooldownSource ~= "" then
+                table.insert(cooldowns, string.format("D\t%d\t%g\t%s", row.slot, row.cooldownDuration, row.cooldownSource))
+            end
+        end
+        for _, line in ipairs(cooldowns) do table.insert(lines, line) end
+        return table.concat(lines, "\n")
+    end
+
+    @ExecSpace("ClientOnly")
+    method table SplitCells(string line)
+        -- Preserve blank names and icons; tabs always separate literal fields.
+        local cells = {}
+        for cell in string.gmatch(line .. "\t", "([^\t]*)\t") do table.insert(cells, cell) end
+        return cells
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Decode(string definitionText, string detailsText, string stateText)
+        -- Combine the replicated fields by slot. Older state carries no known cause, regardless of its duration.
+        local skills = {}
+        for line in string.gmatch(definitionText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            local slot, maxUses = tonumber(cells[1]), tonumber(cells[4])
+            if slot ~= nil and maxUses ~= nil then
+                skills[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1",
+                    aims = cells[6] == "POINT", radius = tonumber(cells[7]) or 0 }
+            end
+        end
+        for line in string.gmatch(detailsText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            local skill = skills[tonumber(cells[1])]
+            local damage, cooldown = tonumber(cells[2]), tonumber(cells[3])
+            if skill ~= nil and damage ~= nil and cooldown ~= nil then
+                skill.detail = { damage = damage, cooldown = cooldown, controlType = cells[4] or "NONE",
+                    primary = tonumber(cells[5]) or 0, secondary = tonumber(cells[6]) or 0 }
+            end
+        end
+        for line in string.gmatch(stateText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            if cells[1] == "D" then
+                local skill = skills[tonumber(cells[2])]
+                if skill ~= nil then
+                    skill.cooldownDuration = tonumber(cells[3]) or 0
+                    local source = cells[4]
+                    if source == "SHARED" or source == "SKILL" then skill.cooldownSource = source end
+                end
+            else
+                local skill = skills[tonumber(cells[1])]
+                local usesLeft, readyAt = tonumber(cells[2]), tonumber(cells[3])
+                if skill ~= nil and usesLeft ~= nil and readyAt ~= nil then skill.usesLeft, skill.readyAt = usesLeft, readyAt end
+            end
+        end
+        return skills
+    end
+
+    @ExecSpace("ClientOnly")
+    method table SlotView(table snapshot, integer slot, number now)
+        -- Resolve the icon, uses, input eligibility and active countdown without exposing the wire format.
+        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY",
+            mask = "", maskFill = 0, cooldownText = "", displayCooldownText = "", exhaustedText = "", canRequest = false,
+            aims = false, radius = 0, cooldownSource = "" }
+        local skill = snapshot[slot]
+        if skill == nil then return view end
+        local usesLeft = skill.usesLeft or skill.maxUses
+        view.hasSkill = true
+        view.name = skill.name ~= "" and skill.name or ("技能 " .. view.key)
+        view.icon = skill.icon
+        view.aims, view.radius, view.detail = skill.aims, skill.radius, skill.detail
+        view.count = string.format("%d", usesLeft)
+        if not skill.castable then
+            view.status, view.mask, view.maskFill = "UNAVAILABLE", "GRAY", 1
+        elseif usesLeft <= 0 then
+            view.status, view.mask, view.maskFill, view.exhaustedText = "EXHAUSTED", "GRAY", 1, "用完"
+        else
+            -- A cooling slot can still send; the server decides whether the wait is over.
+            view.canRequest = true
+            local remaining = (skill.readyAt or 0) - now
+            if remaining > 0 then
+                local duration = skill.cooldownDuration or 0
+                view.status, view.mask = "COOLDOWN", "DARK"
+                view.cooldownSource, view.cooldownDuration = skill.cooldownSource or "UNKNOWN", duration
+                view.maskFill = duration > 0 and math.min(1, remaining / duration) or 1
+                view.cooldownText = string.format("%d", math.ceil(remaining))
+                view.displayCooldownText = remaining < 1 and string.format("%.1f", remaining) or view.cooldownText
+            else
+                view.status = "READY"
+            end
+        end
+        return view
+    end
+end

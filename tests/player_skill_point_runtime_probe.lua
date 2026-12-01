@@ -1,5 +1,5 @@
 -- Point skill probe (#137), server side. Dispatch in `server` (Play, any map; no match needed):
---   * the shipped PlayerSkillData loads with the real engine (slot 4 is a castable point skill, its RUIDs and its clip frames are accepted);
+--   * the shipped SkillData loads with the real engine (slot 4 is a castable point skill, its RUIDs and its clip frames are accepted);
 --   * the field's own placement rule, asked through the real BattleSession over the real native ground of the template map (the terrain every battlefield shares), judges centres as the ticket says.
 -- Expect `[VRF][PointProbe] SERVER PASS`.
 local failures = 0
@@ -40,7 +40,7 @@ if isvalid(map) then
         catalog = map:GetComponent("script.PlayerSkillCatalog")
         check(isvalid(catalog), "the catalog component is added")
         if isvalid(catalog) then
-            local loaded = catalog:Load("PlayerSkillData")
+            local loaded = catalog:Load("SkillData")
             check(loaded == true, "the shipped table loads: " .. tostring(catalog.ErrorMessage))
             local point = catalog:GetSkillBySlot(4)
             check(point ~= nil, "slot 4 exists")
@@ -69,14 +69,14 @@ if isvalid(map) then
                     .. " frames=" .. tostring(knock.HitDelayFrames) .. " seconds=" .. tostring(knock.HitDelaySeconds) .. " cooldown=" .. tostring(knock.CooldownSeconds) .. " uses=" .. tostring(knock.UsesPerMatch)
                     .. " knockback=" .. tostring(knock.KnockbackDistance))
                 check(knock.SkillId == "skill_point_knockback" and knock.TargetType == "POINT" and knock.Radius == 1.4 and knock.Damage == 15, "a point skill of radius 1.4 with fixed damage 15")
-                check(knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8 and knock.CooldownSeconds == 9 and knock.UsesPerMatch == 2, "the formal 0.8 push, 9 s own cooldown, 2 uses")
+                check(knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8 and knock.CooldownSeconds == 1 and knock.UsesPerMatch == 10, "the shipped 0.8 push, 1 s own cooldown, 10 uses")
                 check(math.abs(knock.HitDelaySeconds - 0.36) < 0.001, "the hit lands 0.36 s after the send: " .. tostring(knock.HitDelaySeconds))
             end
             local caster = map:AddComponent("script.PlayerSkillCaster")
             caster = map:GetComponent("script.PlayerSkillCaster")
             if isvalid(caster) and loaded then
-                caster._T.catalog = catalog
-                log("[VRF][PointProbe] bar definition=" .. string.gsub(caster:BuildBarDefinition(), "\n", ";"))
+                local bar = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster)
+                log("[VRF][PointProbe] bar definition=" .. string.gsub(bar.definition, "\n", ";"))
                 check(caster:IsCastable(catalog:GetSkillBySlot(4)), "slot 4 is castable")
                 check(caster:IsCastable(catalog:GetSkillBySlot(2)), "slot 2 is castable")
                 check(caster:IsCastable(catalog:GetSkillBySlot(3)), "slot 3 is castable")

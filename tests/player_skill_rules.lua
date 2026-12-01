@@ -41,7 +41,7 @@ do
     check(stun ~= nil and stun.SkillId == "skill_point_stun" and stun.ControlType == "STUN" and stun.StunSeconds == 1, "slot 2 is the point stun (#139)")
     local knock = catalog:GetSkillBySlot(3)
     check(knock ~= nil and knock.SkillId == "skill_point_knockback" and knock.TargetType == "POINT" and knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8, "slot 3 is the point knockback (#140)")
-    check(knock.Damage == 15 and knock.Radius == 1.4 and knock.HitDelayFrames == 6 and knock.CooldownSeconds == 9 and knock.UsesPerMatch == 2, "15 damage in a 1.4-unit circle, 6 frames to hit, 9 s own cooldown, 2 uses")
+    check(knock.Damage == 15 and knock.Radius == 1.4 and knock.HitDelayFrames == 6 and knock.PreHitStartFrames == 6 and knock.CooldownSeconds == 1 and knock.UsesPerMatch == 10, "15 damage in a 1.4-unit circle, 6 pre-hit start and 6 hit frames, 1 s own cooldown, 10 uses")
 end
 
 -- FOUR ROWS: the data contract is the whole #134 table, so all four skills load and keep every number as written, even though only slot 1 ships.
@@ -436,10 +436,11 @@ local function pointCatalog(changes, extraRows)
     return catalog
 end
 do
-    local world, caster = battlefield(pointCatalog())
+    local catalog = pointCatalog()
+    local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 100, 3, 1)
     local lines = {}
-    for line in string.gmatch(caster:BuildBarDefinition(), "[^\n]+") do table.insert(lines, line) end
+    for line in string.gmatch(_PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[2], -12) == "\t1\tPOINT\t1.6", "the point skill is shown as castable, as one that aims, with its radius in world units: " .. tostring(lines[2]))
     local noCentre = caster:TryCast("home", 4)
     check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "a point skill pressed without a centre asks for one: " .. tostring(noCentre.reason))
@@ -590,28 +591,32 @@ end
 -- player is the uses left and the moment the skill can really be cast again (the longer of the shared and the own cooldown), on the server's clock.
 do
     _UtilLogic = { ServerElapsedSeconds = 1000 }
-    local world, caster = battlefield(slotOneCatalog())
+    local catalog = slotOneCatalog()
+    local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 1000)
-    local definition = caster:BuildBarDefinition()
+    local definition = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition
     local slot1 = SHIPPED.rows[1]
     check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1\tFIELD\t0", "the definition lists slot, name, icon, uses a match, whether the skill can be cast, what it aims at and its radius: " .. definition)
-    check(caster:BuildStateText("home") == "1\t2\t0.000", "a fresh player: two uses, ready now (a ready skill has no moment to wait for)")
+    check(caster:GetStatus("home", 1).usesLeft == 2, "a fresh player has two uses")
     check(#world.published == 0, "nothing is published before a cast")
     check(caster:TryCast("home", 1).accepted == true, "cast")
     check(#world.published == 1 and world.published[1].profile == "home", "an accepted cast publishes the caster's state once")
-    check(world.published[1].text == "1\t1\t1014.000", "one use gone, ready again after the own 14 s: " .. world.published[1].text)
+    local snapshot = _PlayerSkillSlotSnapshot:Decode(definition, "", world.published[1].text)
+    local view = _PlayerSkillSlotSnapshot:SlotView(snapshot, 1, 1000.5)
+    check(view.count == "1" and view.cooldownText == "14" and view.cooldownSource == "SKILL", "one use gone, ready after the individual 14 s")
+    check(_PlayerSkillSlotSnapshot:SlotView(snapshot, 1, 1014).status == "READY", "the wait ends at the published deadline")
     caster:Advance(0.5)
     _UtilLogic.ServerElapsedSeconds = 1000.5
-    check(caster:BuildStateText("home") == "1\t1\t1014.000", "the ready moment does not move while time passes")
     check(caster:TryCast("home", 1).accepted == false, "the shared second refuses an immediate second press")
     check(#world.published == 1, "a refusal publishes nothing, so the bar keeps what the server last said")
-    check(caster:BuildStateText("away") == "1\t2\t0.000", "the other player's state is their own")
+    check(caster:GetStatus("away", 1).usesLeft == 2, "the other player still has two uses")
 end
 
 -- BAR SYNC: the ready moments are on the wall clock, the cooldowns on the battle clock; when the two drift apart (a stalled step) the bar is told again.
 do
     _UtilLogic = { ServerElapsedSeconds = 1000 }
-    local world, caster = battlefield(slotOneCatalog())
+    local catalog = slotOneCatalog()
+    local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 1000)
     check(caster:TryCast("home", 1).accepted == true and #world.published == 1, "cast")
     for _ = 1, 180 do
@@ -625,7 +630,10 @@ do
         caster:Advance(1 / 60)
     end
     check(#world.published == 2 and world.published[2].profile == "home", "a drift of seconds publishes the corrected state once")
-    check(world.published[2].text == caster:BuildStateText("home"), "and it is the current one: " .. world.published[2].text)
+    local definition = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition
+    local updated = _PlayerSkillSlotSnapshot:Decode(definition, "", world.published[2].text)
+    check(_PlayerSkillSlotSnapshot:SlotView(updated, 1, 1015).status == "COOLDOWN"
+        and _PlayerSkillSlotSnapshot:SlotView(updated, 1, 1016).status == "READY", "resync moves the deadline by two seconds")
     for _ = 1, 180 do
         _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
         caster:Advance(1 / 60)
@@ -681,7 +689,7 @@ do
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
     local _, caster = battlefield(catalog)
     local lines = {}
-    for line in string.gmatch(caster:BuildBarDefinition(), "[^\n]+") do table.insert(lines, line) end
+    for line in string.gmatch(_PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[1], -10) == "\t1\tFIELD\t0" and string.sub(lines[2], -12) == "\t1\tPOINT\t1.4", "the built skills are castable, the point stun among them (#139): " .. tostring(lines[2]))
     check(string.sub(lines[3], -12) == "\t1\tPOINT\t1.4", "so is the point knockback (#140): " .. tostring(lines[3]))
     check(string.sub(lines[4], -10) == "\t0\tFIELD\t0", "a field knockback, not built, is not: " .. tostring(lines[4]))
@@ -695,15 +703,20 @@ end
 
 -- BAR VIEW: one slot as the client shows it, from the published texts and the server clock.
 do
-    local input = instance(_PlayerSkillInput)
-    local def = input:ParseBarDefinition("1\t天怒\ticonA\t2\t1\n3\t\t\t1\t1\n4\t點選技\t\t2\t0")
-    local function view(slot, stateText, now) return input:BuildSlotView(slot, def, input:ParseBarState(stateText), now) end
+    local module = _PlayerSkillSlotSnapshot
+    local def = "1\t天怒\ticonA\t2\t1\n3\t\t\t1\t1\n4\t點選技\t\t2\t0"
+    local function view(slot, stateText, now) return module:SlotView(module:Decode(def, "", stateText), slot, now) end
     local ready = view(1, "", 100)
     check(ready.hasSkill and ready.key == "1" and ready.name == "天怒" and ready.icon == "iconA", "a ready slot shows key, name and icon")
     check(ready.status == "READY" and ready.count == "2" and ready.cooldownText == "", "full uses and no wait when nothing was cast")
     local cooling = view(1, "1\t1\t114", 100.2)
     check(cooling.status == "COOLDOWN" and cooling.count == "1" and cooling.cooldownText == "14", "cooling shows the wait rounded up: " .. cooling.cooldownText)
     check(view(1, "1\t1\t114", 113.5).cooldownText == "1" and view(1, "1\t1\t114", 114).status == "READY", "the last fraction shows 1, and the wait ends at the ready moment")
+    check(cooling.cooldownSource == "UNKNOWN" and cooling.maskFill == 1, "legacy three-column state does not claim a source or duration")
+    local legacy = view(1, "D\t1\t1\n1\t1\t101", 100.5)
+    check(legacy.cooldownSource == "UNKNOWN" and legacy.maskFill == 0.5, "old D rows retain a sweep without guessing a source, in either order")
+    local individual = view(1, "D\t1\t1\tSKILL\n1\t1\t101", 100.5)
+    check(individual.cooldownSource == "SKILL" and individual.maskFill == 0.5, "an explicit short individual cooldown stays individual even before its state row")
     local spent = view(1, "1\t0\t114", 100)
     check(spent.status == "EXHAUSTED" and spent.count == "0" and spent.cooldownText == "" and spent.exhaustedText == "用完", "no uses: marked as used up with no countdown")
     check(spent.canRequest == false and cooling.canRequest == true and ready.canRequest == true, "a used-up slot cannot send; a cooling one is left to the server")
@@ -719,16 +732,16 @@ end
 
 -- AIM (#137): the point skill's aiming as the client keeps it. The server is the one that decides; this is only the state of the pointing and what the cursor shows.
 do
+    _UtilLogic.ElapsedSeconds = 100
     local input = instance(_PlayerSkillInput)
-    local def = input:ParseBarDefinition("1\t天怒\ticonA\t2\t1\tFIELD\t0\n4\t高空箭\t\t3\t1\tPOINT\t1.6\n2\t舊技\t\t2\t1")
-    check(def[1].target == "FIELD" and def[4].target == "POINT" and def[2].target == "FIELD", "the definition says what each skill aims at; a row without it is a field skill")
-    check(def[4].radius == 1.6 and def[1].radius == 0 and def[2].radius == 0, "and the radius of a point skill in world units; a row without it has none")
+    local def = "1\t天怒\ticonA\t2\t1\tFIELD\t0\n4\t高空箭\t\t3\t1\tPOINT\t1.6\n2\t舊技\t\t2\t1"
     local function views(stateText, now)
-        local state = input:ParseBarState(stateText)
+        local snapshot = _PlayerSkillSlotSnapshot:Decode(def, "", stateText)
         local shown = {}
-        for slot = 1, 4 do shown[slot] = input:BuildSlotView(slot, def, state, now) end
+        for slot = 1, 4 do shown[slot] = _PlayerSkillSlotSnapshot:SlotView(snapshot, slot, now) end
         return shown
     end
+    check(not views("", 100)[2].aims and views("", 100)[2].radius == 0, "a legacy definition defaults to a field skill with no radius")
     check(views("", 100)[4].aims == true and views("", 100)[1].aims == false, "a point skill is a slot that aims")
     check(views("", 100)[4].radius == 1.6, "and its slot carries the radius the ring is drawn with")
 

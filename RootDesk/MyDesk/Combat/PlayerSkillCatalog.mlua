@@ -104,8 +104,9 @@ script PlayerSkillCatalog extends Component
 
         -- Name and art belong to the designer: blank never changes damage or cooldown.
         profile.DisplayName = row:GetItem("DisplayName") or ""
-        -- The bar reads names as tab and line separated rows, so a name that carries either would split a row.
-        if string.find(profile.DisplayName, "[\t\r\n]") ~= nil then self:SetError("invalid value DisplayName for " .. skillId) end
+        if not _PlayerSkillSlotSnapshot:CanEncodeLabel(profile.DisplayName) then
+            self:SetError("invalid value DisplayName for " .. skillId)
+        end
         self:ReadRUID(row, "IconRUID", skillId, nil, profile)
         self:ReadRUID(row, "CastEffectRUID", skillId, ResourceType.AnimationClip, profile)
         self:ReadRUID(row, "HitEffectRUID", skillId, ResourceType.AnimationClip, profile)

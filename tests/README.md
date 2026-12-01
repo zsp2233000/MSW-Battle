@@ -992,7 +992,10 @@ Observed standing distances, read from a read-only observer appended to the same
 
 ### 底部技能列（#136）
 
-`ui/BattleGroup.ui` 的 `SkillBar` 由 `assets/battle/build_skill_bar.cjs` 建立（四格，每格 `AimN`、`SlotN`、`IconN`、`KeyN`、`NameN`、`CountN`、`MaskN`、`CdN`，全是 `SkillBar` 的直接子節點；只有 `SlotN` 接受點擊）。`PlayerSkillInput` 的 `ParseBarDefinition`、`ParseBarState`、`BuildSlotView` 是純函式，由 `player_skill_rules.lua` 的 BAR VIEW 區塊（fengari）檢查：備援名稱、空圖示、冷卻進位、用完、空格；`PlayerSkillCaster:BuildBarDefinition` / `BuildStateText` 與 `BattleSession:PublishSkillState` 由 BAR DATA、BAR 區塊檢查。Maker 內只確認過：匯入後 32 個子節點齊全、用假的同步文字呼叫 `Refresh` 後名稱、次數、倒數、遮罩、「用完」、備援名稱都對。**沒有看過實際畫面**（`BattleGroup` 在戰鬥外會被 `BattleUIController` 關閉，無法擷取畫面），也沒有用真實 `1` 鍵跑完整對局（對局夾具仍有「fixture saved for round 1」的環境問題）。
+`ui/BattleGroup.ui` 的 `SkillBar` 由 `assets/battle/build_skill_bar.cjs` 建立。`PlayerSkillSlotSnapshot` 統一鍵位資料的傳輸格式、共同／個別冷卻的選擇與技能列狀態；三欄舊資料仍可讀，缺少冷卻來源時用一般遮罩，避免猜測。
+
+- `player_skill_rules.lua`：空鍵位、舊資料、備援名稱、倒數與用完狀態。
+- `player_skill_session_rules.lua`：正式 `BattleSession` 發佈到 `PlayerSkillInput` 重建技能列，驗證共同冷卻較晚結束、依戰鬥方顯示、跨局重建與時鐘漂移重送。兩支都由上述 Fengari 本機流程執行。
 
 ### 選點技能（#137）
 
