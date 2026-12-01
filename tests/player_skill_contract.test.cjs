@@ -215,7 +215,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   const touch = body(input, 'HandleScreenTouch');
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
-  assert.match(touch, /self:ConfirmWorldPoint\(world\.x, world\.y,/);
+  assert.match(touch, /self:ConfirmWorldPoint\(world,/);
   assert.match(body(input, 'ConfirmWorldPoint'), /session:RequestCastPlayerSkillAt\(action\.slot, action\.x, action\.y, action\.serial\)/);
   assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');

@@ -1110,16 +1110,32 @@ do
     match:begin()
     check(session:TryCastPlayerSkillForUser("u-home", 1).accepted, "a cast starts the individual 14 second cooldown")
     local input, parts = skillBarClient()
+    input.ClickSoundRUID = ""
     local mask = parts.Mask1.SpriteGUIRendererComponent
     _UtilLogic.ServerElapsedSeconds = 1015
     input:OnUpdate(0)
     check(parts.Mask1.Enable == false, "the original deadline elapsed on the displayed clock")
+    input:Cast(4)
+    input:Cast(1)
+    check(parts.Cd1.Enable and parts.Cd1.TextGUIRendererComponent.Text == "同步中",
+        "a field press immediately after selecting an aim acknowledges the server sync before the next redraw")
+    input:CancelAiming()
+    input:Refresh(session)
+    check(parts.Cd1.Enable == false, "the sync hint does not replace normal field display when not aiming")
+    check(parts.SlotGroup1.UITransformComponent.UIScale == nil, "cancelling aim before server clear does not start a ready flash")
     match:steps(120)
     input:OnUpdate(0)
     check(parts.Mask1.Enable and mask.Color.a == 0.76 and math.abs(mask.FillAmount - 12 / 14) < 0.001,
         "after resync the individual sweep shows the corrected 12 seconds out of 14")
     check(parts.Cd1.TextGUIRendererComponent.Text == "12" and parts.Count1.TextGUIRendererComponent.Text == "x1",
         "resync corrects the countdown without spending another use")
+    match:steps(13 * 60)
+    input:OnUpdate(0)
+    check(parts.Mask1.Enable == false and parts.Count1.TextGUIRendererComponent.Text == "x1",
+        "the real caster publishes a cleared cooldown after advancing the battle clock")
+    local slot = _PlayerSkillSlotSnapshot:Decode(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"))
+    check(_PlayerSkillSlotSnapshot:SlotView(slot, 1, _UtilLogic.ServerElapsedSeconds).cooldownCleared,
+        "the projected view also knows the cooldown is authoritatively cleared")
 end
 
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

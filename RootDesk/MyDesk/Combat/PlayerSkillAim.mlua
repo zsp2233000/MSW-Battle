@@ -45,8 +45,8 @@ script PlayerSkillAim extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table PressSlot(any session, integer slot, any view, number now)
-        -- Select a point skill or send an eligible field intent; a cooling field skill never interrupts aiming.
+    method table PressSlot(any session, integer slot, any view, boolean drawnReady, number now)
+        -- Replacing aim needs a ready HUD and a cleared cooldown from the battle, not just an elapsed projection.
         self:Advance(session, now)
         if session == nil or view == nil then return { kind = "IGNORE" } end
         if view.hasSkill and view.status == "EXHAUSTED" then return { kind = "REJECT", slot = slot, reason = "NO_USES" } end
@@ -57,7 +57,13 @@ script PlayerSkillAim extends Logic
             self._T.selection = { slot = slot }
             return { kind = "AIM", slot = slot }
         end
-        if selection ~= nil and view.status ~= "READY" then return { kind = "IGNORE" } end
+        if selection ~= nil and (not drawnReady or not view.cooldownCleared) then
+            log("[VRF][PlayerSkillAim] kept aim on field press slot=" .. tostring(slot)
+                .. " drawnReady=" .. tostring(drawnReady) .. " cooldownCleared=" .. tostring(view.cooldownCleared))
+            -- If the slot looked ready, acknowledge the block immediately rather than waiting for the frame loop.
+            if drawnReady then return { kind = "FIELD_WAIT" } end
+            return { kind = "IGNORE" }
+        end
         self._T.selection = nil
         self._T.lastFieldSlot = slot
         return { kind = "CAST_FIELD", slot = slot }
@@ -74,8 +80,9 @@ script PlayerSkillAim extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table Preview(any session, string faction, number shownX, number shownY, boolean overUi)
+    method table Preview(any session, string faction, Vector2 shownPoint, boolean overUi)
         -- Keep the ring where the viewer sees it and turn the away point back before asking the shared field rule.
+        local shownX, shownY = shownPoint.x, shownPoint.y
         if overUi then return { shown = false, valid = false, reason = "", x = 0, y = 0, shownX = shownX, shownY = shownY } end
         local x = faction == "ENEMY" and _FormationMapLayout:MirrorX(shownX) or shownX
         local reason = session:CheckSkillPoint(x, shownY)
@@ -83,12 +90,12 @@ script PlayerSkillAim extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table ConfirmAt(any session, string faction, number shownX, number shownY, boolean overUi, number now)
+    method table ConfirmAt(any session, string faction, Vector2 shownPoint, boolean overUi, number now)
         -- Lock the selection before handing out its one request, and only for legal ground off the HUD.
         self:Advance(session, now)
         local selection = self._T.selection
         if selection == nil or selection.serial ~= nil then return { kind = "IGNORE" } end
-        local point = self:Preview(session, faction, shownX, shownY, overUi)
+        local point = self:Preview(session, faction, shownPoint, overUi)
         if not point.valid then return { kind = "IGNORE" } end
         local serial = (self._T.serial or 0) + 1
         self._T.serial = serial

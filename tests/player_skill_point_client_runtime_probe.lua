@@ -15,13 +15,13 @@ end
 local function near(a, b) return math.abs(a - b) < 0.001 end
 
 local logic = _PlayerSkillInput
-local function arm()
+local function makeAimingFixture()
     logic._T.views = { [4] = { radius = 1.6, aims = true, canRequest = true } }
     return { mode = "AIMING", slot = 4 }
 end
 -- One draw and what the real entity shows right after it.
 local function draw(judged)
-    local aim = arm()
+    local aim = makeAimingFixture()
     logic:ShowRing(judged, aim)
     local ring = logic._T.ring
     if ring == nil or not isvalid(ring.entity) then return nil end

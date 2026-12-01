@@ -1011,7 +1011,7 @@ Maker 端到端（Play，一個真人、不需要大廳配對）：
 3. 在 `template` 地圖加 `script.BattleView`（`map:AddComponent`，會複製到客戶端），才會有鏡射的單位視覺與特效。
 4. 在客戶端把 `session.RequireMatchedFormations = true`（這個屬性不同步，template 地圖客戶端是 false），技能列就會出現。
 5. 真按 `4`（`maker_keyboard_input`）進入瞄準；`maker_mouse_input` 的 click 會送 `ScreenTouchEvent`，點位置用 `_UILogic:WorldToScreenPosition`（客場要用鏡射後的畫面座標：戰場 x → 1 - x）；`Esc` 取消。用 `STEP = "STATE"` 看每個單位的 HP，結束用 `STEP = "TEARDOWN"`。
-6. 被拒絕：緊接著再確認一次（共同冷卻中），或直接呼叫 `PressSlot`／`ConfirmAt`／`RequestCastPlayerSkillAt`。
+6. 驗證被拒絕：照第 5 步用鍵盤和地面點擊再確認一次（共同冷卻中）。若需用精確座標重現，於客戶端呼叫 `_PlayerSkillInput:Cast(4)`，再呼叫 `_PlayerSkillInput:ConfirmWorldPoint(Vector2(3, 1), false)`（主場範例；客場同一點用 `Vector2(-2, 1)`）。這會沿用正式確認流程，無須另送 RPC。
 
 已在 Maker 驗證（2026-11-30，build 0 Error）：主場與客場各一次完整流程（`4` → 亮框與圈 → 點擊 → `CONFIRM` → `CAST` 與 `CAST_EFFECT`、落點的命中前 `POINT_EFFECT`、`CAST_SOUND` → `REPLY accepted` → `HIT targets=1` → 落點的命中 `POINT_EFFECT` → `DAMAGE`）；客場畫面點 (4, -2) 送出的是戰場座標 (-3.0, -2.0)，特效在 (4.0, -2.0) 播；第 2 次確認在共同冷卻中被拒絕（`REJECT SHARED_COOLDOWN`、`REPLY accepted=false`、亮框滅、回到未瞄準，沒有施放或命中特效）；`Esc` 取消；離開戰鬥時瞄準與技能列一併清除；伺服器直接送圓心 (3, 1)，距離剛好 1.6 的 `edge`（float32 的 4.5999999）命中（`targets=2`）；`1` 還在冷卻、已同步到客戶端時，按 `4` 進入瞄準再按真的 `1`，不送請求、瞄準保留（`mode=AIMING`）。瞄準圈的圖在全新 Play 的第一次回答可能是尚未載入完成的 sprite，程式會再要一次、失敗則半秒後重試（探針在全新 Play 通過 `CLIENT PASS`）。
 

@@ -127,7 +127,7 @@ script PlayerSkillSlotSnapshot extends Logic
         -- Resolve the icon, uses, input eligibility and active countdown without exposing the wire format.
         local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY",
             mask = "", maskFill = 0, cooldownText = "", displayCooldownText = "", exhaustedText = "", canRequest = false,
-            aims = false, radius = 0, cooldownSource = "" }
+            aims = false, radius = 0, cooldownSource = "", cooldownCleared = false }
         local skill = snapshot[slot]
         if skill == nil then return view end
         local usesLeft = skill.usesLeft or skill.maxUses
@@ -143,7 +143,10 @@ script PlayerSkillSlotSnapshot extends Logic
         else
             -- A cooling slot can still send; the server decides whether the wait is over.
             view.canRequest = true
-            local remaining = (skill.readyAt or 0) - now
+            local deadline = skill.readyAt or 0
+            -- A projected deadline can expire before the battle clock; a zero deadline is the server's clear.
+            view.cooldownCleared = deadline <= 0
+            local remaining = deadline - now
             if remaining > 0 then
                 local duration = skill.cooldownDuration or 0
                 view.status, view.mask = "COOLDOWN", "DARK"

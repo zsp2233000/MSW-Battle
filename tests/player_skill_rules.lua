@@ -752,21 +752,24 @@ do
         if x == 2.5 then return "BLOCKED" end
         return ""
     end }
-    local over = aimFlow:Preview(session, "PLAYER", 3, 1, true)
+    local over = aimFlow:Preview(session, "PLAYER", Vector2(3, 1), true)
     check(over.shown == false and over.valid == false and #calls == 0, "over the HUD the ring is hidden and the field is not asked")
-    local good = aimFlow:Preview(session, "PLAYER", 3, 1, false)
+    local good = aimFlow:Preview(session, "PLAYER", Vector2(3, 1), false)
     check(good.shown and good.valid and good.x == 3 and good.y == 1 and good.shownX == 3 and good.shownY == 1, "over legal ground the ring shows, legal")
-    local outside = aimFlow:Preview(session, "PLAYER", -1, 0, false)
+    local outside = aimFlow:Preview(session, "PLAYER", Vector2(-1, 0), false)
     check(outside.shown and outside.valid == false and outside.reason == "OUT_OF_BOUNDS", "outside the field the ring shows, red")
-    check(aimFlow:Preview(session, "PLAYER", 2.5, 1, false).valid == false, "an obstacle is red as well")
-    local mirrored = aimFlow:Preview(session, "ENEMY", -2, 1, false)
+    check(aimFlow:Preview(session, "PLAYER", Vector2(2.5, 1), false).valid == false, "an obstacle is red as well")
+    local mirrored = aimFlow:Preview(session, "ENEMY", Vector2(-2, 1), false)
     check(calls[#calls].x == 3 and calls[#calls].y == 1, "the away viewer's cursor is asked of the field at the turned-back point")
     check(mirrored.shown and mirrored.valid and mirrored.x == 3 and mirrored.shownX == -2, "and the ring stays where the viewer sees the cursor")
 
     -- The pointing: a slot that aims starts it, any other available slot sends at once, and nothing is sent until the field is clicked.
     local bar = views("", 100)
     local function aim() return aimFlow:View() end
-    local function press(slot) return aimFlow:PressSlot(session, slot, bar[slot], 0) end
+    local function press(slot)
+        local view = bar[slot]
+        return aimFlow:PressSlot(session, slot, view, view.status == "READY", 0)
+    end
     check(aim().mode == "NONE", "nothing is being aimed at the start")
     local pressed = press(4)
     check(pressed.kind == "AIM" and aim().mode == "AIMING" and aim().slot == 4, "pressing the point skill starts aiming at it")
@@ -791,13 +794,13 @@ do
 
     -- The click: only on legal ground and only off the HUD; the others change nothing and keep the aiming.
     press(4)
-    check(aimFlow:ConfirmAt(session, "PLAYER", 3, 1, true, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on the HUD sends nothing and keeps aiming")
-    check(aimFlow:ConfirmAt(session, "PLAYER", -1, 0, false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click outside the field sends nothing and keeps aiming")
-    check(aimFlow:ConfirmAt(session, "PLAYER", 2.5, 1, false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on an obstacle sends nothing and keeps aiming")
-    local sent = aimFlow:ConfirmAt(session, "PLAYER", 3, 1, false, 10)
+    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), true, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on the HUD sends nothing and keeps aiming")
+    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(-1, 0), false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click outside the field sends nothing and keeps aiming")
+    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(2.5, 1), false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on an obstacle sends nothing and keeps aiming")
+    local sent = aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), false, 10)
     check(sent.kind == "SEND" and sent.slot == 4 and sent.x == 3 and sent.y == 1 and sent.serial == 1, "a click on legal ground sends the field point with a serial")
     check(aim().mode == "CONFIRMING", "and waits for the server's word")
-    check(aimFlow:ConfirmAt(session, "PLAYER", 3, 1, false, 10.1).kind == "IGNORE", "a second click while waiting sends nothing")
+    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), false, 10.1).kind == "IGNORE", "a second click while waiting sends nothing")
     check(press(1).kind == "IGNORE" and aimFlow:Cancel(session, 10.1) == false and aim().mode == "CONFIRMING", "nor does a key, nor a cancel")
 
     -- The server's word: only the answer to the confirmation in flight, from the match it was sent in, counts.
@@ -812,13 +815,13 @@ do
     press(4)
     aimFlow:Reply(session, "match-1", 1, false, "BAD_POINT", 10.2)
     check(aim().mode == "AIMING", "an old answer does not touch a new pointing either")
-    local second = aimFlow:ConfirmAt(session, "PLAYER", 3, 1, false, 20)
+    local second = aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), false, 20)
     check(second.kind == "SEND" and second.serial == 2, "the next confirmation has the next serial")
     local rejected = aimFlow:Reply(session, "match-1", second.serial, false, "BAD_POINT", 20.1)
     check(rejected.kind == "REJECT" and rejected.slot == 4 and rejected.reason == "BAD_POINT" and aim().mode == "NONE",
         "a refusal leaves aim, with slot and reason for the HUD")
     check(press(4).kind == "AIM", "and it can")
-    check(aimFlow:ConfirmAt(session, "ENEMY", -2, 1, false, 30).x == 3, "the away viewer's click is sent at the turned-back field point")
+    check(aimFlow:ConfirmAt(session, "ENEMY", Vector2(-2, 1), false, 30).x == 3, "the away viewer's click is sent at the turned-back field point")
 
     -- A word that never comes does not hold the pointing for ever.
     aimFlow:Advance(session, 31.9)
@@ -886,6 +889,14 @@ do
     session.SkillState = "1\t1\t1014\nD\t1\t14\tSKILL"
     input:Cast(1)
     check(#requests == 1, "a freshly synced cooldown must suppress the field request even before redrawing")
+    input:Refresh(session)
+    -- Only the client's projected deadline has passed; the player still sees a cooling slot.
+    _UtilLogic.ServerElapsedSeconds = 1014.01
+    input:Cast(1)
+    check(#requests == 1, "a slot still drawn as cooling must not interrupt aim just because the projected deadline passed")
+    input:Refresh(session)
+    input:Cast(1)
+    check(#requests == 1, "even a redrawn countdown cannot interrupt aim until the server clears its cooldown")
     input:HandleScreenTouch(touch)
     input:HandleScreenTouch(touch)
     check(#requests == 2 and requests[2].slot == 4 and requests[2].x == 3 and requests[2].y == 1,
@@ -915,6 +926,19 @@ do
     input:Cast(4)
     input:HandleScreenTouch(touch)
     check(#requests == 5 and requests[5].serial > requests[4].serial, "a timed-out confirmation no longer blocks a new one")
+    input:OnCastReply(session, "next", requests[5].serial, true, "")
+    session.SkillState = "1\t1\t1014\nD\t1\t14\tSKILL"
+    _UtilLogic.ServerElapsedSeconds = 1000
+    input:Refresh(session)
+    input:Cast(4)
+    session.SkillState = "1\t1\t0"
+    input:Cast(1)
+    check(#requests == 5, "a server clear before redraw cannot interrupt the aim while the HUD still shows cooldown")
+    input:Refresh(session)
+    input:Cast(1)
+    check(#requests == 6 and requests[6].slot == 1, "a field slot drawn and currently ready still replaces aiming")
+    input:HandleScreenTouch(touch)
+    check(#requests == 6, "the ready field cast closed the old point selection")
 end
 
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

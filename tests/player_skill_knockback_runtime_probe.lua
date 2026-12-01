@@ -23,7 +23,7 @@ if STEP == "CLIENT_CONFIRM" then
     -- The left click's own path after its screen-to-world step: confirm the aimed slot at an exact shown point and send it as the click does.
     local aim = _PlayerSkillAim:View()
     assert(aim.mode == "AIMING" and aim.slot == 3, "press 3 first")
-    _PlayerSkillInput:ConfirmWorldPoint(CONFIRM_X, CONFIRM_Y, false)
+    _PlayerSkillInput:ConfirmWorldPoint(Vector2(CONFIRM_X, CONFIRM_Y), false)
     log(tag .. string.format("CLIENT_CONFIRM shown=%.3f,%.3f (see PlayerSkillInput CONFIRM for the sent field point)", CONFIRM_X, CONFIRM_Y))
     return
 end

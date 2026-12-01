@@ -149,7 +149,7 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table ReadBarSnapshot(any session)
+    method table RefreshBarSnapshot(any session)
         -- Decode fresh replicated slot facts only when the local side's data or battle changes.
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
         local definition = session.SkillBarDefinition
@@ -174,10 +174,14 @@ script PlayerSkillInput extends Logic
         -- Draw the latest slot facts against the server clock.
         self:EnsureParts()
         if not self._T.partsReady then return end
-        local cached = self:ReadBarSnapshot(session)
+        local cached = self:RefreshBarSnapshot(session)
         local now = _UtilLogic.ServerElapsedSeconds
+        local aiming = _PlayerSkillAim:View().mode == "AIMING"
         for slot = 1, self.SlotCount do
             local view = _PlayerSkillSlotSnapshot:SlotView(cached.slots, slot, now)
+            if aiming and not view.aims and view.status == "READY" and not view.cooldownCleared then
+                view.status, view.displayCooldownText = "SYNCING", "同步中"
+            end
             self._T.views[slot] = view
             self:ApplyView(slot, view, now)
         end
@@ -303,7 +307,11 @@ script PlayerSkillInput extends Logic
         local face = parts.Slot.SpriteGUIRendererComponent
         local scaleTarget = isvalid(parts.SlotGroup) and parts.SlotGroup or parts.Slot
         local transform = scaleTarget.UITransformComponent
-        if wasCooling and view.status == "READY" and self.ReadyFlashSeconds > 0 then
+        local wasSyncing = previous ~= nil and previous.status == "SYNCING"
+        if view.status == "SYNCING" and not wasSyncing then
+            log("[VRF][PlayerSkillInput] cooldown awaiting sync slot=" .. tostring(slot))
+        end
+        if (wasCooling or (wasSyncing and view.cooldownCleared)) and view.status == "READY" and self.ReadyFlashSeconds > 0 then
             parts.flashEndsAt = now + self.ReadyFlashSeconds
             log("[VRF][PlayerSkillInput] cooldown ready flash slot=" .. tostring(slot))
         end
@@ -494,7 +502,7 @@ script PlayerSkillInput extends Logic
         local judged = nil
         if aim.mode == "AIMING" and session ~= nil then
             local world = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
-            judged = _PlayerSkillAim:Preview(session, self:GetLocalFaction(session), world.x, world.y, _InputService:IsPointerOverUI())
+            judged = _PlayerSkillAim:Preview(session, self:GetLocalFaction(session), world, _InputService:IsPointerOverUI())
         end
         self:UpdateAimBanner(aim, judged)
         self:ShowRing(judged, aim)
@@ -589,8 +597,21 @@ script PlayerSkillInput extends Logic
         -- Forward replies only from the current battle and show the aim flow's refusal, if any.
         local session = self:GetCastableSession()
         if session == nil or session ~= origin then return end
-        local action = _PlayerSkillAim:Reply(session, matchKey, serial, accepted, reason, _UtilLogic.ElapsedSeconds)
-        if action.kind == "REJECT" then self:TriggerRejectFeedback(action.slot, action.reason) end
+        self:PresentSlotAction(session, _PlayerSkillAim:Reply(session, matchKey, serial, accepted, reason, _UtilLogic.ElapsedSeconds))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void PresentSlotAction(any session, table action)
+        -- Present slot actions and refusals without changing aim or sending requests.
+        if action.kind == "REJECT" then
+            self:TriggerRejectFeedback(action.slot, action.reason)
+        elseif action.kind == "FIELD_WAIT" then
+            self:Refresh(session)
+        elseif action.kind == "CAST_FIELD" or action.kind == "AIM" then
+            self:PlayUiSound(self.ClickSoundRUID)
+            local intent = action.kind == "AIM" and "AIM" or "REQUEST"
+            log("[VRF][PlayerSkillInput] " .. intent .. " slot=" .. tostring(action.slot))
+        end
     end
 
     @ExecSpace("ClientOnly")
@@ -631,25 +652,21 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
-        -- Wait for this battle's first draw, but use current cooldown facts even between draws.
+        -- Keep the drawn and latest cooldown separate so a press cannot interrupt aim in either between-frame direction.
         local session = self:GetCastableSession()
         local bar = self._T.barSnapshot
-        local view = nil
+        local view, drawnReady = nil, false
         if session ~= nil and bar ~= nil and bar.session == session and bar.matchKey == session.MatchKey then
-            local current = self:ReadBarSnapshot(session)
-            view = _PlayerSkillSlotSnapshot:SlotView(current.slots, slot, _UtilLogic.ServerElapsedSeconds)
+            local drawn = self._T.views[slot]
+            if drawn ~= nil then
+                drawnReady = drawn.status == "READY"
+                local current = self:RefreshBarSnapshot(session)
+                view = _PlayerSkillSlotSnapshot:SlotView(current.slots, slot, _UtilLogic.ServerElapsedSeconds)
+            end
         end
-        local action = _PlayerSkillAim:PressSlot(session, slot, view, _UtilLogic.ElapsedSeconds)
-        if action.kind == "CAST_FIELD" then
-            self:PlayUiSound(self.ClickSoundRUID)
-            log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(action.slot))
-            session:RequestCastPlayerSkill(action.slot)
-        elseif action.kind == "AIM" then
-            self:PlayUiSound(self.ClickSoundRUID)
-            log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(action.slot))
-        elseif action.kind == "REJECT" then
-            self:TriggerRejectFeedback(action.slot, action.reason)
-        end
+        local action = _PlayerSkillAim:PressSlot(session, slot, view, drawnReady, _UtilLogic.ElapsedSeconds)
+        self:PresentSlotAction(session, action)
+        if action.kind == "CAST_FIELD" then session:RequestCastPlayerSkill(action.slot) end
     end
 
     @ExecSpace("ClientOnly")
@@ -657,15 +674,15 @@ script PlayerSkillInput extends Logic
         -- Convert the first touch to the viewer's world point; only the aim flow can issue a confirmation.
         if event == nil or event.TouchId ~= 1 or _PlayerSkillAim:View().mode ~= "AIMING" then return end
         local world = _UILogic:ScreenToWorldPosition(event.TouchPoint)
-        self:ConfirmWorldPoint(world.x, world.y, _InputService:IsPointerOverUI(event.TouchId))
+        self:ConfirmWorldPoint(world, _InputService:IsPointerOverUI(event.TouchId))
     end
 
     @ExecSpace("ClientOnly")
-    method void ConfirmWorldPoint(number shownX, number shownY, boolean overUi)
+    method void ConfirmWorldPoint(Vector2 shownPoint, boolean overUi)
         -- Send the fixed field point only when the aim flow accepts the click.
         local session = self:GetCastableSession()
         local faction = session ~= nil and self:GetLocalFaction(session) or ""
-        local action = _PlayerSkillAim:ConfirmAt(session, faction, shownX, shownY, overUi, _UtilLogic.ElapsedSeconds)
+        local action = _PlayerSkillAim:ConfirmAt(session, faction, shownPoint, overUi, _UtilLogic.ElapsedSeconds)
         if action.kind == "SEND" then
             self:PlayUiSound(self.ClickSoundRUID)
             log("[VRF][PlayerSkillInput] CONFIRM slot=" .. tostring(action.slot) .. " field=" .. tostring(action.x) .. "," .. tostring(action.y) .. " serial=" .. tostring(action.serial))
