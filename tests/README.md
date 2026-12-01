@@ -2,12 +2,12 @@
 
 ## 左營水岸地圖（#143）
 
-- 離線：`node --test tests/faction_war_contract.test.cjs tests/faction_war_lobby_npc_contract.test.cjs`。地圖契約比對已放置實例的局部立足點與地圖的世界座標連鎖，檢查出生／抵達、NPC 和傳送門高度、靜態素材及重複模型。素材清單在 [`fixtures/zuoying_sprites.json`](fixtures/zuoying_sprites.json)，以官方資源檢索的 `getResource` 逐筆核對；既有的共用 NPC／傳送門外觀不在新增場景素材清單內。
-- Maker：單一測試玩家（驗排隊需有有效的出戰隊伍），Refresh → 確認 Build Console 無 Error → Play。執行 [`zuoying_waterfront_runtime_probe.lua`](zuoying_waterfront_runtime_probe.lua) 的 `SETUP`（`server_main`）及 `FRONTLINE`（`client`），應在 `x=0`、`y≈-0.15` 著地。此探針隔離陣營、最後城鎮、國戰盤面及票券存檔；不要加入其他玩家，完成或中止時先 `CANCEL` 若仍在排隊，再 `CLEANUP`，看到 PASS 才停止 Play。
-- 從中央只按方向鍵往兩端走（各約 6 秒，不跳躍），執行 `WEST`／`EAST` 確認伺服器 `NearGate`。西門按 E 到楠梓，再由楠梓的左營門回來，執行 `ARRIVED`。東門先保留鼓山為 B 方：在 `WarNpc` 按 E、執行 `QUEUE`，步行到西側己方門，按 E 後應留在左營並跳出排隊專用離城提示（`LOCKED`）。`CANCEL` 後用 `ALLY_EAST` 將測試盤面的鼓山改為 A 方，再到東門按 E 驗證雙向傳送及 `ARRIVED`。`LobbyNpc` 按 E 後執行 `LOBBY_OPEN`；`WarNpc` 按 E 後可執行 `SELECT_OPEN` 檢查選目標模式的互動鎖。回到左營後，站在東門附近執行 `FALL` 驗證失守撤回楠梓。
-- 實測：Build Console／Console 均 0 Error，只有既有的兩項 Build 警告與城鎮 `InteractionComponent` 的 `LWA-3019`。前線及兩門返回都在 `(0,-0.149)` 著地，西門 `(-11.115,-0.449)`、東門 `(11.213,-0.449)` 通過距離檢查；繼續向東到 `x=14.600` 仍著地。兩門往返、東西兩門的排隊離城鎖（包含己方楠梓門）、整備面板、M 查看模式、東岸失城撤離與資料清理皆已走過。未重跑真實重連、戰後返回與發布環境。
-- 實機畫面：[西側廟埕](../docs/evidence/issue143/west.png) · [中央雙塔與湖心亭](../docs/evidence/issue143/central.png) · [東側水岸（含排隊離城提示）](../docs/evidence/issue143/east.png)。虎塔前採官方虎紋浮雕搭配石座，暮色以漸層與官方靜態景片疊成。未調整移動速度；中央到門的實測步行時間不是規格估算的 3.5 秒。
-- 全套 `node --test tests/*.test.cjs`：324 通過、兩個既有失敗：`target_select_contract` 的觸控尺寸、`worldmap_fullscreen_contract` 的重建一致性；同兩項已在未修改的 `main` 重現。
+- 離線：`node --test tests/faction_war{,_attack,_lobby_npc}_contract.test.cjs`（14 項）。地圖契約比對實例的局部立足點與世界座標連鎖，檢查 `Models/Terrain/`、出生／抵達、互動高度、靜態素材與前景排序。[素材清單](fixtures/zuoying_sprites.json) 的 33 筆圖素已透過官方資源 API 核對為 `sprite`，不含既有四城共用 NPC／傳送門。
+- Maker：單一測試玩家（驗排隊需有有效的出戰隊伍），Refresh → 確認 Build Console 無 Error → Play。若本機測試存檔已記錄 A 方左營，先用 `ARRIVED` 驗證登入；站在橋心時可用 `try_reconnect` 再驗。執行 [`zuoying_waterfront_runtime_probe.lua`](zuoying_waterfront_runtime_probe.lua) 的 `SETUP`（`server_main`）及 `FRONTLINE`（`client`），應在 `(0,-0.149)` 著地。探針使用隔離陣營、最後城鎮、國戰盤面及票券存檔；不加入其他玩家，完成或中止時若仍排隊先 `CANCEL`，再 `CLEANUP`，看到 PASS 才停止 Play。
+- 鼓山仍屬 B 方時，按 M 跑 `VIEW`；到 `WarNpc` 按 E 跑 `SELECT_OPEN`。兩步都核對楠梓—左營單色連線及左營—鼓山等分的藍紅拔河條。到 `LobbyNpc` 按 E 跑 `LOBBY_OPEN`，確認遊戲大廳隊伍介面。走到西門 `WEST` 後按 E 往返楠梓，查看 `ARRIVED`。再次在 `WarNpc` 按 E、執行 `QUEUE`，可步行至任一門；按 E 應留在左營並顯示排隊專用離城提示（`LOCKED`）。`CANCEL` 後才執行 `ALLY_EAST` 將鼓山改為 A 方，到東門跑 `EAST` 後按 E 往返鼓山及跑 `ARRIVED`。兩門的距離檢查都不需要跳躍。
+- 在 `FALL` 前執行 `RETURN_LANDING` 可驗證靜態房復原落點；站在東門附近執行 `FALL` 可驗失守撤回楠梓。戰後跨房另用本文件 #141 `GUARD` 的隔離 fixture：進房後、結算前在 `server_instance_<matchKey>` 套用同一組測試資料鍵，等自然 `RESULT` 再呼叫正式 `ReturnForUser`。本機玩家實測自然戰敗並回到 `(0,-0.149)` 著地，fixture `PASS GUARD CLEANUP`。新登入、`try_reconnect`、兩門往返、排隊離城鎖、東岸失城撤離與 `x=14.600` 邊界著地也已跑過。Build 0 Error，正式流程未觀察到新增錯誤；西門一次測試因站得太遠，靠近後通過。未驗發布環境。
+- 實機畫面：[西側廟埕](../docs/evidence/issue143/west.png) · [中央雙塔與湖心亭](../docs/evidence/issue143/central.png) · [東側水岸](../docs/evidence/issue143/east.png) · [欄杆上方的名牌](../docs/evidence/issue143/foreground.png)。背景底層沿用城鎮原有的 Maker 範本 `794ad8421e2543d8a6d2c70307637450`，關閉捲動；可見夕照是另置的官方靜態天空圖素。虎塔前用原生石獸與虎紋飾牌呈現，非寫實虎雕。保留原移速，中央步行到門約 6 秒，非規格估算的 3.5 秒。
+- 全套 `node --test tests/*.test.cjs`：325 通過、兩個既有失敗：`target_select_contract` 的觸控尺寸、`worldmap_fullscreen_contract` 的重建一致性；同兩項已在未修改的 `main` 重現。
 
 GM 面板 #85: [editing, audit and Maker probe guide](../docs/Issue-85-GM-Panel.md). Require the server PASS, the connected client PASS after both conflict choices, and the fixture's `MODE='CLEANUP'` PASS.
 

@@ -81,9 +81,13 @@ test('Zuoying has a continuous, gently raised waterfront that supports every arr
   const ground = layers.flatMap(layer => map.getFootholds(layer)).sort((a, b) => a.StartPoint.x - b.StartPoint.x);
   assert.ok(ground.length >= 3 && ground[0].StartPoint.x <= -15 && ground.at(-1).EndPoint.x >= 15);
   const entities = map.listEntities();
+  const terrainModels = categoryModels('Terrain');
   const localGround = entities.flatMap(entity => {
     const platform = core(map, entity.path, 'CustomFootholdComponent');
     if (!platform?.Enable) return [];
+    const template = terrainModels.get(entity.modelId);
+    assert.ok(template, `${entity.name} is an instance of a Terrain model`);
+    assert.ok(ModelBuilder.read(template).hasComponent('MOD.Core.CustomFootholdComponent'), `${entity.name} inherits the foothold component`);
     const { Position, Scale, QuaternionRotation } = core(map, entity.path, 'TransformComponent');
     const angle = 2 * Math.atan2(QuaternionRotation.z, QuaternionRotation.w);
     const toWorld = ({ x, y }) => ({
@@ -131,6 +135,12 @@ test('Zuoying has a continuous, gently raised waterfront that supports every arr
   }
 });
 
+function categoryModels(category) {
+  const folder = path.join('RootDesk/MyDesk/Models', category);
+  return new Map(fs.readdirSync(folder).filter(file => file.endsWith('.model'))
+    .map(file => [path.basename(file, '.model').toLowerCase(), path.join(folder, file)]));
+}
+
 test('Zuoying uses sourced static scenery and reuses models without adding actors or sounds', () => {
   const map = MapBuilder.read('map/zuoying.map');
   const entities = map.listEntities();
@@ -145,17 +155,18 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
     assert.deepEqual(core(map, actor, 'InteractionComponent').BoxSize, core(reference, counterpart, 'InteractionComponent').BoxSize, actor);
     assert.equal(core(map, actor, 'SpriteRendererComponent').SpriteRUID, core(reference, counterpart, 'SpriteRendererComponent').SpriteRUID, actor);
   }
-  const background = core(map, 'Background', 'BackgroundComponent');
-  assert.equal(background.Type, 4, 'dusk palette with official static scenery over the gradient');
-  assert.ok(background.MiddleTopColor.r > background.MiddleTopColor.b && background.BottomColor.b > background.BottomColor.r);
-
   const scenery = entities.filter(e => map.find(e.path).jsonString.visible && !actors.includes(e.name) && core(map, e.path, 'SpriteRendererComponent'));
   assert.ok(scenery.length > 7, 'scenery in addition to the walking surface');
   const catalog = require('./fixtures/zuoying_sprites.json');
   const verified = new Map(catalog.map(asset => [asset.id, asset]));
-  const modelRoot = 'RootDesk/MyDesk/Models/MapObjects';
-  const byModelId = new Map(fs.readdirSync(modelRoot).filter(f => f.endsWith('.model'))
-    .map(file => [path.basename(file, '.model').toLowerCase(), path.join(modelRoot, file)]));
+  const background = core(map, 'Background', 'BackgroundComponent');
+  assert.equal(background.Type, 1, 'the map uses a Maker background template');
+  assert.match(background.TemplateRUID, /^[a-f0-9]{32}$/);
+  assert.equal(background.ScrollRate, 0, 'the template does not scroll');
+  const sky = core(map, 'NativeDuskSky', 'SpriteRendererComponent');
+  assert.equal(verified.get(sky.SpriteRUID)?.category, 'background');
+  assert.equal(verified.get(sky.SpriteRUID)?.type, 'sprite');
+  const byModelId = new Map([...categoryModels('MapObjects'), ...categoryModels('Terrain')]);
   const firstByRuid = new Map();
   const verifiedModels = new Set();
   for (const entity of entities) {
@@ -180,6 +191,31 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
       verifiedModels.add(entity.modelId);
     }
   }
+});
+
+test('Zuoying shore rocks are non-blocking, and foreground accents are drawn in front of world actors', () => {
+  const map = MapBuilder.read('map/zuoying.map');
+  const scenery = map.listEntities();
+  const actors = ['WarNpc', 'LobbyNpc', 'Gate_nanzih', 'Gate_gushan']
+    .map(name => core(map, name, 'SpriteRendererComponent'));
+  const worldLayer = actors[0].SortingLayer;
+  assert.ok(actors.every(actor => actor.SortingLayer === worldLayer));
+  const actorOrder = Math.max(4, ...actors.map(actor => actor.OrderInLayer));
+  for (const family of ['LowBankRailing', 'ShoreStoneLantern', 'EmptyVendorCart', 'WillowFringe']) {
+    const accents = scenery.filter(entity => entity.name.startsWith(family));
+    assert.ok(accents.length > 0, family);
+    for (const accent of accents) {
+      const { visible, enable } = map.find(accent.path).jsonString;
+      const sprite = core(map, accent.path, 'SpriteRendererComponent');
+      assert.ok(visible && enable && sprite.Enable, `${accent.name} renders`);
+      assert.equal(sprite.SortingLayer, worldLayer, accent.name);
+      assert.ok(sprite.OrderInLayer > actorOrder, accent.name);
+      assert.equal(core(map, accent.path, 'CustomFootholdComponent'), null, accent.name);
+    }
+  }
+  const rock = scenery.find(entity => entity.name === 'LotusLakeRocks');
+  assert.ok(rock && position(map, rock.path).x > 6.5 && position(map, rock.path).x < 15, 'rock cluster in the east water');
+  assert.equal(core(map, rock.path, 'CustomFootholdComponent'), null);
 });
 
 test('lobby entry, faction selection, and the shared town HUD are authored', () => {
