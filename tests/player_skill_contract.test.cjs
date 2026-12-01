@@ -10,20 +10,20 @@ const body = (text, name) => text.match(new RegExp(`method \\w+ ${name}\\([^]*?(
 const SESSION = 'RootDesk/MyDesk/Combat/BattleSession.mlua';
 const INPUT = 'RootDesk/MyDesk/Combat/PlayerSkillInput.mlua';
 
-test('the client request names no player: the sender is the caster, and the formal entry is the only way to cast', () => {
+test('the two RPCs authorize only the sender and delegate to one server-only cast entry', () => {
   const session = source(SESSION);
   assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot\)/);
-  assert.match(body(session, 'RequestCastPlayerSkill'), /self:TryCastPlayerSkillForUser\(senderUserId, slot\)/);
-  const entry = body(session, 'TryCastPlayerSkillForUser');
+  const fieldRequest = body(session, 'RequestCastPlayerSkill');
+  assert.match(fieldRequest, /self:TryCastPlayerSkillForUser\(senderUserId, slot\)/);
+  assert.match(fieldRequest, /if result ~= nil and result\.accepted == false then\s+self:ReceiveCastReply\(self\.MatchKey, 0, false, result\.reason, senderUserId\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillForUser\(string userId, integer slot\)/);
-  assert.match(entry, /self\.RequireMatchedFormations/, 'only matched battles carry skills');
-  assert.match(entry, /self:ParticipantProfileForUser\(userId\)/, 'the caster is a participant resolved from the user');
-  assert.match(entry, /self\._T\.skillCaster:TryCast\(profile, slot\)/, 'the rules live in the caster');
-  assert.match(entry, /self\._T\.skillCaster:Reject\("NOT_PARTICIPANT"/, 'a refusal has one shape and one log line, the caster\'s');
-  const who = body(session, 'ParticipantProfileForUser');
-  assert.match(who, /GetUserEntityByUserId\(userId\)/);
-  assert.match(who, /player\.CurrentMap ~= self:GetMapEntity\(\)/, 'the player stands in this match room');
-  assert.match(who, /self:ParticipantSide\(profile\) == ""/, 'a side of this match, by its sealed profile and not by entry order or screen side');
+  const sharedEntry = name => body(session, name).match(/return self:(\w+)\(userId, slot, /)?.[1];
+  const common = sharedEntry('TryCastPlayerSkillForUser');
+  assert.ok(common, 'the field adapter delegates to a shared entry');
+  assert.equal(sharedEntry('TryCastPlayerSkillAtForUser'), common, 'the point adapter uses the same entry');
+  assert.ok(session.includes(`@ExecSpace("ServerOnly")\n    method table ${common}(`), 'the common entry stays on the server');
+  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
+  assert.doesNotMatch(caster, /:ParticipantSide\(/, 'the caster uses the already resolved side rather than making a new eligibility decision');
 });
 
 test('a skill joins the combat step before the damage batch, so the monsters hits and the skills settle together', () => {
@@ -62,14 +62,12 @@ test('skills load for matched battles only, a bad table stops the match like Mon
 test('the caster owns the rules: shared second, own cooldown and uses start at the send, after every refusal has been checked', () => {
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
   assert.match(caster, /property number SharedCooldownSeconds = 1\b/);
-  const cast = body(caster, 'Send');
-  assert.match(body(caster, 'TryCast'), /self:Send\(profile, slot, nil\)/, 'a field skill is sent with no centre');
-  assert.match(body(caster, 'TryCastAt'), /self:Send\(profile, slot, \{ x = x, y = y \}\)/, 'a point skill is sent with its centre');
+  const cast = body(caster, 'CastForParticipant');
   const spend = cast.indexOf('state.usesLeft = state.usesLeft - 1');
   const own = cast.indexOf('state.readyAt = self._T.clock + skill.CooldownSeconds');
   const shared = cast.indexOf('player.sharedReadyAt = self._T.clock + self.SharedCooldownSeconds');
   const queued = cast.indexOf('self._T.pending[self._T.sequence] =');
-  for (const refusal of ['NOT_BATTLE', 'NOT_PARTICIPANT', 'NO_SKILL', 'UNSUPPORTED', 'NEEDS_POINT', 'NOT_POINT_SKILL', 'BAD_POINT', 'NO_USES', 'SHARED_COOLDOWN', 'SKILL_COOLDOWN']) {
+  for (const refusal of ['NO_SKILL', 'UNSUPPORTED', 'NEEDS_POINT', 'NOT_POINT_SKILL', 'BAD_POINT', 'NO_USES', 'SHARED_COOLDOWN', 'SKILL_COOLDOWN']) {
     assert.ok(cast.indexOf(`"${refusal}"`) > 0 && cast.indexOf(`"${refusal}"`) < spend, `${refusal} is refused before anything is spent`);
   }
   assert.ok(spend > 0 && own > spend && shared > own && queued > shared, 'one accepted cast spends, starts both cooldowns and queues the hit');
@@ -196,7 +194,6 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
   assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
-  assert.match(body(session, 'TryCastPlayerSkillAtForUser'), /ParticipantProfileForUser\(userId\)[^]*TryCastAt\(profile, slot, x, y\)/);
   assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PlaySkillPointEffect/);
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
@@ -204,7 +201,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.match(body(view, 'PlayPointEffect'), /_FormationMapLayout:MirrorX\(x\)/, 'the away viewer sees the point mirrored');
 
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
-  assert.match(body(caster, 'Send'), /session:CheckSkillPoint\(point\.x, point\.y\) ~= ""/, 'the server judges the centre with the same rule the preview uses');
+  assert.match(caster, /session:CheckSkillPoint\(point\.x, point\.y\) ~= ""/, 'the server judges the centre with the same rule the preview uses');
   assert.match(body(caster, 'IsInsideCircle'), /<= radius \* radius \+ self\.PointTolerance/, 'the line counts');
   assert.doesNotMatch(body(caster, 'IsInsideCircle'), /Size|Bound|Collider|Sprite/, 'the picture never decides a hit');
 

@@ -492,13 +492,8 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method table TryCastPlayerSkillForUser(string userId, integer slot)
-        -- The formal cast entry behind the client request and the Maker probes: a real participant standing in this map, during the battle.
-        if not self.RequireMatchedFormations or not isvalid(self._T.skillCaster) then
-            return { accepted = false, reason = "NO_SKILLS", skillId = "" }
-        end
-        local profile = self:ParticipantProfileForUser(userId)
-        if profile == "" then return self._T.skillCaster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
-        return self._T.skillCaster:TryCast(profile, slot)
+        -- A field request has no centre; eligibility is the same as for a confirmation.
+        return self:TryCastSkillForUser(userId, slot, nil)
     end
 
     @ExecSpace("Server")
@@ -516,13 +511,22 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method table TryCastPlayerSkillAtForUser(string userId, integer slot, number x, number y)
-        -- The formal point cast behind the client confirmation: a real participant standing in this map, during the battle, at a centre the field allows.
-        if not self.RequireMatchedFormations or not isvalid(self._T.skillCaster) then
+        -- A point confirmation supplies a centre in field coordinates, which the caster still validates.
+        return self:TryCastSkillForUser(userId, slot, { x = x, y = y })
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastSkillForUser(string userId, integer slot, any point)
+        -- Authorize the sender before spending anything: skills enabled, present participant, then active battle.
+        local caster = self._T.skillCaster
+        if not self.RequireMatchedFormations or not isvalid(caster) then
+            log("[VRF][PlayerSkill] REJECT user=" .. tostring(userId) .. " slot=" .. tostring(slot) .. " reason=NO_SKILLS")
             return { accepted = false, reason = "NO_SKILLS", skillId = "" }
         end
-        local profile = self:ParticipantProfileForUser(userId)
-        if profile == "" then return self._T.skillCaster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
-        return self._T.skillCaster:TryCastAt(profile, slot, x, y)
+        local participant = self:PresentSkillParticipant(userId)
+        if participant == nil then return caster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
+        if not self:IsBattleActive() then return caster:Reject("NOT_BATTLE", participant.profile, slot) end
+        return caster:CastForParticipant(participant, slot, point)
     end
 
     method string CheckSkillPoint(number x, number y)
@@ -531,14 +535,15 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method string ParticipantProfileForUser(string userId)
-        -- A connected player on a side of this match and standing in its map. Disconnect may leave their entity in the room.
-        if userId == nil or userId == "" or _MatchFlow:IsOffline(userId) then return "" end
+    method any PresentSkillParticipant(string userId)
+        -- Resolve the sealed side of a connected player in this map; a disconnected entity may still be in the room.
+        if userId == nil or userId == "" or _MatchFlow:IsOffline(userId) then return nil end
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
+        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return nil end
         local profile = player.PlayerComponent.ProfileCode
-        if self:ParticipantSide(profile) == "" then return "" end
-        return profile
+        local side = self:ParticipantSide(profile)
+        if side == "" then return nil end
+        return { profile = profile, side = side }
     end
 
     method any GetMonsterProfile(string monsterId)

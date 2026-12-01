@@ -125,24 +125,10 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method table TryCast(string profile, integer slot)
-        -- Send a field skill, which has no centre.
-        return self:Send(profile, slot, nil)
-    end
-
-    @ExecSpace("ServerOnly")
-    method table TryCastAt(string profile, integer slot, number x, number y)
-        -- Send a point skill with its centre in the battlefield's own coordinates.
-        return self:Send(profile, slot, { x = x, y = y })
-    end
-
-    @ExecSpace("ServerOnly")
-    method table Send(string profile, integer slot, any point)
-        -- The one entry that sends a skill: accepted or rejected with a reason, and only an accepted cast changes any state.
+    method table CastForParticipant(table participant, integer slot, any point)
+        -- Validate and spend a skill for the participant already authorized by the active session.
+        local profile, side = participant.profile, participant.side
         local session = self._T.session
-        if not session:IsBattleActive() then return self:Reject("NOT_BATTLE", profile, slot) end
-        local side = session:ParticipantSide(profile)
-        if side == "" then return self:Reject("NOT_PARTICIPANT", profile, slot) end
         local skill = self._T.catalog:GetSkillBySlot(slot)
         if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
         -- A row whose behaviour is not built yet (a control effect) is valid data; it is refused, never cast as plain damage.

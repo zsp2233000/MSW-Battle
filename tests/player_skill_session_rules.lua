@@ -447,6 +447,61 @@ do
     check(mine.unit.Hp == 380 and theirs.unit.Hp == 380, "each side's skill hit the other side's unit once")
 end
 
+-- Both RPCs authorize their sender, but keep their distinct reply and cooldown behavior.
+do
+    local match = newMatch()
+    local session = match.session
+    local home = match:user("u-home", "home")
+    match:user("u-away", "away")
+    match:unit("home_1", "PLAYER", "monster_home", 400)
+    match:unit("away_1", "ENEMY", "monster_away", 400)
+    match:begin()
+    local reply, replies = nil, 0
+    function session:ReceiveCastReply(matchKey, serial, accepted, reason, to)
+        reply = { matchKey = matchKey, serial = serial, accepted = accepted, reason = reason, to = to }
+        replies = replies + 1
+    end
+    local function refusedPair(userId, fieldSlot, pointSlot, reason)
+        senderUserId = userId
+        local before = replies
+        session:RequestCastPlayerSkill(fieldSlot)
+        check(replies == before + 1 and reply.matchKey == "match-1" and reply.serial == 0 and not reply.accepted
+            and reply.reason == reason and reply.to == userId, "field refusal is sent only to the sender: " .. reason)
+        session:RequestCastPlayerSkillAt(pointSlot, 3, 1, 71)
+        check(replies == before + 2 and reply.matchKey == "match-1" and reply.serial == 71 and not reply.accepted
+            and reply.reason == reason and reply.to == userId, "point refusal echoes the sender's serial: " .. reason)
+    end
+
+    senderUserId = "u-home"
+    session:RequestCastPlayerSkill(1)
+    check(replies == 0 and session.HomeSkillState ~= "", "accepted field press sends no explicit reply and publishes the spent use")
+    match:steps(120)
+    session:RequestCastPlayerSkillAt(4, 3, 1, 70)
+    check(replies == 1 and reply.accepted and reply.serial == 70 and reply.to == "u-home", "accepted point press replies to its sender")
+    local homeState = session.HomeSkillState
+
+    offlineUserId = "u-home"
+    check(home.CurrentMap == match.map and session:ParticipantSide("home") == "PLAYER", "the disconnected entity and sealed side both remain")
+    refusedPair("u-home", 1, 4, "NOT_PARTICIPANT")
+    session.Phase = "RESULT"
+    refusedPair("u-home", 5, 5, "NOT_PARTICIPANT")
+    refusedPair("u-away", 5, 5, "NOT_BATTLE")
+    session.RequireMatchedFormations = false
+    refusedPair("u-home", 5, 5, "NO_SKILLS")
+    session.RequireMatchedFormations = true
+    session.Phase = "BATTLE"
+    check(session.HomeSkillState == homeState and session.AwaySkillState == "", "no refusal changes the replicated uses or deadlines for either side")
+
+    match:user("u-home-again", "home")
+    refusedPair("u-home-again", 1, 4, "SHARED_COOLDOWN")
+    match:steps(120)
+    refusedPair("u-home-again", 1, 4, "SKILL_COOLDOWN")
+    local slots = _PlayerSkillSlotSnapshot:Decode(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"))
+    check(_PlayerSkillSlotSnapshot:SlotView(slots, 1, _UtilLogic.ServerElapsedSeconds).count == "1"
+        and _PlayerSkillSlotSnapshot:SlotView(slots, 4, _UtilLogic.ServerElapsedSeconds).count == "2", "reconnected profile still has exactly one spent use on each slot")
+    offlineUserId, senderUserId = nil, nil
+end
+
 -- NOT MATCHED, NO TABLE: a room that is not a matched battle has no skills; a broken or missing table stops a matched one like MonsterData does.
 do
     local plain = newMatch({ matched = false })

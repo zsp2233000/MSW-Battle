@@ -124,11 +124,14 @@ do
     rejects("missing column", { base }, "UsesPerMatch", withoutColumn)
 end
 
--- A small battlefield of the shape the caster needs from the session: it knows the two sides of the match, its living units, and it applies the damage it is handed.
+-- The match authorizes these profiles; admission is exercised through the real RPCs in player_skill_session_rules.lua.
+local homeParticipant = { profile = "home", side = "PLAYER" }
+local awayParticipant = { profile = "away", side = "ENEMY" }
+
+-- A small battlefield of the shape the caster needs: its living units and the damage it is handed.
 local function battlefield(catalog)
-    local world = { active = true, units = {}, sides = { home = "PLAYER", away = "ENEMY" }, casts = {}, sounds = {} }
+    local world = { active = true, units = {}, casts = {}, sounds = {} }
     function world:IsBattleActive() return self.active end
-    function world:ParticipantSide(profile) return self.sides[profile] or "" end
     function world:GetLivingUnits(faction)
         local living = {}
         for _, unit in ipairs(self.units) do if unit.faction == faction and unit.hp > 0 then table.insert(living, unit) end end
@@ -178,7 +181,7 @@ do
     local world, caster = battlefield(shippedCatalog())
     local ownA, ownB = world:add("ownA", "PLAYER"), world:add("ownB", "PLAYER")
     local enemyA, enemyB, enemyC = world:add("enemyA", "ENEMY"), world:add("enemyB", "ENEMY", 15), world:add("enemyC", "ENEMY", 0)
-    local result = caster:TryCast("home", 1)
+    local result = caster:CastForParticipant(homeParticipant, 1, nil)
     check(result.accepted == true, "the home player's first skill is accepted: " .. tostring(result.reason))
     check(enemyA.hp == 100 and enemyB.hp == 15, "nothing is hit when the skill is sent")
     caster:Advance(0.2)
@@ -204,53 +207,47 @@ do
     local fresh = caster:GetStatus("home", 1)
     check(fresh.usesLeft == 2 and fresh.cooldownRemaining == 0 and fresh.sharedRemaining == 0, "a fresh player has both uses and no cooldown")
 
-    check(caster:TryCast("home", 1).accepted == true, "first cast")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "first cast")
     local sent = caster:GetStatus("home", 1)
     check(sent.usesLeft == 1, "sending spends exactly one use")
     check(approx(sent.cooldownRemaining, 14) and approx(sent.sharedRemaining, 1), "both cooldowns start at the send, not at the hit")
 
-    local early = caster:TryCast("home", 1)
+    local early = caster:CastForParticipant(homeParticipant, 1, nil)
     check(early.accepted == false and early.reason == "SHARED_COOLDOWN", "a second press inside the shared second is refused")
     local unchanged = caster:GetStatus("home", 1)
     check(unchanged.usesLeft == 1 and approx(unchanged.cooldownRemaining, 14) and approx(unchanged.sharedRemaining, 1), "a refused press changes nothing")
 
     elapse(caster, 1)
-    local own = caster:TryCast("home", 1)
+    local own = caster:CastForParticipant(homeParticipant, 1, nil)
     check(own.accepted == false and own.reason == "SKILL_COOLDOWN", "after the shared second the skill's own cooldown still holds")
     check(caster:GetStatus("home", 1).usesLeft == 1, "a refused press keeps the use")
     check(approx(caster:GetStatus("home", 1).cooldownRemaining, 13) and caster:GetStatus("home", 1).sharedRemaining == 0, "the shared second is over, 13 s remain")
 
     elapse(caster, 13)
-    check(caster:TryCast("home", 1).accepted == true, "the skill is ready again after its 14 s")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "the skill is ready again after its 14 s")
     check(caster:GetStatus("home", 1).usesLeft == 0, "the second use is spent")
 
     elapse(caster, 60)
-    local spent = caster:TryCast("home", 1)
+    local spent = caster:CastForParticipant(homeParticipant, 1, nil)
     check(spent.accepted == false and spent.reason == "NO_USES", "a cooldown that ends does not give a use back")
     check(caster:GetStatus("home", 1).usesLeft == 0, "still no uses a minute later")
 
     caster:Reset()
     check(caster:GetStatus("home", 1).usesLeft == 2, "the next match starts with the full uses")
-    check(caster:TryCast("home", 1).accepted == true, "and with no cooldown")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "and with no cooldown")
 end
 
--- WHO: only a side of this match, only during the battle, only a skill that exists; the opponent's clock is its own.
+-- SLOT AND SIDE: a missing skill costs nothing and the opponent's clock is its own.
 do
     local world, caster = battlefield(shippedCatalog())
     local ownUnit = world:add("own", "PLAYER", 100)
     local enemyUnit = world:add("enemy", "ENEMY", 100)
-    local stranger = caster:TryCast("spectator", 1)
-    check(stranger.accepted == false and stranger.reason == "NOT_PARTICIPANT", "someone who is not a side of this match casts nothing")
-    local missing = caster:TryCast("home", 5)
+    local missing = caster:CastForParticipant(homeParticipant, 5, nil)
     check(missing.accepted == false and missing.reason == "NO_SKILL", "a slot without a skill casts nothing")
-    world.active = false
-    local closed = caster:TryCast("home", 1)
-    check(closed.accepted == false and closed.reason == "NOT_BATTLE", "nothing is cast outside the battle")
-    world.active = true
-    check(caster:GetStatus("home", 1).usesLeft == 2, "none of those cost a use")
+    check(caster:GetStatus("home", 1).usesLeft == 2, "an empty slot costs no use")
 
-    check(caster:TryCast("home", 1).accepted == true, "the home side casts")
-    check(caster:TryCast("away", 1).accepted == true, "the away side casts at once: its cooldowns are its own")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "the home side casts")
+    check(caster:CastForParticipant(awayParticipant, 1, nil).accepted == true, "the away side casts at once: its cooldowns are its own")
     caster:Advance(0.25)
     check(enemyUnit.hp == 80 and ownUnit.hp == 80, "each side's skill hit the other side's unit")
 end
@@ -269,14 +266,14 @@ do
     local world, caster = battlefield(catalog)
     local enemy = world:add("enemy", "ENEMY", 100)
 
-    check(caster:TryCast("home", 1).accepted == true, "the slow skill is sent")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "the slow skill is sent")
     check(#world.casts == 1 and world.casts[1].profile == "home" and world.casts[1].ruid == slowRuid, "its cast effect plays on the caster when it is sent")
-    local second = caster:TryCast("home", 2)
+    local second = caster:CastForParticipant(homeParticipant, 2, nil)
     check(second.accepted == false and second.reason == "SHARED_COOLDOWN", "another skill waits for the shared second")
     check(#world.casts == 1, "a refused cast plays no effect")
     elapse(caster, 1)
     check(caster:GetPendingCount() == 1, "the slow skill is still on its way")
-    check(caster:TryCast("home", 2).accepted == true, "a skill that has not hit yet does not lock the next one")
+    check(caster:CastForParticipant(homeParticipant, 2, nil).accepted == true, "a skill that has not hit yet does not lock the next one")
     check(#world.casts == 1, "a skill without a cast effect plays none")
     check(enemy.hp == 100, "nothing has hit at one second")
     elapse(caster, 0.25)
@@ -288,7 +285,7 @@ do
 
     -- The battle ends before the next skill hits: it never does, not even if the battle seems to resume.
     elapse(caster, 20)
-    check(caster:TryCast("home", 1).accepted == true, "a skill is sent again")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "a skill is sent again")
     world.active = false
     caster:Advance(2)
     world.active = true
@@ -298,9 +295,9 @@ do
 
     -- A new match drops whatever was waiting too.
     elapse(caster, 20)
-    check(caster:TryCast("home", 2).accepted == false, "its only use is gone")
+    check(caster:CastForParticipant(homeParticipant, 2, nil).accepted == false, "its only use is gone")
     caster:Reset()
-    check(caster:TryCast("home", 1).accepted == true, "sent in the next match")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "sent in the next match")
     caster:Reset()
     caster:Advance(5)
     check(enemy.hp == 75, "a reset match keeps no skill waiting")
@@ -316,14 +313,14 @@ do
     local world, caster = battlefield(catalog)
     local enemy = world:add("enemy", "ENEMY", 100)
     elapse(caster, 0.5)
-    local button = caster:TryCast("home", 1)
-    local key = caster:TryCast("home", 1)
+    local button = caster:CastForParticipant(homeParticipant, 1, nil)
+    local key = caster:CastForParticipant(homeParticipant, 1, nil)
     check(button.accepted == true and key.accepted == false and key.reason == "SHARED_COOLDOWN", "one of the two is accepted")
     check(caster:GetStatus("home", 1).usesLeft == 1, "one use is spent")
     check(#world.casts == 1 and caster:GetPendingCount() == 1, "one cast effect and one waiting hit")
     check(approx(button.hitAt, 0.75), "the hit is due 0.25 s after the accepted send")
     elapse(caster, 0.5)
-    local late = caster:TryCast("home", 1)
+    local late = caster:CastForParticipant(homeParticipant, 1, nil)
     check(late.accepted == false and late.reason == "SHARED_COOLDOWN", "a press half a second later is refused too")
     local status = caster:GetStatus("home", 1)
     check(approx(status.sharedRemaining, 0.5) and approx(status.cooldownRemaining, 13.5), "a refusal does not restart either countdown: both run from the accepted send")
@@ -372,11 +369,11 @@ do
     local world, caster = battlefield(catalog)
     local a, b, down = world:add("a", "ENEMY", 100), world:add("b", "ENEMY", 100), world:add("down", "ENEMY", 0)
     local own = world:add("own", "PLAYER", 100)
-    check(caster:TryCast("home", 1).accepted == true, "cast")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "cast")
     check(a.pre == 1 and b.pre == 1 and a.preRuid == preRuid, "each living enemy gets the effect at the send")
     check(down.pre == nil and own.pre == nil, "a fallen enemy and the caster's own side get none")
     check(a.hp == 100, "it is only a show: nothing is hit yet")
-    check(caster:TryCast("home", 1).accepted == false and a.pre == 1, "a refused press shows nothing")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == false and a.pre == 1, "a refused press shows nothing")
     caster:Advance(0.3)
     check(a.hp == 80 and a.pre == 1, "the hit follows and the effect is not shown again")
     local quiet = battlefield(shippedCatalog())
@@ -392,8 +389,8 @@ do
     check(catalog:GetSkillBySlot(1).CastSoundRUID == soundRuid, "kept as written")
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 100)
-    check(caster:TryCast("home", 1).accepted == true and #world.sounds == 1 and world.sounds[1].profile == "home" and world.sounds[1].ruid == soundRuid, "the accepted cast plays its sound for the caster")
-    check(caster:TryCast("home", 1).accepted == false and #world.sounds == 1, "a refused press plays none")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true and #world.sounds == 1 and world.sounds[1].profile == "home" and world.sounds[1].ruid == soundRuid, "the accepted cast plays its sound for the caster")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == false and #world.sounds == 1, "a refused press plays none")
     local quiet = battlefield(shippedCatalog())
     check(#quiet.sounds == 0, "a blank sound plays nothing")
 end
@@ -413,12 +410,12 @@ do
     local enemy = world:add("enemy", "ENEMY", 100)
     -- Stun, knockback and slow are built as point skills only (#138, #139, #140); a field one is a row of the right shape that is still refused.
     for _, slot in ipairs({ 2, 3, 4 }) do
-        local result = caster:TryCast("home", slot)
+        local result = caster:CastForParticipant(homeParticipant, slot, nil)
         check(result.accepted == false and result.reason == "UNSUPPORTED", "slot " .. tostring(slot) .. " is refused as not built yet: " .. tostring(result.reason))
         check(caster:GetStatus("home", slot).usesLeft == 2 and caster:GetStatus("home", slot).cooldownRemaining == 0, "and costs nothing")
     end
     check(caster:GetPendingCount() == 0 and #world.casts == 0, "nothing was queued and no effect played")
-    check(caster:TryCast("home", 1).accepted == true, "the built skill still casts")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "the built skill still casts")
     caster:Advance(0.3)
     check(enemy.hp == 80, "and does its own plain damage")
 end
@@ -442,15 +439,15 @@ do
     local lines = {}
     for line in string.gmatch(_PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[2], -12) == "\t1\tPOINT\t1.6", "the point skill is shown as castable, as one that aims, with its radius in world units: " .. tostring(lines[2]))
-    local noCentre = caster:TryCast("home", 4)
+    local noCentre = caster:CastForParticipant(homeParticipant, 4, nil)
     check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "a point skill pressed without a centre asks for one: " .. tostring(noCentre.reason))
     check(caster:GetStatus("home", 4).usesLeft == 3 and caster:GetStatus("home", 4).cooldownRemaining == 0, "and costs nothing")
-    local sent = caster:TryCastAt("home", 4, 3, 1)
+    local sent = caster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 })
     check(sent.accepted == true and sent.skillId == "skill_point_damage", "a centre on the field is accepted: " .. tostring(sent.reason))
     local status = caster:GetStatus("home", 4)
     check(status.usesLeft == 2 and approx(status.cooldownRemaining, 8) and approx(status.sharedRemaining, 1), "one use, the own 8 s and the shared second start at the send")
     check(caster:GetPendingCount() == 1 and approx(sent.hitAt, 0.4), "the hit waits its 24 frames")
-    local field = caster:TryCastAt("home", 1, 3, 1)
+    local field = caster:CastForParticipant(homeParticipant, 1, { x = 3, y = 1 })
     check(field.accepted == false and field.reason == "NOT_POINT_SKILL", "a field skill takes no centre: " .. tostring(field.reason))
 end
 
@@ -459,9 +456,9 @@ do
     local stun = pointRow({ SkillId = "skill_point_stun", Slot = "2", Damage = "12", CooldownSeconds = "12", UsesPerMatch = "2", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" })
     local world, caster = battlefield(pointCatalog(nil, { stun }))
     local enemy = world:add("enemy", "ENEMY", 100, 3, 1)
-    local noCentre = caster:TryCast("home", 2)
+    local noCentre = caster:CastForParticipant(homeParticipant, 2, nil)
     check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "the stun asks for a centre: " .. tostring(noCentre.reason))
-    local sent = caster:TryCastAt("home", 2, 3, 1)
+    local sent = caster:CastForParticipant(homeParticipant, 2, { x = 3, y = 1 })
     check(sent.accepted == true and sent.skillId == "skill_point_stun", "a centre on the field is accepted: " .. tostring(sent.reason))
     local status = caster:GetStatus("home", 2)
     check(status.usesLeft == 1 and approx(status.cooldownRemaining, 12) and approx(status.sharedRemaining, 1), "one use, the own 12 s and the shared second start at the send")
@@ -474,9 +471,9 @@ do
     local knock = pointRow({ SkillId = "skill_point_knockback", Slot = "3", Damage = "15", CooldownSeconds = "9", UsesPerMatch = "2", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" })
     local world, caster = battlefield(pointCatalog(nil, { knock }))
     local enemy = world:add("enemy", "ENEMY", 100, 3, 1)
-    local noCentre = caster:TryCast("home", 3)
+    local noCentre = caster:CastForParticipant(homeParticipant, 3, nil)
     check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "the knockback asks for a centre: " .. tostring(noCentre.reason))
-    local sent = caster:TryCastAt("home", 3, 3, 1)
+    local sent = caster:CastForParticipant(homeParticipant, 3, { x = 3, y = 1 })
     check(sent.accepted == true and sent.skillId == "skill_point_knockback", "a centre on the field is accepted: " .. tostring(sent.reason))
     local status = caster:GetStatus("home", 3)
     check(status.usesLeft == 1 and approx(status.cooldownRemaining, 9) and approx(status.sharedRemaining, 1), "one use, the own 9 s and the shared second start at the send")
@@ -490,16 +487,16 @@ do
     world:add("enemy", "ENEMY", 100, 3, 1)
     world.blocked = function(x, y) return x < 0 or y > 4 end
     for _, centre in ipairs({ { -1, 0 }, { 2, 5 } }) do
-        local refused = caster:TryCastAt("home", 4, centre[1], centre[2])
+        local refused = caster:CastForParticipant(homeParticipant, 4, { x = centre[1], y = centre[2] })
         check(refused.accepted == false and refused.reason == "BAD_POINT", "a centre the field does not allow is refused: " .. tostring(refused.reason))
     end
     local status = caster:GetStatus("home", 4)
     check(status.usesLeft == 3 and status.cooldownRemaining == 0 and status.sharedRemaining == 0, "refused centres cost nothing and start no cooldown")
     check(caster:GetPendingCount() == 0 and #world.published == 0 and #world.pointEffects == 0, "nothing waits, nothing is published, nothing plays")
-    check(caster:TryCastAt("home", 4, 0, 4).accepted == true, "a centre on the very edge of what is allowed is taken")
-    local away = caster:TryCastAt("away", 4, -3, 0)
+    check(caster:CastForParticipant(homeParticipant, 4, { x = 0, y = 4 }).accepted == true, "a centre on the very edge of what is allowed is taken")
+    local away = caster:CastForParticipant(awayParticipant, 4, { x = -3, y = 0 })
     check(away.accepted == false and away.reason == "BAD_POINT", "the away side's centre is judged by the same rule, in the same field coordinates")
-    check(caster:TryCastAt("away", 4, 3, 0).accepted == true, "and the same coordinates are legal for it")
+    check(caster:CastForParticipant(awayParticipant, 4, { x = 3, y = 0 }).accepted == true, "and the same coordinates are legal for it")
 end
 
 -- POINT HIT (#137): the circle is judged where the enemies stand when the hit comes, not where they stood at the send; the centre is fixed and follows nobody.
@@ -514,7 +511,7 @@ do
     local down = world:add("down", "ENEMY", 0, 3, 1)
     local walksIn = world:add("walksIn", "ENEMY", 100, 7, 1)
     local walksOut = world:add("walksOut", "ENEMY", 100, 3, 1.2)
-    local sent = caster:TryCastAt("home", 4, 3, 1)
+    local sent = caster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 })
     check(sent.accepted == true, "sent: " .. tostring(sent.reason))
     check(inside.hp == 100 and walksOut.hp == 100, "nothing is hit at the send")
     caster:Advance(0.2)
@@ -532,7 +529,7 @@ do
     check(inside.hp == 85, "the circle hits once, and does not follow anyone")
     -- The same coordinates serve the away side: its enemies are the home side's units.
     local home = world:add("homeUnit", "PLAYER", 100, 3, 1)
-    check(caster:TryCastAt("away", 4, 3, 1).accepted == true, "the away side casts at the same field point")
+    check(caster:CastForParticipant(awayParticipant, 4, { x = 3, y = 1 }).accepted == true, "the away side casts at the same field point")
     caster:Advance(0.5)
     check(home.hp == 85 and inside.hp == 85, "it strikes the home side and leaves its own side alone")
 end
@@ -544,24 +541,24 @@ do
     local world, caster = battlefield(pointCatalog({ PreHitEffectRUID = preRuid, HitEffectRUID = hitRuid }))
     local inside = world:add("inside", "ENEMY", 100, 3, 1)
     local far = world:add("far", "ENEMY", 100, 9, 1)
-    check(caster:TryCastAt("home", 4, 3, 1).accepted == true, "sent")
+    check(caster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 }).accepted == true, "sent")
     check(#world.pointEffects == 1 and world.pointEffects[1].ruid == preRuid and world.pointEffects[1].x == 3 and world.pointEffects[1].y == 1, "the pre-hit effect plays once at the centre at the send")
     check(inside.pre == nil and far.pre == nil, "and not on the enemies")
-    check(caster:TryCastAt("home", 4, 5, 1).accepted == false and #world.pointEffects == 1, "a refused press shows nothing")
+    check(caster:CastForParticipant(homeParticipant, 4, { x = 5, y = 1 }).accepted == false and #world.pointEffects == 1, "a refused press shows nothing")
     caster:Advance(0.5)
     check(#world.pointEffects == 2 and world.pointEffects[2].ruid == hitRuid and world.pointEffects[2].x == 3 and world.pointEffects[2].y == 1, "the hit effect plays once at the centre at the hit")
     check(inside.hp == 85 and (inside.effects or 0) == 0, "the enemy in the circle takes the damage but carries no hit effect of its own")
     check(far.hp == 100, "an enemy out of the circle is untouched")
     -- An empty circle: the hit effect still plays, and the use is spent.
     elapse(caster, 8)
-    check(caster:TryCastAt("home", 4, -5, -2).accepted == true, "an empty patch of ground can be chosen")
+    check(caster:CastForParticipant(homeParticipant, 4, { x = -5, y = -2 }).accepted == true, "an empty patch of ground can be chosen")
     caster:Advance(0.5)
     check(#world.pointEffects == 4 and world.pointEffects[4].ruid == hitRuid and world.pointEffects[4].x == -5, "hitting nobody still plays the hit effect at the centre")
     check(caster:GetStatus("home", 4).usesLeft == 1, "and the use is not given back")
     -- A blank effect column shows nothing.
     local quiet, quietCaster = battlefield(pointCatalog())
     quiet:add("enemy", "ENEMY", 100, 3, 1)
-    quietCaster:TryCastAt("home", 4, 3, 1)
+    quietCaster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 })
     quietCaster:Advance(0.5)
     check(#quiet.pointEffects == 0, "no effects are asked for when the columns are blank")
 end
@@ -570,20 +567,20 @@ end
 do
     local world, caster = battlefield(pointCatalog({ HitDelayFrames = "90" }))
     local target = world:add("target", "ENEMY", 100, 3, 1)
-    check(caster:TryCastAt("home", 4, 3, 1).accepted == true, "the slow point skill is sent")
+    check(caster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 }).accepted == true, "the slow point skill is sent")
     elapse(caster, 0.5)
-    local early = caster:TryCast("home", 1)
+    local early = caster:CastForParticipant(homeParticipant, 1, nil)
     check(early.accepted == false and early.reason == "SHARED_COOLDOWN", "inside the shared second another skill cannot be sent")
     check(caster:GetStatus("home", 1).usesLeft == 2, "and keeps its use")
     elapse(caster, 0.5)
     check(caster:GetPendingCount() == 1 and target.hp == 100, "after the shared second the point skill is still on its way")
-    check(caster:TryCast("home", 1).accepted == true, "the field skill, with uses and its own cooldown ready, is sent while the point skill is pending")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "the field skill, with uses and its own cooldown ready, is sent while the point skill is pending")
     elapse(caster, 0.3)
     check(target.hp == 80, "the field skill hits first, at its own delay")
     elapse(caster, 0.3)
     check(target.hp == 65 and caster:GetPendingCount() == 0, "the point skill hits at its own 1.5 s")
     elapse(caster, 0.5)
-    local again = caster:TryCastAt("home", 4, 3, 1)
+    local again = caster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 })
     check(again.accepted == false and again.reason == "SKILL_COOLDOWN", "once the second the field skill started is over, its own 8 s keeps it from being sent again")
 end
 
@@ -599,7 +596,7 @@ do
     check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1\tFIELD\t0", "the definition lists slot, name, icon, uses a match, whether the skill can be cast, what it aims at and its radius: " .. definition)
     check(caster:GetStatus("home", 1).usesLeft == 2, "a fresh player has two uses")
     check(#world.published == 0, "nothing is published before a cast")
-    check(caster:TryCast("home", 1).accepted == true, "cast")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "cast")
     check(#world.published == 1 and world.published[1].profile == "home", "an accepted cast publishes the caster's state once")
     local snapshot = _PlayerSkillSlotSnapshot:Decode(definition, "", world.published[1].text)
     local view = _PlayerSkillSlotSnapshot:SlotView(snapshot, 1, 1000.5)
@@ -607,7 +604,7 @@ do
     check(_PlayerSkillSlotSnapshot:SlotView(snapshot, 1, 1014).status == "READY", "the wait ends at the published deadline")
     caster:Advance(0.5)
     _UtilLogic.ServerElapsedSeconds = 1000.5
-    check(caster:TryCast("home", 1).accepted == false, "the shared second refuses an immediate second press")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == false, "the shared second refuses an immediate second press")
     check(#world.published == 1, "a refusal publishes nothing, so the bar keeps what the server last said")
     check(caster:GetStatus("away", 1).usesLeft == 2, "the other player still has two uses")
 end
@@ -618,7 +615,7 @@ do
     local catalog = slotOneCatalog()
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 1000)
-    check(caster:TryCast("home", 1).accepted == true and #world.published == 1, "cast")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true and #world.published == 1, "cast")
     for _ = 1, 180 do
         _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
         caster:Advance(1 / 60)
@@ -660,7 +657,7 @@ do
     check(catalog:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, {}), copyRow(base, { SkillId = "skill_second", Slot = "2", CooldownSeconds = "3" }) })), "two built skills load")
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 1000)
-    check(caster:TryCast("home", 1).accepted == true, "cast slot 1")
+    check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "cast slot 1")
     check(string.find(world.published[1].text, "\n2\t2\t1001.000", 1, true) ~= nil, "the idle slot waits for the shared second: " .. world.published[1].text)
     for _ = 1, 60 * 20 do
         _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
