@@ -10,7 +10,7 @@ local function visibleLabels()
     return count
 end
 local ok, reason = pcall(function()
-    assert(ui._T.open, "open the map in a town before running the probe")
+    assert(_FactionWarMapSession:View().open, "open the map in a town before running the probe")
     local view = ui:Ui(ui.ViewPath)
     local content = ui:Ui(ui.ViewPath .. "/Content").UITransformComponent
     local input = ui:Ui(ui.ViewPath .. "/Input")
@@ -70,7 +70,7 @@ local ok, reason = pcall(function()
     input:SendEvent(UITouchDownEvent(input, -1, p))
     input:SendEvent(UITouchDragEvent(input, Vector2(0, 0), -1, q))
     input:SendEvent(UITouchUpEvent(input, -1, q))
-    assert(ui._T.dragId == nil, "pointer released")
+    assert(not _FactionWarMapSession:View().dragging, "pointer released")
     assert(near(content.anchoredPosition.x, b.x - a.x) and near(content.anchoredPosition.y, b.y - a.y), "drag moves the canvas at screen speed")
     assert(near(side.anchoredPosition.x, sideStart.x) and near(side.anchoredPosition.y, sideStart.y), "war board is stationary")
     ui:SetMapView(2, Vector2(1e6, -1e6))

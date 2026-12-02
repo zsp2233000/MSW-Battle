@@ -172,7 +172,7 @@ local ok, failure = pcall(function()
         assert(not ui:Ui("Overlay").Enable, "the map starts closed")
         -- What the NPC's InteractionEvent handler sends: the real RPC and the real answer.
         _FactionWarAttack:RequestSelect()
-        assert(await(function() return ui._T.open and ui._T.mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
+        assert(await(function() return _FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
         onlyPickable({ TARGET, OTHER })
         assert(noticeShown() == nil, "no line yet")
         assert(text(row(TARGET) .. "/Value") == tostring(TARGET_START) .. "/100", "Zuoying's strength: " .. text(row(TARGET) .. "/Value"))
@@ -180,46 +180,46 @@ local ok, failure = pcall(function()
     elseif STEP == "PICK" then
         local id = TARGET
         click(row(id) .. "/Pick")
-        assert(ui._T.selected == id and ui:Ui("Confirm").Enable, "the pick opened the confirmation")
+        assert(_FactionWarMapSession:View().selected == id and ui:Ui("Confirm").Enable, "the pick opened the confirmation")
         assert(noticeShown() == nil, "a new pick shows no line")
         assert(text("Confirm/Window/Title") == "進攻 " .. name(id) .. "？", "the title: " .. text("Confirm/Window/Title"))
         log("[VRF][TargetInvalidate] " .. STEP .. " PASS target=" .. text("Confirm/Window/Target") .. " origin=" .. text("Confirm/Window/Origin"))
     elseif STEP == "STRENGTH_SEEN" then
         assert(await(function() return text("Confirm/Window/Target") == "目標城 " .. name(TARGET) .. "　" .. strengthText(TARGET_START - 20) end, 100), "the open window follows the other match: " .. text("Confirm/Window/Target"))
-        assert(ui:Ui("Confirm").Enable and ui._T.selected == TARGET, "the window stayed open on the same pick")
+        assert(ui:Ui("Confirm").Enable and _FactionWarMapSession:View().selected == TARGET, "the window stayed open on the same pick")
         assert(text("Confirm/Window/Origin") == "出發城 " .. name(ORIGIN) .. "　" .. strengthText(ORIGIN_START), "the departure line is unchanged: " .. text("Confirm/Window/Origin"))
         assert(text(row(TARGET) .. "/Value") == tostring(TARGET_START - 20) .. "/100", "the list follows")
-        assert(ui._T.relistsOutstanding == 0 and noticeShown() == nil, "no new list was asked for and no line is shown")
+        assert(not _FactionWarMapSession:View().refreshing and noticeShown() == nil, "no new list was asked for and no line is shown")
         onlyPickable({ TARGET, OTHER })
         log("[VRF][TargetInvalidate] STRENGTH_SEEN PASS " .. text("Confirm/Window/Target"))
     elseif STEP == "TARGET_GONE" then
         local line = name(TARGET) .. " 已不能進攻"
         assert(await(function() return noticeShown() == line end, 100), "the side panel says Zuoying can no longer be attacked: " .. tostring(noticeShown()))
-        assert(not ui:Ui("Confirm").Enable and ui._T.selected == nil, "the confirmation window closed")
-        assert(ui._T.open and ui:Ui("Overlay").Enable and ui._T.mode == "select" and not ui:Ui("Message").Enable, "the map stays open in selection mode, with no message window")
-        assert(await(function() return ui._T.relistsOutstanding == 0 end, 50), "the relist is answered")
+        assert(not ui:Ui("Confirm").Enable and _FactionWarMapSession:View().selected == nil, "the confirmation window closed")
+        assert(_FactionWarMapSession:View().open and ui:Ui("Overlay").Enable and _FactionWarMapSession:View().mode == "select" and not ui:Ui("Message").Enable, "the map stays open in selection mode, with no message window")
+        assert(await(function() return not _FactionWarMapSession:View().refreshing end, 50), "the relist is answered")
         onlyPickable({ OTHER })
         assert(text(row(TARGET) .. "/Owner") == "A 方" and text(row(TARGET) .. "/Value") == "100/100", "Zuoying's row shows the new owner and the refilled strength")
         log("[VRF][TargetInvalidate] TARGET_GONE PASS line=" .. noticeShown())
     elseif STEP == "REFUSED" then
         -- The list on screen is stale (Zuoying is A's in the table, nothing announced): the server must refuse the attack.
-        assert(ui._T.selected == TARGET and ui:Ui("Confirm").Enable, "Zuoying is still picked")
+        assert(_FactionWarMapSession:View().selected == TARGET and ui:Ui("Confirm").Enable, "Zuoying is still picked")
         click("Confirm/Window/Yes")
-        assert(ui._T.pending and text("Confirm/Window/Status") == "正在加入配對…", "the window waits: " .. text("Confirm/Window/Status"))
+        assert(_FactionWarMapSession:View().pending and text("Confirm/Window/Status") == "正在加入配對…", "the window waits: " .. text("Confirm/Window/Status"))
         local line = name(TARGET) .. " 已不能進攻"
         assert(await(function() return noticeShown() == line end, 100), "the refusal closed the window and named the town: " .. tostring(noticeShown()))
-        assert(not ui._T.pending and not ui:Ui("Confirm").Enable and ui._T.selected == nil, "nothing waits any more")
-        assert(await(function() return ui._T.relistsOutstanding == 0 end, 100), "the list was asked for again and answered")
-        assert(ui._T.open and not ui:Ui("Message").Enable, "the map stays open, no message window")
-        assert(noticeShown() == line and ui._T.noticeKind == "REFUSED", "the line stays while Zuoying is not a target")
+        assert(not _FactionWarMapSession:View().pending and not ui:Ui("Confirm").Enable and _FactionWarMapSession:View().selected == nil, "nothing waits any more")
+        assert(await(function() return not _FactionWarMapSession:View().refreshing end, 100), "the list was asked for again and answered")
+        assert(_FactionWarMapSession:View().open and not ui:Ui("Message").Enable, "the map stays open, no message window")
+        assert(noticeShown() == line and _FactionWarMapSession:View().noticeKind == "REFUSED", "the line stays while Zuoying is not a target")
         onlyPickable({ OTHER })
         assert(ui._T.mapName == ORIGIN and not _FactionWarAttack:IsEngaged(real().PlayerComponent.UserId), "nothing was queued and the player did not move")
         log("[VRF][TargetInvalidate] REFUSED PASS line=" .. line .. "; the server logs queue refused ... reason=INVALID")
     elseif STEP == "LIST_BACK" then
         -- After REFUSED (step 9) the prompt stays although Zuoying is listed again: the server said no to 是 and that is not undone by a new list.
         -- After TARGET_GONE (step 14) the relist that lists the town again clears the line.
-        local refused = ui._T.noticeKind == "REFUSED"
-        assert(await(function() return ui:Ui(row(TARGET) .. "/Pick").Enable and ui._T.relistsOutstanding == 0 end, 100), "the restored board lists Zuoying again")
+        local refused = _FactionWarMapSession:View().noticeKind == "REFUSED"
+        assert(await(function() return ui:Ui(row(TARGET) .. "/Pick").Enable and not _FactionWarMapSession:View().refreshing end, 100), "the restored board lists Zuoying again")
         local expected = refused and name(TARGET) .. " 已不能進攻" or nil
         assert(noticeShown() == expected, "the line is " .. tostring(expected) .. ": " .. tostring(noticeShown()))
         onlyPickable({ TARGET, OTHER })
@@ -228,13 +228,13 @@ local ok, failure = pcall(function()
     elseif STEP == "ORIGIN_SEEN" then
         local line = "這座城已不屬於你的陣營"
         assert(await(function() return noticeShown() == line end, 100), "the side panel says the departure town is no longer the player's faction's: " .. tostring(noticeShown()))
-        assert(not ui:Ui("Confirm").Enable and ui._T.selected == nil and not ui._T.pending, "the confirmation window closed")
-        assert(ui._T.open and ui:Ui("Overlay").Enable and ui._T.mode == "select" and not ui:Ui("Message").Enable, "the map stays open, no message window")
+        assert(not ui:Ui("Confirm").Enable and _FactionWarMapSession:View().selected == nil and not _FactionWarMapSession:View().pending, "the confirmation window closed")
+        assert(_FactionWarMapSession:View().open and ui:Ui("Overlay").Enable and _FactionWarMapSession:View().mode == "select" and not ui:Ui("Message").Enable, "the map stays open, no message window")
         onlyPickable({})
         log("[VRF][TargetInvalidate] ORIGIN_SEEN PASS line=" .. line .. "; the server then sends the player to the capital (landing CHECK)")
     elseif STEP == "CLOSE" then
         click("Overlay/Window/Close")
-        assert(not ui._T.open and not ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is closed")
+        assert(not _FactionWarMapSession:View().open and not ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is closed")
         assert(noticeShown() == nil and not ui:BlocksInteraction(), "the line is gone and the NPCs answer again")
         log("[VRF][TargetInvalidate] CLOSE PASS")
     else
