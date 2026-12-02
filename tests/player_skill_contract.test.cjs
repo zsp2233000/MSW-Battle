@@ -84,8 +84,8 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
     assert.match(keys, new RegExp(`KeyboardKey\\.Alpha${slot}[^\\n]*KeyboardKey\\.Keypad${slot}[^\\n]*self:Cast\\(${slot}\\)`), `the ${slot} key and its keypad key cast slot ${slot}`);
   }
   const cast = body(input, 'Cast');
-  assert.match(cast, /self:GetCastableSession\(\)/);
-  // Slot eligibility and the number of requests are exercised through PlayerSkillInput in player_skill_rules.lua.
+  assert.match(body(input, 'SendIntent'), /self:GetCastableSession\(\)/);
+  // Slot eligibility and the number of requests are exercised through PlayerSkillBarState in player_skill_rules.lua.
   assert.doesNotMatch(cast, /usesLeft|UsesLeft/, 'the press deducts nothing: the bar changes only when the server publishes');
   const gate = body(input, 'GetCastableSession');
   for (const term of ['RequireMatchedFormations', 'session.Phase ~= "BATTLE"', 'session.Result ~= ""', 'ParticipantSide(player.PlayerComponent.ProfileCode) == ""']) {
@@ -95,7 +95,7 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(KeyDownEvent/, 'the key is released with the session');
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ButtonClickEvent/, 'and the buttons too');
   assert.match(body(input, 'OnUpdate'), /SetBarEnabled\(session ~= nil\)/);
-  assert.match(body(input, 'OnUpdate'), /self:Refresh\(session\)/);
+  assert.match(body(input, 'OnUpdate'), /self:Refresh\(session,/);
 });
 
 test('the authored bar is four equal touch-sized nested slots at the bottom with tray, aim banner and tooltip, only buttons take clicks, and the script points at the bar', () => {
@@ -166,7 +166,7 @@ test('the existing Maker sync fields carry the skill bar snapshot and only the s
     assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
   }
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PublishSkillState\(/);
-  assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method void Refresh\(/);
+  assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method table Refresh\(/);
   // Side routing, resync, and HUD behavior are covered through the real Lua modules in player_skill_session_rules.lua.
 });
 
@@ -177,8 +177,7 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
     assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: aim glow behind button, icon, cover, then badges/labels, the countdown last`);
   }
   const input = source(INPUT);
-  const hide = body(input, 'SetBarEnabled');
-  assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}/, 'a press cannot use a hidden bar’s previous views');
+  // Match changes and hidden-bar input are covered through the public rules interface.
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
   const session = source(SESSION);
@@ -206,14 +205,14 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.doesNotMatch(body(caster, 'IsInsideCircle'), /Size|Bound|Collider|Sprite/, 'the picture never decides a hit');
 
   const input = source(INPUT);
-  const aim = source('RootDesk/MyDesk/Combat/PlayerSkillAim.mlua');
-  assert.match(body(aim, 'Preview'), /session:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
+  const rules = source('RootDesk/MyDesk/Combat/PlayerSkillBarState.mlua');
+  assert.match(body(rules, 'JudgePoint'), /battle\.session:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
   // Request count, timeout and stale replies are exercised through the Lua interfaces, not by pinning assignment order.
   const touch = body(input, 'HandleScreenTouch');
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
   assert.match(touch, /self:ConfirmWorldPoint\(world,/);
-  assert.match(body(input, 'ConfirmWorldPoint'), /session:RequestCastPlayerSkillAt\(action\.slot, action\.x, action\.y, action\.serial\)/);
+  assert.match(body(input, 'PresentResult'), /session:RequestCastPlayerSkillAt\(request\.slot, request\.x, request\.y, request\.serial\)/);
   assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');
   const keys = body(input, 'HandleKey');
