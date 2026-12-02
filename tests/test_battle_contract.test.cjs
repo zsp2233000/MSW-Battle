@@ -22,6 +22,7 @@ test('testbattle.map clones RectTile terrain as an isolated instance map without
 
   assert.equal(bInfo.TileMapMode, 1);
   assert.equal(bInfo.IsInstanceMap, true);
+  assert.equal(battle.build().Usage, 1, 'Maker-registered instance map can be used by CreateInstanceRoom');
   assert.equal(bInfo.tileCount, tInfo.tileCount);
   assert.equal(battle.getTiles().length, template.getTiles().length);
 
@@ -119,7 +120,7 @@ test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms
   const flow = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
   assert.match(body(flow, 'IsBusyForUser'), /self\._T\.records/);
   assert.match(body(flow, 'PlaceAtLogin'), /_TestBattleService:ConsumeLobbyReturn\(userId\)/);
-  for (const name of ['Recover', 'RequestStatus']) {
+  for (const name of ['Recover', 'RequestStatus', 'ReturnForUser']) {
     assert.match(body(flow, name), /_RoomService:IsInstanceRoom\(\) and self:MatchMap\(\) == nil/, `${name} ignores non-match instance rooms`);
   }
   const landing = read('RootDesk/MyDesk/Formations/FactionWarLanding.mlua');
@@ -141,7 +142,7 @@ test('GM panel exposes the test battle entry with full status text, styling, and
   assert.match(body(panel, 'EnterTestBattle'), /_TestBattleService:RequestEnterTestBattle\(\)/);
   assert.match(body(panel, 'ObserveTestBattle'), /status == "NOT_GM"/);
   assert.match(body(panel, 'EnterTestBattle'), /self:ShowTestBattleStatus\("TEST_BATTLE_ENTERING"\)/);
-  assert.doesNotMatch(body(panel, 'ShowTestBattleStatus'), /self:Render\(/, 'banner update preserves open GM save view');
+  assert.doesNotMatch(body(panel, 'ShowTestBattleStatus'), /self:Render\(|self\._T\.status\s*=/, 'entry banner does not change the maintenance view or its status');
 
   const textSrc = read('RootDesk/MyDesk/GM/GMPanelText.mlua');
   const styleSrc = read('RootDesk/MyDesk/GM/GMPanelStyle.mlua');

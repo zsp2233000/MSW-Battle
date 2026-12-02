@@ -9,7 +9,12 @@
   1. `server_main` 執行 [`test_battle_runtime_probe.lua`](test_battle_runtime_probe.lua)（核對 GM／非 GM 判定、待命資格、SharedMemory 雙房隔離與暫存清理，期待 `[VRF][TestBattleProbe] PASS … CLEANUP_PASS`）。
   2. `client` 執行 [`test_battle_client_runtime_probe.lua`](test_battle_client_runtime_probe.lua)（`STEP = 'LOBBY'`，期待 `LOBBY_PASS`），接著由 GM 面板點擊「測試戰場」進房。
   3. 進入 `testbattle` 實例房後，於 `server_instance_<roomKey>` 執行 [`test_battle_room_runtime_probe.lua`](test_battle_room_runtime_probe.lua)（期待 `[VRF][TestBattleRoomProbe] PASS …`），於 `client` 執行 `test_battle_client_runtime_probe.lua`（`STEP = 'BATTLE'`，期待 `BATTLE_PASS`），最後點擊右上「離開測試戰場」核對返回落點與場次回收。
-- **尚未執行／發佈後驗收限制**：本輪因無連線 Maker MCP，上述三個 Maker 探針尚未於 Maker Play 實跑。**Maker Play 驗證不可取代已發布世界的冒煙驗收**——發布版 GM 身分判定、非 GM 看不見入口與直接送進場請求被拒，須於發布後以實機冒煙驗收確認。
+- **本次結果**：Fengari `ALL_TEST_BATTLE_RULES_PASSED`；10 個相關契約套件 87/87，全套 331/333（`target_select_contract` 觸控尺寸、`worldmap_fullscreen_contract` 重建一致性為下方記錄的既有失敗）。
+- **Maker Play 實測**：先開啟並儲存 `testbattle.map`，使 Maker 將 instance map 的 `Usage` 登記為 1；未登記時 `CreateInstanceRoom` 會報 `LEA-3002`。Refresh 後 Build 0 Error，僅既有的 `ColoredConclusion`／`IsValidTouch` 警告；最後一輪 Play 0 runtime Error，左營互動元件有 `LWA-3019` 警告。
+  - `TestBattleProbe`：SharedMemory 兩筆獨立資料寫入／讀回，`PASS … CLEANUP_PASS`。虛擬非 GM 由伺服器判為 `NOT_GM`，以測試工具送入房間後也被驅離，原 GM 仍可正常離場。
+  - `LOBBY_PASS`、`BATTLE_PASS` 與 `TestBattleRoomProbe PASS`：對實際綁定的 GM 入口和離場按鈕送出 `ButtonClickEvent`，分別從左營及遊戲大廳進入空的 `DEPLOYMENT` 房間。兩次都回原地、離場 HUD 隱藏、房間與暫存鍵回收；大廳返回不覆寫已存的左營落點，不建立配對或交接票券。
+  - 舊入口及正式配對返回請求未造成轉場，隊伍編輯的進場請求回 `TEST_BATTLE_IN_EDITOR`，忙碌探針回 `TEST_BATTLE_MATCH_BUSY`。拒絕提示不改變已開啟的存檔表格及 `HISTORY_READY` 審計狀態。Maker 已停止 Play。
+- **驗證限制**：雙 GM 並行隔離、失城改回主城、暫時讀不到城鎮時留房重試，以及返回標記不重複使用，均有離線規則覆蓋；Maker 使用一個已授權 GM，未驗兩個實際 GM 同時入場或實體滑鼠點擊。**Maker Play 驗證不可取代已發布世界的冒煙驗收**——發布版 GM 身分判定、非 GM 看不見入口與直接送進場請求被拒，須於發布後以實機冒煙驗收確認。
 
 ## 左營水岸地圖（#143）
 
