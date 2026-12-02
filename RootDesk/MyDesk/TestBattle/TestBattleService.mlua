@@ -12,6 +12,7 @@ script TestBattleService extends Logic
         self._T.nextSeq = 0
         self._T.entering = {}
         self._T.lobbyReturns = {}
+        log("[VRF][TestBattle] service ready")
     end
 
     @ExecSpace("ServerOnly")
@@ -59,7 +60,7 @@ script TestBattleService extends Logic
     method table ValidateEnter(string userId)
         -- Enforce server GM identity, standby map eligibility, and zero active queues/edits/battles.
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or player.PlayerComponent == nil then
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then
             return { ok = false, status = "NOT_GM" }
         end
         local profile = player.PlayerComponent.ProfileCode or ""

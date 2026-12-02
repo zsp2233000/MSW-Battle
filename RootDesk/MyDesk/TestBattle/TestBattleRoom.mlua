@@ -20,7 +20,16 @@ script TestBattleRoom extends Component
         self.OwnerUserId = ""
         self.OriginMap = ""
         self.SessionState = ""
+        log("[VRF][TestBattleRoom] ready")
         self:EnsureSessionLoaded()
+    end
+
+    @ExecSpace("ServerOnly")
+    method any SharedMemory()
+        -- Return the room-shared memory handle when available for cross-room session metadata.
+        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+        if code ~= SharedMemoryResultCode.OK then return nil end
+        return mem
     end
 
     @ExecSpace("ServerOnly")
@@ -52,9 +61,9 @@ script TestBattleRoom extends Component
         -- Guard HandleUserEnterEvent and RequestLeave against the GetVariableAndWait suspension window in OnBeginPlay.
         if self._T.sessionLoaded == true then return end
         if self._T.loadingSession == true then
-            for _ = 1, 20 do
+            for _ = 1, 200 do
                 wait(0.05)
-                if self._T.sessionLoaded == true then return end
+                if not self._T.loadingSession or self._T.sessionLoaded == true then return end
             end
             return
         end
@@ -107,8 +116,8 @@ script TestBattleRoom extends Component
         -- Read and validate room ownership metadata stored by TestBattleService in room-scoped shared memory.
         local key = "session:" .. roomKey
         for attempt = 1, self.MaxSessionReadAttempts do
-            local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
-            if code == SharedMemoryResultCode.OK and mem ~= nil then
+            local mem = self:SharedMemory()
+            if mem ~= nil then
                 local result = mem:GetVariableAndWait(key)
                 if result ~= nil and result.Code == SharedMemoryResultCode.OK and result.Info ~= nil and result.Info.Value ~= "" then
                     local data = _HttpService:JSONDecode(result.Info.Value)
@@ -138,7 +147,7 @@ script TestBattleRoom extends Component
         if self._T.session == nil or self._T.reclaimed == true then return false end
         if userId ~= self._T.session.ownerUserId then return false end
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or player.PlayerComponent == nil then return false end
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return false end
         local profile = player.PlayerComponent.ProfileCode or ""
         return _GMCommandService:IsGM(profile)
     end
@@ -199,8 +208,8 @@ script TestBattleRoom extends Component
         local session = self._T.session
         if session == nil then return end
         local key = "lobbyReturn:" .. session.ownerUserId
-        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
-        if code == SharedMemoryResultCode.OK and mem ~= nil then
+        local mem = self:SharedMemory()
+        if mem ~= nil then
             if active then
                 mem:SetVariableAndWait(key, session.sessionId)
             else
@@ -225,8 +234,8 @@ script TestBattleRoom extends Component
         self._T.reclaimed = true
         local roomKey = (self._T.session ~= nil and self._T.session.roomKey) or (_RoomService.RoomKey or "")
         if roomKey ~= "" then
-            local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
-            if code == SharedMemoryResultCode.OK and mem ~= nil then
+            local mem = self:SharedMemory()
+            if mem ~= nil then
                 mem:DeleteVariableAndWait("session:" .. roomKey)
             end
         end
