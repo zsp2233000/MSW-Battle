@@ -1,5 +1,14 @@
 # Battle verification
 
+## 左營水岸地圖（#143）
+
+- 離線：`node --test tests/faction_war{,_attack,_lobby_npc}_contract.test.cjs`（14 項）。地圖契約比對實例的局部立足點與世界座標連鎖，檢查 `Models/Terrain/`、出生／抵達、互動高度、靜態素材與前景排序。[素材清單](fixtures/zuoying_sprites.json) 的 33 筆圖素已透過官方資源 API 核對為 `sprite`，不含既有四城共用 NPC／傳送門。
+- Maker：單一測試玩家（驗排隊需有有效的出戰隊伍），Refresh → 確認 Build Console 無 Error → Play。若本機測試存檔已記錄 A 方左營，先用 `ARRIVED` 驗證登入；站在橋心時可用 `try_reconnect` 再驗。執行 [`zuoying_waterfront_runtime_probe.lua`](zuoying_waterfront_runtime_probe.lua) 的 `SETUP`（`server_main`）及 `FRONTLINE`（`client`），應在 `(0,-0.149)` 著地。探針使用隔離陣營、最後城鎮、國戰盤面及票券存檔；不加入其他玩家，完成或中止時若仍排隊先 `CANCEL`，再 `CLEANUP`，看到 PASS 才停止 Play。
+- 鼓山仍屬 B 方時，按 M 跑 `VIEW`；到 `WarNpc` 按 E 跑 `SELECT_OPEN`。兩步都核對楠梓—左營單色連線及左營—鼓山等分的藍紅拔河條。到 `LobbyNpc` 按 E 跑 `LOBBY_OPEN`，確認遊戲大廳隊伍介面。走到西門 `WEST` 後按 E 往返楠梓，查看 `ARRIVED`。再次在 `WarNpc` 按 E、執行 `QUEUE`，可步行至任一門；按 E 應留在左營並顯示排隊專用離城提示（`LOCKED`）。`CANCEL` 後才執行 `ALLY_EAST` 將鼓山改為 A 方，到東門跑 `EAST` 後按 E 往返鼓山及跑 `ARRIVED`。兩門的距離檢查都不需要跳躍。
+- 在 `FALL` 前執行 `RETURN_LANDING` 可驗證靜態房復原落點；站在東門附近執行 `FALL` 可驗失守撤回楠梓。戰後跨房另用本文件 #141 `GUARD` 的隔離 fixture：進房後、結算前在 `server_instance_<matchKey>` 套用同一組測試資料鍵，等自然 `RESULT` 再呼叫正式 `ReturnForUser`。本機玩家實測自然戰敗並回到 `(0,-0.149)` 著地，fixture `PASS GUARD CLEANUP`。新登入、`try_reconnect`、兩門往返、排隊離城鎖、東岸失城撤離與 `x=14.600` 邊界著地也已跑過。Build 0 Error，正式流程未觀察到新增錯誤；西門一次測試因站得太遠，靠近後通過。未驗發布環境。
+- 實機畫面：[西側廟埕](../docs/evidence/issue143/west.png) · [中央雙塔與湖心亭](../docs/evidence/issue143/central.png) · [東側水岸](../docs/evidence/issue143/east.png) · [欄杆上方的名牌](../docs/evidence/issue143/foreground.png)。背景底層沿用城鎮原有的 Maker 範本 `794ad8421e2543d8a6d2c70307637450`，關閉捲動；可見夕照是另置的官方靜態天空圖素。虎塔前用原生石獸與虎紋飾牌呈現，非寫實虎雕。保留原移速，中央步行到門約 6 秒，非規格估算的 3.5 秒。
+- 全套 `node --test tests/*.test.cjs`：325 通過、兩個既有失敗：`target_select_contract` 的觸控尺寸、`worldmap_fullscreen_contract` 的重建一致性；同兩項已在未修改的 `main` 重現。
+
 GM 面板 #85: [editing, audit and Maker probe guide](../docs/Issue-85-GM-Panel.md). Require the server PASS, the connected client PASS after both conflict choices, and the fixture's `MODE='CLEANUP'` PASS.
 
 GM 面板 #84: [execution guide and manual checklist](../docs/Issue-84-GM-Panel.md). Run `gm_panel_runtime_probe.lua` in `server_main`, set up `gm_panel_ui_fixture.lua`, run `gm_panel_ui_client_runtime_probe.lua` in `client`, then always rerun the fixture with `CLEANUP=true`. Require each terminal PASS and the fixture's CLEANUP_PASS before stopping Play. `gm_panel_contract.test.cjs` covers permissions, sender identity, published availability and UI bindings.
