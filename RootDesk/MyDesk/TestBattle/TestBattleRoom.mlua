@@ -1,0 +1,290 @@
+@Component
+script TestBattleRoom extends Component
+
+    property string SharedMemoryName = "TestBattle"
+    property integer MaxSessionReadAttempts = 5
+    @Sync property string OwnerUserId = ""
+    @Sync property string SessionState = ""
+    @Sync property string OriginMap = ""
+
+    @ExecSpace("ServerOnly")
+    method void OnBeginPlay()
+        -- Bind this instance room exclusively to the authorized GM session metadata and prepare an empty BattleSession.
+        self._T.session = nil
+        self._T.leaving = false
+        self._T.reclaimed = false
+        self._T.sessionLoaded = false
+        self._T.loadingSession = false
+        self._T.battleReady = false
+        self._T.ejectTimers = {}
+        self.OwnerUserId = ""
+        self.OriginMap = ""
+        self.SessionState = ""
+        self:EnsureSessionLoaded()
+    end
+
+    @ExecSpace("ServerOnly")
+    method any GetBattleSession()
+        -- Locate this room's BattleSession component on the map root.
+        return self.Entity:GetComponent("script.BattleSession")
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean EnsureBattleReady()
+        -- Retry BattleSession initialization once both BattleSession and TestBattleRoom finish OnBeginPlay.
+        if self._T.battleReady == true then return true end
+        if self._T.session == nil or self._T.reclaimed == true then return false end
+        local battle = self:GetBattleSession()
+        if not isvalid(battle) then return false end
+        if battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then
+            self._T.battleReady = true
+            return true
+        end
+        if battle:InitializeTestBattle() and battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then
+            self._T.battleReady = true
+            return true
+        end
+        return false
+    end
+
+    @ExecSpace("ServerOnly")
+    method void EnsureSessionLoaded()
+        -- Guard HandleUserEnterEvent and RequestLeave against the GetVariableAndWait suspension window in OnBeginPlay.
+        if self._T.sessionLoaded == true then return end
+        if self._T.loadingSession == true then
+            for _ = 1, 20 do
+                wait(0.05)
+                if self._T.sessionLoaded == true then return end
+            end
+            return
+        end
+        self._T.loadingSession = true
+        self._T.session = nil
+
+        if not _RoomService:IsInstanceRoom() then
+            self.SessionState = "UNAUTHORIZED"
+            self._T.sessionLoaded = true
+            self._T.loadingSession = false
+            return
+        end
+
+        local roomKey = _RoomService.RoomKey or ""
+        if roomKey == "" then
+            self.SessionState = "UNAUTHORIZED"
+            self._T.sessionLoaded = true
+            self._T.loadingSession = false
+            return
+        end
+
+        local session = self:LoadSession(roomKey)
+        if session == nil then
+            self.SessionState = "UNAUTHORIZED"
+            self._T.sessionLoaded = true
+            self._T.loadingSession = false
+            log("[VRF][TestBattleRoom] unauthorized room=" .. roomKey)
+            return
+        end
+
+        self._T.session = session
+        self.OwnerUserId = session.ownerUserId
+        self.OriginMap = session.originMap
+        self:EnsureBattleReady()
+        self.SessionState = "READY"
+        self._T.sessionLoaded = true
+        self._T.loadingSession = false
+        log("[VRF][TestBattleRoom] ready room=" .. roomKey .. " session=" .. session.sessionId .. " owner=" .. session.ownerUserId .. " origin=" .. session.originMap)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnUpdate(number delta)
+        -- Finish BattleSession initialization on subsequent ticks if BattleSession was still starting during OnBeginPlay.
+        if self._T.battleReady == true or self._T.session == nil or self._T.reclaimed == true then return end
+        self:EnsureBattleReady()
+    end
+
+    @ExecSpace("ServerOnly")
+    method any LoadSession(string roomKey)
+        -- Read and validate room ownership metadata stored by TestBattleService in room-scoped shared memory.
+        local key = "session:" .. roomKey
+        for attempt = 1, self.MaxSessionReadAttempts do
+            local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+            if code == SharedMemoryResultCode.OK and mem ~= nil then
+                local result = mem:GetVariableAndWait(key)
+                if result ~= nil and result.Code == SharedMemoryResultCode.OK and result.Info ~= nil and result.Info.Value ~= "" then
+                    local data = _HttpService:JSONDecode(result.Info.Value)
+                    if type(data) == "table"
+                        and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
+                        and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
+                        and type(data.originMap) == "string" and data.originMap ~= "" then
+                        return {
+                            sessionId = data.sessionId or "",
+                            roomKey = data.roomKey or roomKey,
+                            ownerUserId = data.ownerUserId,
+                            ownerProfile = data.ownerProfile,
+                            originMap = data.originMap,
+                            originRoomKey = data.originRoomKey or "",
+                        }
+                    end
+                end
+            end
+            if attempt < self.MaxSessionReadAttempts then wait(0.05) end
+        end
+        return nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsAuthorizedUser(string userId)
+        -- Require the active instance room owner to match both recorded ownerUserId and live GM identity.
+        if self._T.session == nil or self._T.reclaimed == true then return false end
+        if userId ~= self._T.session.ownerUserId then return false end
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.PlayerComponent == nil then return false end
+        local profile = player.PlayerComponent.ProfileCode or ""
+        return _GMCommandService:IsGM(profile)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void EjectUser(string userId)
+        -- Immediately remove unauthorized users or intruders from another GM's test room without touching room state.
+        self:ClearEjectTimer(userId)
+        local moved = _MatchTransfer:MoveToLobby(userId)
+        if moved then return end
+        self._T.ejectTimers[userId] = _TimerService:SetTimerOnce(function()
+            self._T.ejectTimers[userId] = nil
+            if isvalid(_UserService:GetUserEntityByUserId(userId)) then
+                _MatchTransfer:MoveToLobby(userId)
+            end
+        end, 0.25)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ClearEjectTimer(string userId)
+        -- Cancel pending ejection retries once an intruder leaves or disconnects.
+        if self._T.ejectTimers == nil then return end
+        local timerId = self._T.ejectTimers[userId]
+        if timerId ~= nil then
+            _TimerService:ClearTimer(timerId)
+            self._T.ejectTimers[userId] = nil
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserEnterEvent(UserEnterEvent event)
+        -- Admit only the owning GM of this test room; eject any intruder or non-GM immediately.
+        if not _RoomService:IsInstanceRoom() then return end
+        self:EnsureSessionLoaded()
+        if not self:IsAuthorizedUser(event.UserId) then
+            log("[VRF][TestBattleRoom] eject intruder user=" .. event.UserId)
+            self:EjectUser(event.UserId)
+            return
+        end
+        self:ClearEjectTimer(event.UserId)
+        self:EnsureBattleReady()
+        if not self._T.leaving then
+            self.SessionState = "READY"
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserLeaveEvent(UserLeaveEvent event)
+        -- Clean up intruder retry timers only; session reclaim waits for RequestLeave or room shutdown OnEndPlay.
+        self:ClearEjectTimer(event.UserId)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void WriteLobbyReturn(boolean active)
+        -- Mark or clear the one-shot lobby return exemption on both shared memory and the origin static room.
+        local session = self._T.session
+        if session == nil then return end
+        local key = "lobbyReturn:" .. session.ownerUserId
+        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+        if code == SharedMemoryResultCode.OK and mem ~= nil then
+            if active then
+                mem:SetVariableAndWait(key, session.sessionId)
+            else
+                mem:DeleteVariableAndWait(key)
+            end
+        end
+        local originRoom = session.originRoomKey ~= "" and session.originRoomKey or (_RoomService.StaticRoomKey or "")
+        if originRoom ~= "" then
+            local evt = TestBattleReturnEvent()
+            evt.UserId = session.ownerUserId
+            evt.SessionId = session.sessionId
+            evt.Destination = "formationlobby"
+            evt.Action = active and "MARK" or "CLEAR"
+            _RoomService:RequestSendEventToRoomAndWait(evt, originRoom)
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReclaimSession()
+        -- Release shared-memory room ownership and reset transient BattleSession state once leaving finishes or room ends.
+        if self._T.reclaimed == true then return end
+        self._T.reclaimed = true
+        local roomKey = (self._T.session ~= nil and self._T.session.roomKey) or (_RoomService.RoomKey or "")
+        if roomKey ~= "" then
+            local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+            if code == SharedMemoryResultCode.OK and mem ~= nil then
+                mem:DeleteVariableAndWait("session:" .. roomKey)
+            end
+        end
+        local battle = self:GetBattleSession()
+        if isvalid(battle) then battle:ResetRosterState() end
+        self.SessionState = "RECLAIMED"
+        log("[VRF][TestBattleRoom] reclaimed room=" .. roomKey)
+    end
+
+    @ExecSpace("Server")
+    method void RequestLeave()
+        -- Return the owning GM to formationlobby or their faction town/capital without modifying war or player saves.
+        local userId = senderUserId
+        if not _RoomService:IsInstanceRoom() or self._T.leaving == true or self._T.reclaimed == true then return end
+        self:EnsureSessionLoaded()
+        if not self:IsAuthorizedUser(userId) then return end
+
+        local session = self._T.session
+        local origin = session.originMap or "formationlobby"
+        self._T.leaving = true
+        self.SessionState = "LEAVING"
+
+        local moved = false
+        local destination = origin
+        if origin == "formationlobby" or not _FactionWar:IsTown(origin) then
+            destination = "formationlobby"
+            self:WriteLobbyReturn(true)
+            moved = _MatchTransfer:MoveToLobby(userId)
+            if not moved then
+                self:WriteLobbyReturn(false)
+            end
+        else
+            local landing = _FactionWarLanding:ResolveTownReturn(userId, session.ownerProfile, origin)
+            if landing ~= nil and type(landing.destination) == "string" and landing.destination ~= "" then
+                destination = landing.destination
+            end
+            moved = _MatchTransfer:MoveToTown(userId, destination)
+        end
+
+        if not moved then
+            self._T.leaving = false
+            self.SessionState = "LEAVE_FAILED"
+            log("[VRF][TestBattleRoom] leave failed user=" .. userId .. " destination=" .. destination)
+            return
+        end
+
+        log("[VRF][TestBattleRoom] leave user=" .. userId .. " origin=" .. origin .. " destination=" .. destination)
+        self:ReclaimSession()
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnEndPlay()
+        -- Clear all timers and ensure room metadata is reclaimed when the instance room shuts down.
+        for userId, timerId in pairs(self._T.ejectTimers or {}) do
+            _TimerService:ClearTimer(timerId)
+        end
+        self._T.ejectTimers = {}
+        self:ReclaimSession()
+    end
+
+end

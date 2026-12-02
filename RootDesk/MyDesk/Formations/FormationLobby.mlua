@@ -56,7 +56,7 @@ script FormationLobby extends Logic
         local inTown = _FactionWar:IsTown(player.CurrentMapName)
         -- Leaving the town, even into the editor, ends the town panel and gives the player their controls back.
         if self._T.townPanel and not inTown then self:CloseTownPanel() end
-        if player.CurrentMapName == "matchprobe" or (inTown and not self._T.townPanel) then
+        if player.CurrentMapName == "matchprobe" or player.CurrentMapName == "testbattle" or (inTown and not self._T.townPanel) then
             self.root:SetEnable(false)
             return
         end
@@ -67,7 +67,6 @@ script FormationLobby extends Logic
                 local slotId = self._T.lastLobbySlot > 0 and self._T.lastLobbySlot or (_FormationEditSession.Snapshot.editSlot or 1)
                 self:SelectLobbySlot(slotId, true)
             end)
-            self:Bind("Lobby/Legacy", function() self:Travel("template") end)
             self:Bind("Editor/Back", function() self:Run(_FormationEditSession:RequestReturnToLobby()) end)
             self:Bind("ReturnLobby", function() self:Run(_FormationEditSession:RequestReturnToLobby()) end)
             self:Bind("EditorControls/Toggle", function()
@@ -324,7 +323,6 @@ script FormationLobby extends Logic
         local dirty = view.dirty
         local edit = self:Ui("Lobby/Edit")
         if isvalid(edit) then edit.ButtonComponent.Enable = writable and not busy and view.confirmKind == "" end
-        self:SetButton("Lobby/Legacy", writable and not busy and view.confirmKind == "")
         local levelsFailed = state.levelLoadState == "ERROR"
         local needsRetry = view.needsRetry or levelsFailed
         local retryLabel = view.unconfirmed and "確認結果" or "重新讀取"

@@ -21,6 +21,7 @@ script FormationService extends Logic
         -- Use the current room's formal catalog, including isolated battle rooms without the static template.
         local map = _EntityService:GetEntityByPath("/maps/template")
         if not isvalid(map) then map = _EntityService:GetEntityByPath("/maps/matchprobe") end
+        if not isvalid(map) then map = _EntityService:GetEntityByPath("/maps/testbattle") end
         if not isvalid(map) then return nil end
         local catalog = map:GetComponent("MonsterCatalog")
         if not isvalid(catalog) or not catalog.IsLoaded or catalog.ErrorMessage ~= "" then return nil end
@@ -431,7 +432,8 @@ script FormationService extends Logic
     @ExecSpace("Server")
     method void RequestTravel(string destination)
         -- Limit destinations and derive the traveller from the RPC sender.
-        if destination ~= "formationlobby" and destination ~= "formationsim" and destination ~= "template" then return end
+        if destination ~= "formationlobby" and destination ~= "formationsim" then return end
+        if _RoomService:IsInstanceRoom() then return end
         local player = _UserService:GetUserEntityByUserId(senderUserId)
         if not isvalid(player) then return end
         local record = self:GetSession(senderUserId)
@@ -440,7 +442,7 @@ script FormationService extends Logic
             if record ~= nil then self:Publish(record) end
             return
         end
-        if player.CurrentMapName == "matchprobe" then return end
+        if player.CurrentMapName == "matchprobe" or player.CurrentMapName == "testbattle" then return end
         if destination ~= "formationsim" then
             local controller = player:GetComponent("PlayerControllerComponent")
             if isvalid(controller) then controller.Enable = true end
