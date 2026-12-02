@@ -41,7 +41,7 @@ test('every surface that names a town goes through StanceName / StanceTownName, 
   assert.match(input, /StanceName\(destination, "ally"\)/, 'the destination is the player\'s own');
   assert.match(source('RootDesk/MyDesk/Matchmaking/MatchFlowState.mlua'), /"返回 " \.\. \(context\.originLabel or context\.originName\)/, 'the failed-entry return button uses the coloured label');
   const map = uiMap;
-  for (const call of ['self:StanceTownName(town) .. " 已不能進攻"', 'self:StanceTownName(target) .. "，要改變目標', 'self:StanceTownName(target) .. "？"', '"出發城 " .. self:StanceTownName(self._T.origin)', '"目標城 " .. self:StanceTownName(target)']) {
+  for (const call of ['self:StanceTownName(town) .. " 已不能進攻"', 'self:StanceTownName(target) .. "，要改變目標', 'self:StanceTownName(target) .. "？"', '"出發城 " .. self:StanceTownName(self._T.view.origin)', '"目標城 " .. self:StanceTownName(target)']) {
     assert.ok(map.includes(call), `the map says ${call}`);
   }
   for (const file of ['Combat/BattleUIController.mlua', 'Matchmaking/AbsentResult.mlua']) {

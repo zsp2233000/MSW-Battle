@@ -1,0 +1,331 @@
+@Logic
+script FactionWarMapSession extends Logic
+
+    @ExecSpace("ClientOnly")
+    method void Reset()
+        self._T.state = { open = false, mode = "view", origin = "", targets = {}, pending = false,
+            noticeKind = "", noticeTown = "", relists = 0, zoom = 0, x = 0, y = 0, hover = "" }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table View()
+        local s = self._T.state
+        return { open = s.open, mode = s.mode, origin = s.origin, selected = s.selected, pending = s.pending,
+            note = s.note, noticeKind = s.noticeKind, noticeTown = s.noticeTown, message = s.message,
+            zoom = s.zoom, x = s.x, y = s.y, hover = s.hover, dragging = s.drag ~= nil,
+            refreshing = s.relists > 0, awaitingSelection = s.deadline ~= nil }
+    end
+
+    @ExecSpace("ClientOnly")
+    method string Interact(string kind, boolean localPlayer, number now, number timeout)
+        if not localPlayer then return "" end
+        self:Tick(now)
+        local s = self._T.state
+        if self:BlocksInteraction() then return "" end
+        if kind == "SELECT" then
+            -- An explicit press supersedes the old map's relist bookkeeping.
+            s.relists = 0
+            s.deadline = now + timeout
+        end
+        return kind
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean BlocksInteraction()
+        local s = self._T.state
+        return s.open or s.message == true or s.deadline ~= nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Tick(number now)
+        local s = self._T.state
+        if s.deadline == nil or now <= s.deadline then return false end
+        s.deadline = nil
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Open()
+        local s = self._T.state
+        if s.open or s.message then return false end
+        self:Reveal("view")
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Reveal(string mode)
+        local s = self._T.state
+        s.open, s.relists = true, 0
+        self:SetTargets(mode, {}, "")
+        self:SetNotice("", "")
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Close()
+        local s = self._T.state
+        if not s.open then return false end
+        s.open, s.remembered, s.drag, s.hover = false, true, nil, ""
+        self:SetTargets("view", {}, "")
+        self:SetNotice("", "")
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetTargets(string mode, table targets, string origin)
+        local s = self._T.state
+        local picks = {}
+        for _, target in ipairs(targets) do picks[target.town] = true end
+        s.mode, s.targets, s.origin = mode, picks, origin
+        if mode ~= "select" or (s.selected ~= nil and not picks[s.selected]) then
+            s.selected, s.pending, s.note = nil, false, nil
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetNotice(string kind, string town)
+        local s = self._T.state
+        s.noticeKind, s.noticeTown = kind, town
+    end
+
+    @ExecSpace("ClientOnly")
+    method table SelectReply(string status, string origin, table targets, boolean sameTown, boolean showable)
+        -- The server subscribes READY replies before sending them. Unwatch a reply that cannot open a closed map.
+        local s = self._T.state
+        local relisted = s.relists > 0
+        if relisted then s.relists = s.relists - 1 end
+        s.deadline = nil
+        if status ~= "READY" then
+            if relisted and s.open and s.mode == "select" and (status == "NOT_OWNED" or status == "NO_TARGETS") then
+                local picked = s.selected
+                local previousOrigin = s.origin
+                self:SetTargets("select", {}, previousOrigin)
+                if status == "NOT_OWNED" then self:SetNotice("ORIGIN", "")
+                elseif picked ~= nil then self:SetNotice("TARGET", picked)
+                elseif s.noticeKind ~= "TARGET" and s.noticeKind ~= "REFUSED" then self:SetNotice("NO_TARGETS", "") end
+                return { kind = "EMPTY" }
+            end
+            local showMessage = sameTown and (not relisted or s.open)
+            local closed = false
+            if s.open and s.mode == "select" then closed = self:Close() end
+            return { kind = "REJECT", close = closed, showMessage = showMessage }
+        end
+        if not s.open and (relisted or not showable) then return { kind = "UNWATCH" } end
+        if not showable then return {} end
+        local wasOpen = s.open
+        local entering = not (wasOpen and s.mode == "select")
+        local focus = ""
+        if entering then
+            focus = not wasOpen and s.remembered and "IF_HIDDEN" or "ALWAYS"
+        elseif s.origin ~= origin then
+            focus = "ALWAYS"
+        end
+        if not wasOpen then self:Reveal("select") end
+        local picked = s.selected
+        self:SetTargets("select", targets, origin)
+        if picked ~= nil and s.selected == nil then self:SetNotice("TARGET", picked)
+        elseif s.noticeKind == "ORIGIN" or s.noticeKind == "NO_TARGETS" or (s.noticeKind == "TARGET" and s.targets[s.noticeTown]) then
+            self:SetNotice("", "")
+        end
+        return { kind = "READY", reveal = not wasOpen, focus = focus }
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Message(boolean visible)
+        local s = self._T.state
+        if (s.message == true) == visible then return false end
+        s.message = visible
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method string CrestState(string id)
+        local s = self._T.state
+        if s.mode ~= "select" then return "plain" end
+        if s.selected == id then return "selected" end
+        if s.targets[id] then return "selectable" end
+        return "dimmed"
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Pick(string id)
+        local s = self._T.state
+        if not s.open or s.message or s.mode ~= "select" or not s.targets[id] or s.selected ~= nil then return false end
+        s.selected, s.pending, s.note = id, false, nil
+        self:SetNotice("", "")
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Decline()
+        local s = self._T.state
+        if s.selected == nil or s.pending then return false end
+        s.selected, s.note = nil, nil
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method string Confirm()
+        local s = self._T.state
+        if s.selected == nil or s.pending then return "" end
+        s.pending, s.note = true, nil
+        return s.selected
+    end
+
+    @ExecSpace("ClientOnly")
+    method string AttackReply(string result)
+        local s = self._T.state
+        s.pending = false
+        if not s.open then return "" end
+        if result == "QUEUING" then
+            self:Close()
+            return "CLOSE"
+        elseif result == "INVALID" then
+            local dropped = s.selected
+            s.selected, s.note = nil, nil
+            if dropped ~= nil then self:SetNotice("REFUSED", dropped) end
+            s.relists = s.relists + 1
+            return "RELIST"
+        end
+        s.note = result == "ENGAGED" and "ENGAGED" or "UNAVAILABLE"
+        return "RENDER"
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean ObserveBoard(table towns, boolean pushed)
+        local s = self._T.state
+        local owners = {}
+        local relist = false
+        local compare = pushed and s.open and s.mode == "select" and s.owners ~= nil
+        for _, town in ipairs(towns) do
+            owners[town.id] = town.owner
+            if compare and s.owners[town.id] ~= nil and s.owners[town.id] ~= town.owner then relist = true end
+        end
+        s.owners = owners
+        if relist then s.relists = s.relists + 1 end
+        return relist
+    end
+
+    @ExecSpace("ClientOnly")
+    method number IconScale(number zoom)
+        return math.min(1, 0.12 + 0.13 * zoom)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean SetCamera(number zoom, number x, number y, table bounds)
+        local s = self._T.state
+        local limitX = math.max(0, (bounds.width * zoom - bounds.viewWidth) / 2)
+        local limitY = math.max(0, (bounds.height * zoom - bounds.viewHeight) / 2)
+        local changed = s.zoom ~= zoom
+        s.zoom = zoom
+        s.x, s.y = math.max(-limitX, math.min(limitX, x)), math.max(-limitY, math.min(limitY, y))
+        return changed
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Focus(table position, number zoom, table bounds)
+        return self:SetCamera(zoom, -position.x * zoom, -position.y * zoom, bounds)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean RestoreCamera(table bounds)
+        local s = self._T.state
+        if s.remembered and s.zoom >= 1 then return self:SetCamera(s.zoom, s.x, s.y, bounds) end
+        return self:SetCamera(1, 0, 0, bounds)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Zoom(table cursor, number steps, number factor, number maxZoom, table bounds)
+        local s = self._T.state
+        if not s.open or s.selected ~= nil or s.message or s.zoom < 1 then return false end
+        if math.abs(cursor.x) > bounds.viewWidth / 2 or math.abs(cursor.y) > bounds.viewHeight / 2 then return false end
+        local nextZoom = math.max(1, math.min(maxZoom, s.zoom * factor ^ math.max(-3, math.min(3, steps))))
+        if nextZoom == s.zoom then return false end
+        local ratio = nextZoom / s.zoom
+        return self:SetCamera(nextZoom, cursor.x + (s.x - cursor.x) * ratio, cursor.y + (s.y - cursor.y) * ratio, bounds)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean TownVisible(table position, number width, number height)
+        local s = self._T.state
+        return math.abs(s.x + position.x * s.zoom) <= width / 2 - 40
+            and math.abs(s.y + position.y * s.zoom) <= height / 2 - 40
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BeginDrag(number id, table point)
+        local s = self._T.state
+        if not s.open or s.selected ~= nil or s.message or s.drag ~= nil or id < -1 then return end
+        s.drag = { id = id, x = point.x, y = point.y, sx = point.sx, sy = point.sy, travel = 0, moved = false }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void MeasureTravel(table drag, number x, number y)
+        local dx, dy = x - drag.sx, y - drag.sy
+        drag.travel = math.max(drag.travel, dx * dx + dy * dy)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Drag(number id, table point, table bounds)
+        local s = self._T.state
+        local drag = s.drag
+        if not s.open or drag == nil or drag.id ~= id then return false end
+        self:MeasureTravel(drag, point.sx, point.sy)
+        local x, y = s.x, s.y
+        self:SetCamera(s.zoom, x + point.x - drag.x, y + point.y - drag.y, bounds)
+        drag.x, drag.y = point.x, point.y
+        local moved = x ~= s.x or y ~= s.y
+        drag.moved = drag.moved or moved
+        return moved
+    end
+
+    @ExecSpace("ClientOnly")
+    method table EndDrag(number id, number x, number y, number slop)
+        local s = self._T.state
+        local drag = s.drag
+        if drag == nil or drag.id ~= id then return {} end
+        s.drag = nil
+        self:MeasureTravel(drag, x, y)
+        return { click = drag.travel <= slop * slop, moved = drag.moved }
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean CanHit(boolean hover)
+        local s = self._T.state
+        return s.open and s.mode == "select" and s.selected == nil and not s.message and (not hover or s.drag == nil)
+    end
+
+    @ExecSpace("ClientOnly")
+    method string Hit(table point, table crests, table metrics)
+        -- Pick the nearest crest first (ordered ties); an ineligible crest still occludes one farther away.
+        if math.abs(point.x) > metrics.width / 2 or math.abs(point.y) > metrics.height / 2 then return "" end
+        local s = self._T.state
+        local radius = self:HitRadius(s.zoom, metrics.reach, metrics.minPixels, metrics.pixelsPerUnit)
+        local found, best = "", radius * radius
+        for _, crest in ipairs(crests) do
+            local dx, dy = point.x - (s.x + crest.x * s.zoom), point.y - (s.y + crest.y * s.zoom)
+            local distance = dx * dx + dy * dy
+            if distance <= best and (found == "" or distance < best) then found, best = crest.id, distance end
+        end
+        return s.targets[found] and found or ""
+    end
+
+    @ExecSpace("ClientOnly")
+    method number HitRadius(number zoom, number reach, number minPixels, number pixelsPerUnit)
+        return math.max(reach * self:IconScale(zoom), minPixels / pixelsPerUnit)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean SetHover(string id)
+        local s = self._T.state
+        if s.hover == id then return false end
+        s.hover = id
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method number FrontlineSplit(boolean aligned, table first, table second)
+        if not aligned or first.owner == second.owner then return 1 end
+        local total = first.strength + second.strength
+        return total > 0 and first.strength / total or 0.5
+    end
+end

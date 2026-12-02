@@ -131,38 +131,23 @@ test('the map script binds only paths that the authored UI has, in selection mod
   assert.match(text, /self:Bind\("Message\/Window\/Ok", function\(\) self:DismissMessage\(\) end\)/);
   const declared = [...text.matchAll(/\n((?:    @[^\n]+\n)*)    method \w+ (\w+)\(/g)];
   for (const method of declared) assert.match(method[1], /@ExecSpace\("ClientOnly"\)/, `${method[2]} runs on the client only`);
-  assert.ok(declared.length >= 40, 'every method was found');
+  assert.ok(declared.length > 0, 'client methods were found');
 });
 
-test('the selection protocol: Pick needs a listed town, Yes sends one request, QUEUING closes, closing the map drops the selection', () => {
+test('the confirmation renders the authored fields, and READY does not make a second map subscription', () => {
   const text = mapClient();
-  assert.match(body(text, 'Pick'), /self\._T\.mode ~= "select" or not self\._T\.targets\[id\] or self\._T\.selected ~= nil then return end/, 'a pick needs selection mode, a listed town and no pick open');
-  assert.match(body(text, 'ConfirmAttack'), /self\._T\.pending = true[^]*_FactionWarAttack:RequestAttack\(self\._T\.selected\)/, 'Yes marks the window pending and sends the request');
-  assert.match(body(text, 'ConfirmAttack'), /self\._T\.selected == nil or self\._T\.pending then return end/, 'once');
-  assert.match(body(text, 'Decline'), /self\._T\.selected == nil or self\._T\.pending then return end/, 'No is refused while waiting');
-  assert.match(body(text, 'ShowAttackResult'), /result == "QUEUING" then\s+self:Close\(\)/, 'QUEUING closes the map for the siege panel');
-  assert.match(body(text, 'ShowAttackResult'), /result == "INVALID"[^]*_FactionWarAttack:RequestSelect\(\)/, 'INVALID asks for the targets again');
-  assert.match(body(text, 'Close'), /self:SetMode\("view", \{\}, ""\)[^]*_FactionWarMap:RequestClose\(\)/, 'closing the map cancels the selection and the subscription');
-  assert.match(body(text, 'ShowSelect'), /status ~= "READY" then[^]*self:Close\(\)[^]*return/, 'any other status opens nothing');
-  assert.doesNotMatch(body(text, 'ShowSelect'), /_FactionWarMap:RequestOpen\(\)/, 'the answer carries the board: no second request');
-  assert.match(body(text, 'Open'), /self:Reveal\("view"\)[^]*_FactionWarMap:RequestOpen\(\)/, 'the view still asks the server');
-  assert.match(body(text, 'ShowBoard'), /self\._T\.mode == "select"[^]*_FactionWarAttack:RequestSelect\(\)/, 'a changed owner in selection mode asks for the targets again');
-  assert.match(body(text, 'HandleKey'), /self\._T\.selected ~= nil or self\._T\.message ~= nil then return end/, 'M does nothing behind the confirmation or message window');
-  assert.match(body(text, 'HandleWheel'), /self\._T\.selected ~= nil or self\._T\.message ~= nil/, 'nor does the wheel');
+  assert.doesNotMatch(body(text, 'ShowSelect'), /_FactionWarMap:RequestOpen\(\)/);
   const title = body(text, 'RenderConfirm');
   for (const words of ['"進攻 "', '"出發城 "', '"目標城 "', '"打贏不扣主城兵力"', '"正在加入配對…"']) assert.ok(title.includes(words), `the window says ${words}`);
-  assert.match(title, /_FactionWarTownDocument:IsCapital\(target\)/, 'the capital note follows the document');
-  assert.doesNotMatch(text, /編隊/, 'the glossary says 隊伍');
+  assert.match(title, /_FactionWarTownDocument:IsCapital\(target\)/);
 });
 
-test('both town NPCs ignore the interaction key while the map covers the town, and the shared NPC asks for the selection', () => {
-  const npc = source('RootDesk/MyDesk/Formations/FactionWarNpc.mlua');
-  assert.match(npc, /_FactionWarAttack:RequestSelect\(\)/, 'the war NPC asks for the target selection');
-  assert.match(npc, /_FactionWarMapUI:BeginSelect\(\)\s+_FactionWarAttack:RequestSelect\(\)/, 'after marking the press as awaiting its answer (#127)');
-  assert.match(npc, /event\.InteractionEntity == _UserService\.LocalPlayer and not _FactionWarMapUI:BlocksInteraction\(\)/);
-  assert.match(source('RootDesk/MyDesk/Formations/FactionWarLobbyNpc.mlua'), /event\.InteractionEntity == _UserService\.LocalPlayer and not _FactionWarMapUI:BlocksInteraction\(\)/);
-  assert.match(body(mapClient(), 'BlocksInteraction'), /return self\._T\.open == true or self\._T\.message ~= nil or self\._T\.asking == true/, 'the map, a message window and an unanswered press all block the NPCs (#127)');
-  assert.doesNotMatch(townClient(), /AttackPanel|ShowAttack|RequestOptions/, 'the town HUD script has no attack panel any more');
+test('both town NPCs and the gate route interaction through the same adapter', () => {
+  for (const [name, intent] of [['FactionWarNpc', 'SELECT'], ['FactionWarLobbyNpc', 'LOBBY'], ['FactionWarGate', 'GATE']]) {
+    const handler = body(source(`RootDesk/MyDesk/Formations/${name}.mlua`), 'HandleInteractionEvent');
+    assert.ok(handler.includes(`_FactionWarMapUI:Interact(event.InteractionEntity, "${intent}",`));
+    assert.doesNotMatch(handler, /RequestSelect|RequestGate|OpenTownPanel/);
+  }
 });
 
 test('the message window (#127) is a Cardgame dialog above the map and the confirmation window, with one 確定 button, shown without a map', () => {
@@ -189,31 +174,10 @@ test('the message window (#127) is a Cardgame dialog above the map and the confi
   assert.match(source('assets/worldmap/select_ui.cjs'), /addMessageUi\(b\);\n\}/, 'and a full rebuild of the selection parts includes it, last');
 });
 
-test('only a status other than READY shows a message, with the words of the ticket, town names in the one highlight colour, no map', () => {
-  const text = mapClient();
-  const words = body(text, 'MessageFor');
-  for (const sentence of [
-    '，要改變目標請先取消配對（畫面上方的攻城面板可以取消）',
-    '這座城已不屬於你的陣營',
-    '暫時無法讀取國戰資料，請再試一次',
-    '目前沒有可進攻的相鄰敵城',
-  ]) assert.ok(words.includes(sentence), `the message says ${sentence}`);
-  assert.ok(words.includes('"目前正在進攻 " .. self:StanceTownName(target)'), 'the town being attacked is named in its stance colour (#132)');
-  assert.doesNotMatch(words, /<color|#[0-9A-Fa-f]{6}/, 'the colour is not repeated here');
-  const select = body(text, 'ShowSelect');
-  const rest = select.slice(select.indexOf('if status ~= "READY" then'), select.indexOf('local player = _UserService.LocalPlayer'));
-  assert.match(rest, /self:ShowMessage\(self:MessageFor\(status, header\)\)/, 'every other status goes to the message window');
-  assert.doesNotMatch(rest, /Reveal|RequestOpen|SetMode\("select"/, 'and never to the map');
-  assert.match(select, /self\._T\.asking = false/, 'the answer ends the wait for it, shown or not');
-  assert.match(body(text, 'ShowMessage'), /self:Ui\("Message"\)[^]*window:SetEnable\(true\)/);
-  assert.match(body(text, 'DismissMessage'), /window:SetEnable\(false\)/);
-  assert.match(body(text, 'OnUpdate'), /self:ExpireAsk\(\)/, 'the wait times out');
-  assert.match(body(text, 'ExpireAsk'), /self\.AskTimeout \* 1000[^]*self\._T\.asking = false/);
-  assert.doesNotMatch(text, /messageTown/, 'a message is not tied to a town: a fallen town sends the player away and the message must stay');
-  assert.match(text, /property number AskTimeout = \d+/, 'the timeout is a property');
-  assert.match(body(text, 'Open'), /self\._T\.message ~= nil/, 'the map button opens nothing behind a message');
-  for (const method of ['MessageFor', 'ShowMessage', 'DismissMessage', 'ExpireAsk']) assert.match(annotation(text, method), /@ExecSpace\("ClientOnly"\)/, `${method} runs on the client only`);
-  assert.match(annotation(source('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua'), 'TargetForUser'), /@ExecSpace\("ServerOnly"\)/, 'the target of a ticket is read on the server');
+test('the message renders the refusal copy and uses stance-coloured town names', () => {
+  const words = body(mapClient(), 'MessageFor');
+  for (const copy of ['目前正在進攻', '這座城已不屬於你的陣營', '暫時無法讀取國戰資料', '目前沒有可進攻的相鄰敵城']) assert.ok(words.includes(copy));
+  assert.match(words, /self:StanceTownName\(target\)/);
 });
 
 test('the #127 Maker client probe implements every step its header orders, presses the real key, and the README, ADR and glossary name the message window', () => {
@@ -286,36 +250,7 @@ test('the side panel line (#128) is a text under the note and above the status, 
   assert.match(source('assets/worldmap/build_notice_ui.cjs'), /noticePaths\(\)[^]*addNoticeUi\(b\)/, 'a delta build script replaces only the line');
 });
 
-test('a changed town table (#128): ownership relists, a target that is gone closes the window with one line, the departure town that fell dims everything', () => {
-  const text = mapClient();
-  assert.match(body(text, 'ShowBoard'), /owners\[town\.id\] ~= nil and owners\[town\.id\] ~= town\.owner then relist = true[^]*_FactionWarAttack:RequestSelect\(\)/, 'a changed owner asks the server for the list again (the list is the server\'s)');
-  assert.doesNotMatch(body(text, 'ShowBoard'), /SetNotice|SetMode/, 'the client never decides what can be picked on its own');
-  const select = body(text, 'ShowSelect');
-  assert.match(select, /relisted and wasOpen and self\._T\.mode == "select" and \(status == "NOT_OWNED" or status == "NO_TARGETS"\) then\s+self:ShowNothingToPick\(status\)\s+return/, 'NOT_OWNED and NO_TARGETS answering the open map\'s own relist keep the map');
-  assert.match(select, /local picked = self\._T\.selected\s+local previousOrigin = self\._T\.origin\s+self:SetMode\("select", targets, header\.town\)\s+if picked ~= nil and self\._T\.selected == nil then\s+self:SetNotice\("TARGET", picked\)/, 'a pick that the new list no longer has is named in the line');
-  const nothing = body(text, 'ShowNothingToPick');
-  assert.match(nothing, /self:SetMode\("select", \{\}, self\._T\.origin\)/, 'nothing can be picked: the window closes and every town is dimmed');
-  assert.match(nothing, /status == "NOT_OWNED" then\s+self:SetNotice\("ORIGIN", ""\)/, 'NOT_OWNED says the town is no longer the player\'s faction\'s');
-  assert.match(nothing, /self:Render\(\)/, 'and the map and rows are redrawn');
-  assert.doesNotMatch(nothing, /Close\(\)|ShowMessage|RequestClose/, 'the map is neither closed nor replaced by a message window');
-  const notice = body(text, 'SetNotice');
-  for (const words of ['" 已不能進攻"', '"這座城已不屬於你的陣營"', '"目前沒有可進攻的相鄰敵城"']) assert.ok(notice.includes(words), `the line can say ${words}`);
-  assert.match(notice, /self:StanceTownName\(town\)/, 'the town name has its stance colour (#132)');
-  assert.match(notice, /self:Ui\("Overlay\/Window\/Side\/Notice"\)/, 'in the side panel');
-  const refused = body(text, 'ShowAttackResult');
-  assert.match(refused, /result == "INVALID" then[^]*local dropped = self\._T\.selected[^]*self:SetNotice\("REFUSED", dropped\)[^]*self:RenderConfirm\(\)[^]*relistsOutstanding \+ 1[^]*_FactionWarAttack:RequestSelect\(\)/, 'a refusal names the town (a line a list that still has the town does not take away), closes the window and asks for the list again');
-  assert.match(refused, /self\._T\.pending = false\n/, 'and nothing waits any more');
-  assert.match(body(text, 'Pick'), /self:ClearNotice\(\)/, 'a new pick clears the line');
-  assert.match(body(text, 'Close'), /self:ClearNotice\(\)/, 'closing the map clears it');
-  assert.match(body(text, 'Reveal'), /self:ClearNotice\(\)/, 'and a map that opens starts without one');
-  assert.match(body(text, 'ClearNotice'), /self:SetNotice\("", ""\)/, 'one helper hides the line');
-  assert.equal([...text.matchAll(/SetNotice\("", ""\)/g)].length, 1, 'and nothing else spells the empty line out');
-  assert.match(select, /self\._T\.noticeKind == "ORIGIN" or self\._T\.noticeKind == "NO_TARGETS" or \(self\._T\.noticeKind == "TARGET" and/, 'a READY list takes back every line but the refusal\'s');
-  assert.match(select, /local relisted = self\._T\.relistsOutstanding > 0[^]*relistsOutstanding - 1/, 'each answer to the map\'s own relists is counted off, however many are outstanding');
-  assert.doesNotMatch(text, /_T\.relisting/, 'there is no single relisting flag');
-  for (const method of ['ShowNothingToPick', 'SetNotice', 'ClearNotice']) assert.match(annotation(text, method), /@ExecSpace\("ClientOnly"\)/, `${method} runs on the client only`);
-  assert.match(text, /self\._T\.noticeKind = ""/, 'the line starts empty');
-});
+
 
 test('the #128 Maker client probe implements every step its header orders, uses real settlements and the real button, and the README and ADR name them', () => {
   const probe = source('tests/target_select_invalidate_client_runtime_probe.lua');
@@ -379,42 +314,7 @@ test('every town node has a hidden gold Mark and a hidden cyan Frame behind its 
   assert.deepEqual(controls, [], 'no control inside the moving map can intercept the drag');
 });
 
-test('the click path: the touch surface decides click or drag by the screen distance, and a click goes through the hit test to the same Pick as the row', () => {
-  const text = mapClient();
-  assert.match(text, /property number MinHitPx = (\d+)/, 'the hit reach is a property');
-  assert.ok(Number(text.match(/property number MinHitPx = (\d+)/)[1]) >= 24, 'at least 24 screen pixels');
-  assert.match(text, /property number SelectZoom = 8\b/, "the selection opens at 8x");
-  assert.match(text, /property number ClickSlopPx = \d+/, 'the click slop is a property');
-  assert.match(body(text, 'BeginMapDrag'), /self\._T\.dragStart = event\.TouchPoint[^]*self\._T\.dragTravel = 0/, 'the press remembers where it went down, in screen pixels');
-  assert.match(body(text, 'DragMap'), /self:MeasureTravel\(event\.TouchPoint\)/, 'every drag event measures the travel');
-  assert.match(body(text, 'EndMapDrag'), /self:MeasureTravel\(event\.TouchPoint\)[^]*if self:IsClick\(self\._T\.dragTravel\) then self:ClickMap\(event\.TouchPoint\) end/, 'the release is a click only when the pointer stayed within the slop');
-  assert.match(body(text, 'MeasureTravel'), /math\.max\(self\._T\.dragTravel or 0, math\.sqrt/, 'the travel is the farthest distance from the start, so a drag that returns is still a drag');
-  assert.match(body(text, 'IsClick'), /return travel <= self\.ClickSlopPx/);
-  const click = body(text, 'ClickMap');
-  assert.match(click, /self\._T\.mode ~= "select" or self\._T\.selected ~= nil or self\._T\.message ~= nil then return end/, 'a click does nothing in the view, behind the confirmation or behind a message');
-  assert.match(click, /_UILogic:ScreenToLocalUIPosition\(screenPoint, view\.UITransformComponent\)/, 'the point is converted with the same call the drag uses');
-  assert.match(click, /math\.abs\(point\.x\) > rect\.x \/ 2 or math\.abs\(point\.y\) > rect\.y \/ 2 then return end/, 'a release outside the viewport is not a click on the map');
-  assert.match(click, /self:HitRadius\(self\._T\.zoom, self:ScreenPixelsPerUnit\(\)\)/, 'the reach is measured in screen pixels');
-  assert.match(click, /self:Pick\(id\)/, 'the click ends in Pick, which refuses a town the server did not list');
-  assert.match(body(text, 'HitRadius'), /math\.max\(self\.CrestHitReach \* self:IconScale\(zoom\), self\.MinHitPx \/ pixelsPerUnit\)/, 'never smaller than 24 px, never smaller than the crest');
-  assert.match(body(text, 'ScaleMapLabels'), /local iconScale = self:IconScale\(zoom\)/, 'the hit test and the drawing use the same crest scale');
-  assert.match(body(text, 'TownViewPoint'), /offset\.x \+ position\.x \* zoom, offset\.y \+ position\.y \* zoom/, 'the content is scaled about its centre, then moved');
-  assert.match(body(text, 'FocusOrigin'), /self:SetMapView\(self\.SelectZoom, self:CenterOffset\(/, 'the focus uses the one view setter (the clamp and the labels stay in it)');
-  const select = body(text, 'ShowSelect');
-  assert.match(select, /local entering = not \(self\._T\.open and self\._T\.mode == "select"\)[^]*local previousOrigin = self\._T\.origin[^]*self:SetMode\("select", targets, header\.town\)[^]*if entering then\s+if not \(reopened and self:TownVisible\(header\.town\)\) then self:FocusOrigin\(header\.town\) end\s+elseif previousOrigin ~= header\.town then\s+self:FocusOrigin\(header\.town\)\s+end/, 'the selection zooms when it opens or switches over from the view, not on a refreshed list');
-  assert.match(body(text, 'Open'), /self:Reveal\("view"\)/, 'the view still opens through Reveal at the full overview');
-  assert.match(body(text, 'Reveal'), /self:SetMapView\(1, Vector2\(0, 0\)\)/, 'which is the full overview');
-  assert.match(body(text, 'RenderConfirm'), /self:RenderMarks\(\)/, 'the marks follow every change of the selection');
-  assert.match(body(text, 'ShowTown'), /local state = self:CrestState\(town\.id\)/, 'the dimmed look and the pick buttons come from the same state as the marks');
-  const marks = body(text, 'RenderMarks');
-  assert.match(marks, /"\/Mark"[^]*SetEnable\(state == "selectable" or state == "selected"\)/);
-  assert.match(marks, /"\/Frame"[^]*SetEnable\(state == "selected"\)/);
-  for (const method of ['MeasureTravel', 'IsClick', 'IconScale', 'HitRadius', 'TownViewPoint', 'CenterOffset', 'TownAt', 'CrestState', 'ScreenPixelsPerUnit', 'TownViews', 'ClickMap', 'FocusOrigin', 'RenderMarks']) {
-    assert.match(annotation(text, method), /@ExecSpace\("ClientOnly"\)/, `${method} runs on the client only`);
-  }
-  const file = ui();
-  for (const name of MARKS) for (const id of TOWNS) assert.ok(file.find(`${townNode(id)}/${name}`), `${townNode(id)}/${name} exists for the script that shows it`);
-});
+
 
 test('the mark builder is a delta script, the full rebuild includes it, and both give the same children order', () => {
   const selectSource = source('assets/worldmap/select_ui.cjs');

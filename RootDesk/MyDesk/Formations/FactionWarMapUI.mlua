@@ -42,34 +42,15 @@ script FactionWarMapUI extends Logic
     method void OnBeginPlay()
         -- Closed until the player opens it from a town; M toggles it like the button.
         self._T.bindings = {}
-        self._T.open = false
+        _FactionWarMapSession:Reset()
+        self:ReadSession()
         self._T.faction = ""
-        self._T.board = nil
         self._T.links = {}
         self._T.mapName = ""
         self._T.receivedAt = 0
         self._T.age = -1
         self._T.unavailable = false
-        self._T.zoom = 0
-        -- The view (zoom and offset) the player left the map with is kept in this client's memory and restored on the next opening; nothing is stored.
-        self._T.hasMemory = false
-        -- "view" (button or M, read only) or "select" (the NPC press: pick an adjacent enemy town). Selection state exists only in "select".
-        self._T.mode = "view"
-        self._T.targets = {}
-        self._T.origin = ""
-        self._T.selected = nil
-        self._T.pending = false
-        self._T.note = nil
-        -- The one line under the side panel's note that says why a target (or every town) can no longer be picked; see SetNotice.
-        self._T.noticeKind = ""
-        self._T.noticeTown = ""
-        -- How many select requests the open map made itself (INVALID, a changed owner) are still unanswered; see ShowSelect.
-        self._T.relistsOutstanding = 0
-        self._T.hover = ""
-        -- The NPC press is awaiting its answer (askedAt, in ms) / the message window is shown (its text and the town it answers for).
-        self._T.asking = false
-        self._T.askedAt = 0
-        self._T.message = nil
+        log("[VRF][FactionWarMap] interaction session ready")
         self._T.key = _InputService:ConnectEvent(KeyDownEvent, self.HandleKey)
         self._T.wheel = _InputService:ConnectEvent(MouseScrollEvent, self.HandleWheel)
     end
@@ -135,7 +116,7 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void HandleWheel(MouseScrollEvent event)
         -- Zoom at the cursor, but only while the cursor is inside the viewport.
-        if not self._T.open or self._T.selected ~= nil or self._T.message ~= nil or event.ScrollDelta == 0 then return end
+        if not self._T.view.open or self._T.view.selected ~= nil or self._T.view.message or event.ScrollDelta == 0 then return end
         local view = self:Ui(self.ViewPath)
         if not isvalid(view) then return end
         local screenPoint = _InputService:GetCursorPosition()
@@ -160,127 +141,53 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ZoomMapAt(Vector2 cursor, number steps)
-        -- Preserve the point under the pointer unless the artwork edge is reached.
-        if not self._T.open or self._T.zoom < 1 then return end
-        local rect = self:Ui(self.ViewPath).UITransformComponent.RectSize
-        if math.abs(cursor.x) > rect.x / 2 or math.abs(cursor.y) > rect.y / 2 then return end
-        local zoom = self._T.zoom
-        local delta = math.max(-3, math.min(3, steps))
-        local nextZoom = math.max(1, math.min(self.MaxZoom, zoom * self.WheelZoomFactor ^ delta))
-        if nextZoom == zoom then return end
-        local offset = self._T.mapOffset
-        local ratio = nextZoom / zoom
-        self:SetMapView(nextZoom, Vector2(cursor.x + (offset.x - cursor.x) * ratio,
-                                          cursor.y + (offset.y - cursor.y) * ratio))
+        local bounds = self:CameraBounds()
+        if bounds == nil then return end
+        local point = { x = cursor.x, y = cursor.y }
+        if not _FactionWarMapSession:Zoom(point, steps, self.WheelZoomFactor, self.MaxZoom, bounds) then return end
+        self:PaintCamera(true)
         if not self._T.wheelLogged then
             self._T.wheelLogged = true
-            log("[VRF][FactionWarMap] wheel zoom=" .. tostring(nextZoom))
+            log("[VRF][FactionWarMap] wheel zoom=" .. tostring(self._T.view.zoom))
         end
     end
 
     @ExecSpace("ClientOnly")
     method void BeginMapDrag(UITouchDownEvent event)
-        -- Capture a left click or a single finger that started on the map.
-        if not self._T.open or self._T.dragId ~= nil or event.TouchId < -1 then return end
-        local view = self:Ui(self.ViewPath)
-        self._T.dragId = event.TouchId
-        self._T.dragPoint = _UILogic:ScreenToLocalUIPosition(event.TouchPoint, view.UITransformComponent)
-        self._T.dragMoved = false
-        self._T.dragStart = event.TouchPoint
-        self._T.dragTravel = 0
+        local point = self:Pointer(event.TouchPoint)
+        if point ~= nil then _FactionWarMapSession:BeginDrag(event.TouchId, point) end
     end
 
     @ExecSpace("ClientOnly")
     method void DragMap(UITouchDragEvent event)
-        -- Measure movement in viewport pixels, independent of the zoom and actual screen resolution.
-        if not self._T.open or self._T.dragId ~= event.TouchId then return end
-        self:MeasureTravel(event.TouchPoint)
-        local view = self:Ui(self.ViewPath)
-        local point = _UILogic:ScreenToLocalUIPosition(event.TouchPoint, view.UITransformComponent)
-        local previous = self._T.dragPoint
-        local offset = self._T.mapOffset
-        self._T.dragPoint = point
-        self:SetMapView(self._T.zoom, Vector2(offset.x + point.x - previous.x, offset.y + point.y - previous.y))
-        self._T.dragMoved = self._T.dragMoved or offset.x ~= self._T.mapOffset.x or offset.y ~= self._T.mapOffset.y
+        local point = self:Pointer(event.TouchPoint)
+        local bounds = self:CameraBounds()
+        if point ~= nil and bounds ~= nil and _FactionWarMapSession:Drag(event.TouchId, point, bounds) then self:PaintCamera(false) end
     end
 
     @ExecSpace("ClientOnly")
     method void EndMapDrag(UITouchUpEvent event)
-        -- Release the captured pointer, including when the pointer is outside the viewport.
-        if self._T.dragId ~= event.TouchId then return end
-        self._T.dragId = nil
-        self:MeasureTravel(event.TouchPoint)
-        if self._T.dragMoved then log("[VRF][FactionWarMap] drag offset=" .. tostring(self._T.mapOffset)) end
-        if self:IsClick(self._T.dragTravel) then self:ClickMap(event.TouchPoint) end
+        local release = _FactionWarMapSession:EndDrag(event.TouchId, event.TouchPoint.x, event.TouchPoint.y, self.ClickSlopPx)
+        if release.moved then log("[VRF][FactionWarMap] drag offset=" .. tostring(Vector2(self._T.view.x, self._T.view.y))) end
+        if release.click then self:ClickMap(event.TouchPoint) end
     end
 
     @ExecSpace("ClientOnly")
-    method void MeasureTravel(Vector2 screenPoint)
-        -- The farthest the pointer has been from where it went down, in screen pixels: a press that returns to its start was still a drag.
-        local start = self._T.dragStart
-        if start == nil then return end
-        local dx = screenPoint.x - start.x
-        local dy = screenPoint.y - start.y
-        self._T.dragTravel = math.max(self._T.dragTravel or 0, math.sqrt(dx * dx + dy * dy))
-    end
-
-    @ExecSpace("ClientOnly")
-    method boolean IsClick(number travel)
-        -- Click or drag: a press that stayed within ClickSlopPx screen pixels.
-        return travel <= self.ClickSlopPx
+    method table Pointer(Vector2 screenPoint)
+        local view = self:Ui(self.ViewPath)
+        if not isvalid(view) then return nil end
+        local localPoint = _UILogic:ScreenToLocalUIPosition(screenPoint, view.UITransformComponent)
+        return { x = localPoint.x, y = localPoint.y, sx = screenPoint.x, sy = screenPoint.y }
     end
 
     @ExecSpace("ClientOnly")
     method number IconScale(number zoom)
-        -- Town icons grow slower than the map so the crests stay small in the overview and reach full size from about 7x.
-        return math.min(1, 0.12 + 0.13 * zoom)
-    end
-
-    @ExecSpace("ClientOnly")
-    method number HitRadius(number zoom, number pixelsPerUnit)
-        -- The click reach around a crest in UI units: at least MinHitPx screen pixels (any zoom, any screen density), never smaller than the drawn crest and its halo.
-        return math.max(self.CrestHitReach * self:IconScale(zoom), self.MinHitPx / pixelsPerUnit)
-    end
-
-    @ExecSpace("ClientOnly")
-    method Vector2 TownViewPoint(Vector2 position, number zoom, Vector2 offset)
-        -- Where a town (its position in the map content) is in the viewport: the content is scaled about its centre, then moved by the offset.
-        return Vector2(offset.x + position.x * zoom, offset.y + position.y * zoom)
-    end
-
-    @ExecSpace("ClientOnly")
-    method Vector2 CenterOffset(Vector2 position, number zoom)
-        -- The content offset that puts a town at the middle of the viewport (SetMapView clamps it to the artwork edges).
-        return Vector2(-position.x * zoom, -position.y * zoom)
-    end
-
-    @ExecSpace("ClientOnly")
-    method string TownAt(Vector2 point, table views, number radius)
-        -- The town whose crest is nearest to the point and within the radius ("" for none); views holds each town's viewport point. A tie goes to the earlier town of the map order.
-        local found = ""
-        local best = radius
-        for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
-            local view = views[id]
-            if view ~= nil then
-                local dx = point.x - view.x
-                local dy = point.y - view.y
-                local distance = math.sqrt(dx * dx + dy * dy)
-                if distance <= best and (found == "" or distance < best) then
-                    found = id
-                    best = distance
-                end
-            end
-        end
-        return found
+        return _FactionWarMapSession:IconScale(zoom)
     end
 
     @ExecSpace("ClientOnly")
     method string CrestState(string id)
-        -- How a crest looks and acts: "plain" in the view, "selected" for the picked town, "selectable" for a town the server listed, "dimmed" for the rest.
-        if self._T.mode ~= "select" then return "plain" end
-        if self._T.selected == id then return "selected" end
-        if self._T.targets[id] == true then return "selectable" end
-        return "dimmed"
+        return _FactionWarMapSession:CrestState(id)
     end
 
     @ExecSpace("ClientOnly")
@@ -297,70 +204,76 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table TownViews()
-        -- Each town's crest in viewport coordinates at the current zoom and offset.
-        local views = {}
+    method table CrestPositions()
+        local crests = {}
         for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
             local node = self:Ui(self.ViewPath .. "/Content/Towns/" .. id)
-            if isvalid(node) then views[id] = self:TownViewPoint(node.UITransformComponent.anchoredPosition, self._T.zoom, self._T.mapOffset) end
+            if isvalid(node) then
+                local pos = node.UITransformComponent.anchoredPosition
+                table.insert(crests, { id = id, x = pos.x, y = pos.y })
+            end
         end
-        return views
+        return crests
     end
 
     @ExecSpace("ClientOnly")
     method void ClickMap(Vector2 screenPoint)
-        -- A click on the map while a target is being selected picks the crest under the pointer, like its row; a town that cannot be picked does nothing (Pick refuses it).
-        if not self._T.open or self._T.mode ~= "select" or self._T.selected ~= nil or self._T.message ~= nil then return end
-        local view = self:Ui(self.ViewPath)
-        if not isvalid(view) then return end
-        local point = _UILogic:ScreenToLocalUIPosition(screenPoint, view.UITransformComponent)
-        local rect = view.UITransformComponent.RectSize
-        if math.abs(point.x) > rect.x / 2 or math.abs(point.y) > rect.y / 2 then return end
-        local id = self:TownAt(point, self:TownViews(), self:HitRadius(self._T.zoom, self:ScreenPixelsPerUnit()))
+        local id = self:CrestUnderPointer(screenPoint, false)
         if id == "" then return end
-        log("[VRF][FactionWarMap] ui click town=" .. id .. " selectable=" .. tostring(self._T.targets[id] == true))
+        log("[VRF][FactionWarMap] ui click town=" .. id .. " selectable=true")
         self:Pick(id)
     end
 
     @ExecSpace("ClientOnly")
     method boolean TownVisible(string town)
-        -- Whether a town's crest is inside the viewport at the current zoom and offset (a margin keeps it clear of the edge).
         local node = self:Ui(self.ViewPath .. "/Content/Towns/" .. town)
         local view = self:Ui(self.ViewPath)
         if not isvalid(node) or not isvalid(view) then return false end
-        local rect = view.UITransformComponent.RectSize
-        local point = self:TownViewPoint(node.UITransformComponent.anchoredPosition, self._T.zoom, self._T.mapOffset)
-        return math.abs(point.x) <= rect.x / 2 - 40 and math.abs(point.y) <= rect.y / 2 - 40
+        local rect, pos = view.UITransformComponent.RectSize, node.UITransformComponent.anchoredPosition
+        local point = { x = pos.x, y = pos.y }
+        return _FactionWarMapSession:TownVisible(point, rect.x, rect.y)
     end
 
     @ExecSpace("ClientOnly")
     method void FocusOrigin(string town)
-        -- The selection opens zoomed on the departure town, so the crests and names are legible at once; the wheel and the drag take over from there.
         local node = self:Ui(self.ViewPath .. "/Content/Towns/" .. town)
         if not isvalid(node) then return end
-        self:SetMapView(self.SelectZoom, self:CenterOffset(node.UITransformComponent.anchoredPosition, self.SelectZoom))
-        log("[VRF][FactionWarMap] ui select focus town=" .. town .. " zoom=" .. tostring(self._T.zoom))
+        local bounds = self:CameraBounds()
+        if bounds == nil then return end
+        local pos = node.UITransformComponent.anchoredPosition
+        local point = { x = pos.x, y = pos.y }
+        local changed = _FactionWarMapSession:Focus(point, self.SelectZoom, bounds)
+        self:PaintCamera(changed)
+        log("[VRF][FactionWarMap] ui select focus town=" .. town .. " zoom=" .. tostring(self._T.view.zoom))
     end
 
     @ExecSpace("ClientOnly")
     method void SetMapView(number zoom, Vector2 requestedOffset)
-        -- Clamp to the artwork edges; at minimum zoom this restores the full-city view.
-        local view = self:Ui(self.ViewPath)
+        local bounds = self:CameraBounds()
+        if bounds == nil then return end
+        local changed = _FactionWarMapSession:SetCamera(zoom, requestedOffset.x, requestedOffset.y, bounds)
+        self:PaintCamera(changed)
+    end
+
+    @ExecSpace("ClientOnly")
+    method table CameraBounds()
+        local view, content = self:Ui(self.ViewPath), self:Ui(self.ViewPath .. "/Content")
+        if not isvalid(view) or not isvalid(content) then return nil end
+        local rect, size = view.UITransformComponent.RectSize, content.UITransformComponent.RectSize
+        return { viewWidth = rect.x, viewHeight = rect.y, width = size.x, height = size.y }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void PaintCamera(boolean zoomChanged)
+        self:ReadSession()
+        local view = self._T.view
         local content = self:Ui(self.ViewPath .. "/Content")
-        if not isvalid(view) or not isvalid(content) then return end
-        local rect = view.UITransformComponent.RectSize
+        if not isvalid(content) then return end
         local transform = content.UITransformComponent
-        local size = transform.RectSize
-        local limitX = math.max(0, (size.x * zoom - rect.x) / 2)
-        local limitY = math.max(0, (size.y * zoom - rect.y) / 2)
-        local offset = Vector2(math.max(-limitX, math.min(limitX, requestedOffset.x)),
-                               math.max(-limitY, math.min(limitY, requestedOffset.y)))
-        self._T.mapOffset = offset
-        transform.anchoredPosition = offset
-        if self._T.zoom == zoom then return end
-        self._T.zoom = zoom
-        transform.UIScale = Vector3(zoom, zoom, 1)
-        self:ScaleMapLabels(zoom)
+        transform.anchoredPosition = Vector2(view.x, view.y)
+        if not zoomChanged then return end
+        transform.UIScale = Vector3(view.zoom, view.zoom, 1)
+        self:ScaleMapLabels(view.zoom)
         if self._T.board ~= nil then self:ShowLinks(self._T.links) end
     end
 
@@ -377,7 +290,7 @@ script FactionWarMapUI extends Logic
             if isvalid(node) then
                 local transform = node.UITransformComponent
                 local pos = transform.anchoredPosition
-                local size = iconScale / zoom * (self._T.hover == id and self.HoverScale or 1)
+                local size = iconScale / zoom * (self._T.view.hover == id and self.HoverScale or 1)
                 transform.UIScale = Vector3(size, size, 1)
                 local x = pos.x * zoom
                 local y = pos.y * zoom
@@ -444,45 +357,45 @@ script FactionWarMapUI extends Logic
         end
         local available = self:CanOpen()
         if button.Enable ~= available then button:SetEnable(available) end
-        if self._T.open and not available then self:Close() end
+        if self._T.view.open and not available then self:Close() end
         if player.CurrentMapName ~= self._T.mapName then
             self._T.mapName = player.CurrentMapName
-            if self._T.open then self:ShowHere() end
+            if self._T.view.open then self:ShowHere() end
         end
-        if self._T.open and self._T.board ~= nil then self:ShowAge() end
+        if self._T.view.open and self._T.board ~= nil then self:ShowAge() end
         self:ExpireAsk()
         self:UpdateHover()
     end
 
     @ExecSpace("ClientOnly")
-    method string HoverTownAt(Vector2 screenPoint)
-        -- The pickable crest under the pointer ("" for none): only in the selection, not behind a window, not over the town list or during a drag.
-        if not self._T.open or self._T.mode ~= "select" or self._T.selected ~= nil or self._T.message ~= nil or self._T.dragId ~= nil then return "" end
-        if self:IsOverTownList(screenPoint) then return "" end
+    method string CrestUnderPointer(Vector2 screenPoint, boolean hover)
+        if not _FactionWarMapSession:CanHit(hover) or self:IsOverTownList(screenPoint) then return "" end
         local view = self:Ui(self.ViewPath)
         if not isvalid(view) then return "" end
-        local point = _UILogic:ScreenToLocalUIPosition(screenPoint, view.UITransformComponent)
+        local point = self:Pointer(screenPoint)
         local rect = view.UITransformComponent.RectSize
-        if math.abs(point.x) > rect.x / 2 or math.abs(point.y) > rect.y / 2 then return "" end
-        local id = self:TownAt(point, self:TownViews(), self:HitRadius(self._T.zoom, self:ScreenPixelsPerUnit()))
-        if id ~= "" and self._T.targets[id] ~= true then return "" end
-        return id
+        local crests = self:CrestPositions()
+        local metrics = { width = rect.x, height = rect.y, pixelsPerUnit = self:ScreenPixelsPerUnit(),
+            reach = self.CrestHitReach, minPixels = self.MinHitPx }
+        return _FactionWarMapSession:Hit(point, crests, metrics)
+    end
+
+    @ExecSpace("ClientOnly")
+    method string HoverTownAt(Vector2 screenPoint)
+        return self:CrestUnderPointer(screenPoint, true)
     end
 
     @ExecSpace("ClientOnly")
     method void UpdateHover()
-        -- Enlarge the crest the pointer is on (the one a click would pick); the size is re-applied only when the town under the pointer changes.
         local id = self:HoverTownAt(_InputService:GetCursorPosition())
-        if id == self._T.hover then return end
-        self._T.hover = id
-        if self._T.open then self:ScaleMapLabels(self._T.zoom) end
+        if not _FactionWarMapSession:SetHover(id) then return end
+        self:ReadSession()
+        if self._T.view.open then self:ScaleMapLabels(self._T.view.zoom) end
     end
 
     @ExecSpace("ClientOnly")
     method void ExpireAsk()
-        -- An answer that never came (the server drops a press it cannot answer) must not lock the NPCs for good.
-        if self._T.asking and DateTime.UtcNow.Elapsed - self._T.askedAt > self.AskTimeout * 1000 then
-            self._T.asking = false
+        if _FactionWarMapSession:Tick(DateTime.UtcNow.Elapsed) then
             log("[VRF][FactionWarMap] ui select answer timed out")
         end
     end
@@ -492,8 +405,8 @@ script FactionWarMapUI extends Logic
         -- M opens the map in a town and closes it anywhere.
         if event == nil or event.key ~= KeyboardKey.M then return end
         -- The confirmation window and the message window own the screen until they are answered.
-        if self._T.selected ~= nil or self._T.message ~= nil then return end
-        if self._T.open then
+        if self._T.view.selected ~= nil or self._T.view.message then return end
+        if self._T.view.open then
             self:Close()
         elseif self:CanOpen() then
             self:Open()
@@ -504,9 +417,10 @@ script FactionWarMapUI extends Logic
     method void Open()
         -- Show the map at once with the last board (or neutral), then ask the server for the live one and to keep it coming.
         local overlay = self:Ui("Overlay")
-        if self._T.open or self._T.message ~= nil or not isvalid(overlay) or not self:CanOpen() then return end
+        if not isvalid(overlay) or not self:CanOpen() or not _FactionWarMapSession:Open() then return end
+        self:ReadSession()
         self:ShowFaction("LOADING")
-        self:Reveal("view")
+        self:Reveal()
         if self._T.board == nil then self:ShowNeutral() else self:Render() end
         self:ShowHere()
         self._T.unavailable = false
@@ -518,22 +432,11 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void Close()
-        -- Hide the map and stop the server pushing to this client.
-        if not self._T.open then return end
-        self._T.open = false
-        self._T.dragId = nil
-        local overlay = self:Ui("Overlay")
-        if isvalid(overlay) then overlay:SetEnable(false) end
-        -- Closing the map drops the selection with it, the confirmation window included, and the line about a lost target.
-        self:SetMode("view", {}, "")
-        self:ClearNotice()
-        _FactionWarMap:RequestClose()
-        self._T.hasMemory = true
-        log("[VRF][FactionWarMap] ui close zoom=" .. tostring(self._T.zoom))
+        if _FactionWarMapSession:Close() then self:HideMap() end
     end
 
     @ExecSpace("ClientOnly")
-    method void Reveal(string mode)
+    method void Reveal()
         -- Open the map in the given mode, using the same palette for the legend and towns.
         local legend = "Overlay/Window/Side/Legend/"
         local ally, enemy = self:Ui(legend .. "Ally"), self:Ui(legend .. "Enemy")
@@ -545,18 +448,14 @@ script FactionWarMapUI extends Logic
         if isvalid(second) then second.SpriteGUIRendererComponent.Color = _FactionWarUI.EnemyTownColor end
         local overlay = self:Ui("Overlay")
         if isvalid(overlay) then overlay:SetEnable(true) end
-        self._T.open = true
-        self._T.relistsOutstanding = 0
         self._T.wheelLogged = false
         self:ApplyBaseScale()
-        -- Open where the player left it (the first opening shows the whole map).
-        if self._T.hasMemory and self._T.mapOffset ~= nil then
-            self:SetMapView(self._T.zoom, self._T.mapOffset)
-        else
-            self:SetMapView(1, Vector2(0, 0))
+        local bounds = self:CameraBounds()
+        if bounds ~= nil then
+            local changed = _FactionWarMapSession:RestoreCamera(bounds)
+            self:PaintCamera(changed)
         end
-        self:SetMode(mode, {}, "")
-        self:ClearNotice()
+        self:RenderSelection()
     end
 
     @ExecSpace("ClientOnly")
@@ -571,118 +470,68 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean BlocksInteraction()
-        -- The map (and the confirmation window above it), a message window or an unanswered NPC press covers the town: the NPCs ignore
-        -- the interaction key meanwhile (an interaction event is not stopped by a UI mask, so each NPC asks).
-        return self._T.open == true or self._T.message ~= nil or self._T.asking == true
+        return _FactionWarMapSession:BlocksInteraction()
     end
 
     @ExecSpace("ClientOnly")
-    method void SetMode(string mode, table targets, string origin)
-        -- Switch between the read-only view and the target selection. A pick that is no longer listed (or any pick in "view") is dropped.
-        self._T.mode = mode
-        local picks = {}
-        for _, target in ipairs(targets) do picks[target.town] = true end
-        self._T.targets = picks
-        self._T.origin = origin
-        if mode ~= "select" or (self._T.selected ~= nil and not picks[self._T.selected]) then
-            self._T.selected = nil
-            self._T.pending = false
-            self._T.note = nil
-        end
+    method void Interact(Entity actor, string kind, string target)
+        local command = _FactionWarMapSession:Interact(kind, actor == _UserService.LocalPlayer, DateTime.UtcNow.Elapsed, self.AskTimeout * 1000)
+        if command == "SELECT" then _FactionWarAttack:RequestSelect()
+        elseif command == "LOBBY" then _FormationLobby:OpenTownPanel()
+        elseif command == "GATE" then _FactionWar:RequestGate(target) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReadSession()
+        self._T.view = _FactionWarMapSession:View()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderSelection()
+        self:ReadSession()
+        local view = self._T.view
         local header = self:Ui("Overlay/Window/Side/Header")
-        if isvalid(header) then header.TextGUIRendererComponent.Text = mode == "select" and "選擇要進攻的相鄰敵城" or "城鎮兵力（由北到南）" end
+        if isvalid(header) then header.TextGUIRendererComponent.Text = view.mode == "select" and "選擇要進攻的相鄰敵城" or "城鎮兵力（由北到南）" end
+        self:SetNotice(view.noticeKind, view.noticeTown)
         self:RenderConfirm()
     end
 
     @ExecSpace("ClientOnly")
-    method void BeginSelect()
-        -- The NPC press: its answer is wanted even if an earlier relist of the map is still unanswered, and until it comes (or AskTimeout passes)
-        -- no other press is accepted.
-        self._T.relistsOutstanding = 0
-        self._T.asking = true
-        self._T.askedAt = DateTime.UtcNow.Elapsed
+    method void HideMap()
+        local overlay = self:Ui("Overlay")
+        if isvalid(overlay) then overlay:SetEnable(false) end
+        self:RenderSelection()
+        _FactionWarMap:RequestClose()
+        log("[VRF][FactionWarMap] ui close zoom=" .. tostring(self._T.view.zoom))
     end
 
     @ExecSpace("ClientOnly")
     method void ShowSelect(string town, string status, table header, table targets, table board)
-        -- The server's answer to the NPC press. READY opens (or switches) the map in target selection with the board and links of that answer;
-        -- any other status opens no map: it closes a selection that was already open and shows the message window of that status.
-        -- A READY that is not shown (the map was closed since the map's own relist asked, or the town cannot show it) has already made the server
-        -- count the player as a map viewer, so the player tells it they are not watching.
         log("[VRF][FactionWarMap] ui select status=" .. status .. " town=" .. town .. " targets=" .. tostring(#targets))
-        -- Every answer to one of the map's own relists is handled in the open map, however many were sent before the first answer came.
-        local relisted = self._T.relistsOutstanding > 0
-        local wasOpen = self._T.open
-        if relisted then self._T.relistsOutstanding = self._T.relistsOutstanding - 1 end
-        self._T.asking = false
-        if status ~= "READY" then
-            -- The map's own relist (a town changed hands) found nothing left to attack, or the departure town fell: the open map stays, with
-            -- everything dimmed and one line saying why, instead of closing under the player.
-            if relisted and wasOpen and self._T.mode == "select" and (status == "NOT_OWNED" or status == "NO_TARGETS") then
-                self:ShowNothingToPick(status)
-                return
-            end
-            if self._T.open and self._T.mode == "select" then self:Close() end
-            -- A relist answered after the player closed the map is not an answer to anything the player is waiting for.
-            if relisted and not wasOpen then return end
-            local here = _UserService.LocalPlayer
-            if isvalid(here) and here.CurrentMapName == town then self:ShowMessage(self:MessageFor(status, header)) end
-            return
-        end
         local player = _UserService.LocalPlayer
-        local showable = isvalid(player) and player.CurrentMapName == town and self:CanOpen()
-        if not self._T.open and (relisted or not showable) then
+        local sameTown = isvalid(player) and player.CurrentMapName == town
+        local decision = _FactionWarMapSession:SelectReply(status, header.town or "", targets, sameTown, sameTown and self:CanOpen())
+        if decision.kind == "UNWATCH" then
             _FactionWarMap:RequestClose()
             log("[VRF][FactionWarMap] ui select unwatch")
-            return
+        elseif decision.kind == "REJECT" then
+            if decision.close then self:HideMap() end
+            if decision.showMessage then self:ShowMessage(self:MessageFor(status, header)) end
+        elseif decision.kind == "EMPTY" then
+            self:RenderSelection()
+            if self._T.board ~= nil then self:Render() end
+            log("[VRF][FactionWarMap] ui select nothing to pick status=" .. status .. " notice=" .. self._T.view.noticeKind)
+        elseif decision.kind == "READY" then
+            if decision.reveal then self:Reveal() end
+            if decision.focus == "ALWAYS" or (decision.focus == "IF_HIDDEN" and not self:TownVisible(header.town)) then self:FocusOrigin(header.town) end
+            self:ReadSession()
+            self:ApplyBoard(board.towns, board.links)
+            self:ShowFaction(header.faction)
+            self:RenderSelection()
+            local names = {}
+            for _, target in ipairs(targets) do table.insert(names, target.town) end
+            log("[VRF][FactionWarMap] ui select open origin=" .. header.town .. " targets=" .. table.concat(names, ","))
         end
-        if not showable then return end
-        -- A selection that is already open (a refreshed list) keeps the view the player has moved to.
-        local entering = not (self._T.open and self._T.mode == "select")
-        local reopened = not self._T.open and self._T.hasMemory == true
-        if not self._T.open then self:Reveal("select") end
-        -- A pick that the new list no longer has is dropped by SetMode; the line below says which town it was.
-        local picked = self._T.selected
-        local previousOrigin = self._T.origin
-        self:SetMode("select", targets, header.town)
-        if picked ~= nil and self._T.selected == nil then
-            self:SetNotice("TARGET", picked)
-        elseif self._T.noticeKind == "ORIGIN" or self._T.noticeKind == "NO_TARGETS" or (self._T.noticeKind == "TARGET" and self._T.targets[self._T.noticeTown]) then
-            -- A READY answer means the departure town is the player's again and something can be picked; a town that is a target again needs no line.
-            -- A REFUSED line is not in this list: the server said no to the player's 是, and that stays until a new pick, the map closing or a new mode.
-            self:ClearNotice()
-        end
-        -- A new departure town (the old one fell and the player was sent to the capital) is focused like an opening; the same one keeps the player's view.
-        -- A remembered view stays when it still shows the departure town; otherwise (and on a first opening or a switch from the view) the departure town is focused.
-        if entering then
-            if not (reopened and self:TownVisible(header.town)) then self:FocusOrigin(header.town) end
-        elseif previousOrigin ~= header.town then
-            self:FocusOrigin(header.town)
-        end
-        self._T.unavailable = false
-        self:ApplyBoard(board.towns, board.links)
-        self:ShowFaction(header.faction)
-        self:ShowHere()
-        self:RenderConfirm()
-        local names = {}
-        for _, target in ipairs(targets) do table.insert(names, target.town) end
-        log("[VRF][FactionWarMap] ui select open origin=" .. header.town .. " targets=" .. table.concat(names, ","))
-    end
-
-    @ExecSpace("ClientOnly")
-    method void ShowNothingToPick(string status)
-        -- NOT_OWNED / NO_TARGETS answering the open map's relist: the confirmation window closes, no town can be picked, the map is redrawn dimmed.
-        local picked = self._T.selected
-        self:SetMode("select", {}, self._T.origin)
-        if status == "NOT_OWNED" then
-            self:SetNotice("ORIGIN", "")
-        elseif picked ~= nil then
-            self:SetNotice("TARGET", picked)
-        elseif self._T.noticeKind ~= "TARGET" and self._T.noticeKind ~= "REFUSED" then
-            self:SetNotice("NO_TARGETS", "")
-        end
-        if self._T.board ~= nil then self:Render() end
-        log("[VRF][FactionWarMap] ui select nothing to pick status=" .. status .. " notice=" .. self._T.noticeKind)
     end
 
     @ExecSpace("ClientOnly")
@@ -691,8 +540,6 @@ script FactionWarMapUI extends Logic
         -- REFUSED (the same words: the server refused the 是 for that town, and a list that still has it does not take the line away),
         -- ORIGIN (the departure town fell), NO_TARGETS; "" hides it. It stays until the next pick, a READY list that makes it untrue
         -- (never for REFUSED), or the map closing.
-        self._T.noticeKind = kind
-        self._T.noticeTown = town
         local node = self:Ui("Overlay/Window/Side/Notice")
         local line = ""
         if kind == "TARGET" or kind == "REFUSED" then
@@ -706,12 +553,6 @@ script FactionWarMapUI extends Logic
         node.TextGUIRendererComponent.Text = line
         node:SetEnable(line ~= "")
         if line ~= "" then log("[VRF][FactionWarMap] ui notice " .. line) end
-    end
-
-    @ExecSpace("ClientOnly")
-    method void ClearNotice()
-        -- Hide the line in the side panel.
-        self:SetNotice("", "")
     end
 
     @ExecSpace("ClientOnly")
@@ -740,7 +581,8 @@ script FactionWarMapUI extends Logic
         if text == "" then return end
         local window = self:Ui("Message")
         if not isvalid(window) then return end
-        self._T.message = text
+        _FactionWarMapSession:Message(true)
+        self:ReadSession()
         self:SetText("Message/Window/Text", text)
         window:SetEnable(true)
         log("[VRF][FactionWarMap] ui message " .. text)
@@ -749,8 +591,8 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void DismissMessage()
         -- 確定: close the message window; the NPCs answer again.
-        if self._T.message == nil then return end
-        self._T.message = nil
+        if not _FactionWarMapSession:Message(false) then return end
+        self:ReadSession()
         local window = self:Ui("Message")
         if isvalid(window) then window:SetEnable(false) end
         log("[VRF][FactionWarMap] ui message dismissed")
@@ -758,60 +600,38 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void Pick(string id)
-        -- A press on a selectable row asks for the confirmation. Nothing happens for a town the server did not list, or while one is being confirmed.
-        if self._T.mode ~= "select" or not self._T.targets[id] or self._T.selected ~= nil then return end
-        self._T.selected = id
-        self._T.pending = false
-        self._T.note = nil
-        self:ClearNotice()
-        self:RenderConfirm()
+        if not _FactionWarMapSession:Pick(id) then return end
+        self:RenderSelection()
         log("[VRF][FactionWarMap] ui pick " .. id)
     end
 
     @ExecSpace("ClientOnly")
     method void Decline()
-        -- No: close the window and clear the pick; the map stays open.
-        if self._T.selected == nil or self._T.pending then return end
-        self._T.selected = nil
-        self._T.note = nil
-        self:RenderConfirm()
+        if not _FactionWarMapSession:Decline() then return end
+        self:RenderSelection()
         log("[VRF][FactionWarMap] ui decline")
     end
 
     @ExecSpace("ClientOnly")
     method void ConfirmAttack()
-        -- Yes: send the attack request once and wait for the server.
-        if self._T.selected == nil or self._T.pending then return end
-        self._T.pending = true
-        self._T.note = nil
-        self:RenderConfirm()
-        log("[VRF][FactionWarMap] ui confirm target=" .. self._T.selected)
-        _FactionWarAttack:RequestAttack(self._T.selected)
+        local target = _FactionWarMapSession:Confirm()
+        if target == "" then return end
+        self:RenderSelection()
+        log("[VRF][FactionWarMap] ui confirm target=" .. target)
+        _FactionWarAttack:RequestAttack(target)
     end
 
     @ExecSpace("ClientOnly")
     method void ShowAttackResult(string result)
-        -- QUEUING closes the map and leaves the rest to the siege panel; any other answer keeps the window and says why.
         log("[VRF][FactionWarMap] ui attack result=" .. result)
-        self._T.pending = false
-        -- The player closed the map before the answer came: there is no window to update, and nothing may reopen it.
-        if not self._T.open then return end
-        if result == "QUEUING" then
-            self:Close()
-        elseif result == "INVALID" then
-            -- Ownership moved while the window was open: drop the pick, say which town can no longer be attacked, and list the targets again.
-            -- (A relist answer that already dropped the pick left its line; there is nothing to add then.) The line is REFUSED: the relist that
-            -- follows may still list the town, and the player still has to be told that the attack was refused.
-            local dropped = self._T.selected
-            self._T.selected = nil
-            self._T.note = nil
-            if dropped ~= nil then self:SetNotice("REFUSED", dropped) end
-            self:RenderConfirm()
-            self._T.relistsOutstanding = self._T.relistsOutstanding + 1
+        local command = _FactionWarMapSession:AttackReply(result)
+        if command == "CLOSE" then
+            self:HideMap()
+        elseif command == "RELIST" then
+            self:RenderSelection()
             _FactionWarAttack:RequestSelect()
-        else
-            self._T.note = result == "ENGAGED" and "已在配對中，請先取消目前的配對" or "暫時無法配對，請再試一次"
-            self:RenderConfirm()
+        elseif command == "RENDER" then
+            self:RenderSelection()
         end
     end
 
@@ -855,18 +675,20 @@ script FactionWarMapUI extends Logic
         self:RenderMarks()
         local window = self:Ui("Confirm")
         if not isvalid(window) then return end
-        local target = self._T.selected
+        local target = self._T.view.selected
         window:SetEnable(target ~= nil)
         if target == nil then return end
         local capital = _FactionWarTownDocument:IsCapital(target)
         self:SetText("Confirm/Window/Title", "進攻 " .. self:StanceTownName(target) .. "？")
-        self:SetText("Confirm/Window/Origin", "出發城 " .. self:StanceTownName(self._T.origin) .. "　" .. self:StrengthText(self:StrengthOf(self._T.origin)))
+        self:SetText("Confirm/Window/Origin", "出發城 " .. self:StanceTownName(self._T.view.origin) .. "　" .. self:StrengthText(self:StrengthOf(self._T.view.origin)))
         self:SetText("Confirm/Window/Target", "目標城 " .. self:StanceTownName(target) .. "　" .. self:StrengthText(self:StrengthOf(target)))
         self:SetText("Confirm/Window/Note", capital and "打贏不扣主城兵力" or "")
-        self:SetText("Confirm/Window/Status", self._T.pending and "正在加入配對…" or (self._T.note or ""))
+        local note = self._T.view.note == "ENGAGED" and "已在配對中，請先取消目前的配對"
+            or (self._T.view.note == "UNAVAILABLE" and "暫時無法配對，請再試一次" or "")
+        self:SetText("Confirm/Window/Status", self._T.view.pending and "正在加入配對…" or note)
         for _, name in ipairs({ "Yes", "No" }) do
             local button = self:Ui("Confirm/Window/" .. name)
-            if isvalid(button) then button.ButtonComponent.Enable = not self._T.pending end
+            if isvalid(button) then button.ButtonComponent.Enable = not self._T.view.pending end
         end
     end
 
@@ -899,32 +721,29 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowBoard(table towns, table links)
-        -- A board the server pushed. While a target is being selected, a town that changed hands changes who can be attacked: the server is asked again.
-        local relist = false
-        if self._T.mode == "select" and self._T.open then
-            local owners = {}
-            for _, town in ipairs(self._T.board or {}) do owners[town.id] = town.owner end
-            for _, town in ipairs(towns) do
-                if owners[town.id] ~= nil and owners[town.id] ~= town.owner then relist = true end
-            end
-        end
-        self:ApplyBoard(towns, links)
+        local relist = _FactionWarMapSession:ObserveBoard(towns, true)
+        self:PaintBoard(towns, links)
         if relist then
             log("[VRF][FactionWarMap] ui select relist")
-            self._T.relistsOutstanding = self._T.relistsOutstanding + 1
             _FactionWarAttack:RequestSelect()
         end
     end
 
     @ExecSpace("ClientOnly")
     method void ApplyBoard(table towns, table links)
+        _FactionWarMapSession:ObserveBoard(towns, false)
+        self:PaintBoard(towns, links)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void PaintBoard(table towns, table links)
         -- Paint a board: districts, crests, rows and links. A board that lands after the map closed is kept for next time.
         self._T.board = towns
         self._T.links = links
         self._T.receivedAt = DateTime.UtcNow.Elapsed
         self._T.age = -1
         self._T.unavailable = false
-        if not self._T.open then return end
+        if not self._T.view.open then return end
         local summary = {}
         for _, town in ipairs(towns) do table.insert(summary, town.id .. "=" .. town.owner .. "/" .. tostring(town.strength)) end
         self:Render()
@@ -993,12 +812,7 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method number FrontlineSplit(string faction, table first, table second)
-        -- Share measured from the first town. Equal stances (including unaligned grey) use one full segment.
-        local doc = _FactionWarTownDocument
-        if not doc:IsFaction(faction) or first.owner == second.owner then return 1 end
-        -- The town document already supplies full strength for capitals. Two zero values meet in the middle.
-        local total = first.strength + second.strength
-        return total > 0 and first.strength / total or 0.5
+        return _FactionWarMapSession:FrontlineSplit(_FactionWarTownDocument:IsFaction(faction), first, second)
     end
 
     @ExecSpace("ClientOnly")
@@ -1014,7 +828,7 @@ script FactionWarMapUI extends Logic
         -- Gate links are keyed by town id, not by the order of records in the pushed board.
         local towns = {}
         for _, town in ipairs(self._T.board or {}) do towns[town.id] = town end
-        local zoom = math.max(1, self._T.zoom)
+        local zoom = math.max(1, self._T.view.zoom)
         local height = self.LinkThickness / zoom
         local crestInset = self.LinkCrestInset * self:IconScale(zoom) / zoom
         for slot = 1, self.LinkSlots do
@@ -1064,7 +878,7 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void ReceiveViewFaction(string faction)
         -- A view reply must not replace the faction from a newer NPC selection or a closed window.
-        if self._T.open and self._T.mode == "view" then self:ShowFaction(faction) end
+        if self._T.view.open and self._T.view.mode == "view" then self:ShowFaction(faction) end
     end
 
     @ExecSpace("ClientOnly")
@@ -1083,7 +897,7 @@ script FactionWarMapUI extends Logic
             label.TextGUIRendererComponent.Text = text
             label.TextGUIRendererComponent.FontColor = self.FactionLabelColor
         end
-        if changed and self._T.open and self._T.board ~= nil then self:Render() end
+        if changed and self._T.view.open and self._T.board ~= nil then self:Render() end
         if faction ~= "LOADING" then log("[VRF][FactionWarMap] ui faction=" .. faction) end
     end
 

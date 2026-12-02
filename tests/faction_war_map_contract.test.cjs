@@ -142,11 +142,11 @@ test('every stored settlement announces the change; the client closes outside to
   assert.match(finish, /status == "SAVED" or status == "DUPLICATE" then _FactionWarMap:AnnounceChange\(\)/);
   const text = client();
   assert.match(body(text, 'CanOpen'), /_FactionWar:IsTown\(player\.CurrentMapName\) and not _FormationLobby:IsTownPanelOpen\(\)/);
-  assert.match(body(text, 'OnUpdate'), /if self\._T\.open and not available then self:Close\(\) end/);
+  assert.match(body(text, 'OnUpdate'), /if self\._T\.view\.open and not available then self:Close\(\) end/);
   assert.match(body(text, 'HandleKey'), /KeyboardKey\.M/);
-  assert.match(body(text, 'Close'), /_FactionWarMap:RequestClose\(\)/);
-  assert.match(body(text, 'ApplyBoard'), /_FactionWarUI:ShowTownStatus/, 'the town HUD follows the pushed board');
-  assert.match(body(text, 'ShowBoard'), /self:ApplyBoard\(towns, links\)/, 'a pushed board is applied');
+  assert.match(body(text, 'HideMap'), /_FactionWarMap:RequestClose\(\)/);
+  assert.match(body(text, 'PaintBoard'), /_FactionWarUI:ShowTownStatus/, 'the town HUD follows the pushed board');
+  assert.match(body(text, 'ShowBoard'), /self:PaintBoard\(towns, links\)/, 'a pushed board is applied');
   assert.match(body(text, 'ShowLinks'), /ZRotation = math\.deg\(math\.atan\(dy, dx\)\)/);
   const declared = [...text.matchAll(/\n((?:    @[^\n]+\n)*)    method \w+ (\w+)\(/g)];
   assert.ok(declared.length >= 15, 'every method was found');
