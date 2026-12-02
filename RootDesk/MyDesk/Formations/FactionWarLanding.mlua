@@ -311,7 +311,7 @@ script FactionWarLanding extends Logic
             log("[VRF][TestBattle] landing read missing user=" .. userId .. " attempt=" .. tostring(attempt))
         end
         if faction == nil or faction == "" or board == nil then
-            log("[VRF][TestBattle] landing unreadable user=" .. userId .. " origin=" .. origin .. "; keeps the departure town")
+            log("[VRF][TestBattle] landing unreadable user=" .. userId .. " origin=" .. origin .. "; return can retry")
             return { destination = origin, reliable = false }
         end
         local destination = _FactionWarTownDocument:Landing(faction, origin, board)

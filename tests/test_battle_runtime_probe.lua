@@ -19,20 +19,27 @@ local ok, detail = pcall(function()
 
     -- Standby eligibility when local GM stands in lobby or town
     local standby = _TestBattleService:ValidateEnter(userId)
-    assert(standby.ok == true and standby.profile == profile, 'standby GM passes ValidateEnter')
+    for _ = 1, 100 do
+        if standby.ok then break end
+        wait(0.05)
+        standby = _TestBattleService:ValidateEnter(userId)
+    end
+    assert(standby.ok == true and standby.profile == profile, 'standby GM passes ValidateEnter: ' .. tostring(standby.status))
     assert(standby.originMap == 'formationlobby' or _FactionWar:IsTown(standby.originMap), 'originMap is lobby or town')
     assert(_MatchFlow:IsBusyForUser(userId) == false, 'no active match/queue ticket before entry')
     assert(_FormationHandoff:IsLockedForUser(userId) == false, 'no handoff lock before entry')
 
     -- Two independent room metadata entries in SharedMemory never share session state
-    local keyA = 'session:tb_probe_a_' .. _UtilLogic:NewGuid()
-    local keyB = 'session:tb_probe_b_' .. _UtilLogic:NewGuid()
+    local roomA = 'tb_probe_a_' .. _UtilLogic:NewGuid()
+    local roomB = 'tb_probe_b_' .. _UtilLogic:NewGuid()
+    local keyA = _TestBattleService:SessionKey(roomA)
+    local keyB = _TestBattleService:SessionKey(roomB)
     table.insert(createdKeys, keyA)
     table.insert(createdKeys, keyB)
 
     local payloadA = _HttpService:JSONEncode({
         sessionId = 'tb-probe-a',
-        roomKey = 'tb_probe_a',
+        roomKey = roomA,
         ownerUserId = userId,
         ownerProfile = profile,
         originMap = 'formationlobby',
@@ -40,7 +47,7 @@ local ok, detail = pcall(function()
     })
     local payloadB = _HttpService:JSONEncode({
         sessionId = 'tb-probe-b',
-        roomKey = 'tb_probe_b',
+        roomKey = roomB,
         ownerUserId = '__gm_two__',
         ownerProfile = profile,
         originMap = 'zuoying',
@@ -49,9 +56,9 @@ local ok, detail = pcall(function()
     assert(_TestBattleService:WriteSharedVariable(keyA, payloadA), 'write shared memory keyA')
     assert(_TestBattleService:WriteSharedVariable(keyB, payloadB), 'write shared memory keyB')
 
-    local readA, okA = _TestBattleService:ReadSharedVariable(keyA)
-    local readB, okB = _TestBattleService:ReadSharedVariable(keyB)
-    assert(okA and okB and readA == payloadA and readB == payloadB, 'independent shared-memory sessions do not collide')
+    local readA = _TestBattleService:ReadSharedVariable(keyA)
+    local readB = _TestBattleService:ReadSharedVariable(keyB)
+    assert(readA == payloadA and readB == payloadB, 'independent shared-memory sessions do not collide')
 
     -- Non-mutating town return resolution check
     local townRes = _FactionWarLanding:ResolveTownReturn(userId, profile, 'zuoying')
@@ -59,11 +66,14 @@ local ok, detail = pcall(function()
     assert(_MatchFlow:IsBusyForUser(userId) == false, 'probe creates no formal match ticket')
 end)
 
+local cleaned = true
 for _, key in ipairs(createdKeys) do
-    _TestBattleService:DeleteSharedVariable(key)
+    if not _TestBattleService:DeleteSharedVariable(key) then cleaned = false end
 end
 
-if ok then
+if not cleaned then
+    log_error('[VRF][TestBattleProbe] FAIL SharedMemory cleanup')
+elseif ok then
     log('[VRF][TestBattleProbe] PASS non-GM rejected; standby validated; shared-memory isolated; CLEANUP_PASS')
 else
     log_error('[VRF][TestBattleProbe] FAIL ' .. tostring(detail))

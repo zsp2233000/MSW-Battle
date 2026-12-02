@@ -114,7 +114,7 @@ script TestBattleRoom extends Component
     @ExecSpace("ServerOnly")
     method any LoadSession(string roomKey)
         -- Read and validate room ownership metadata stored by TestBattleService in room-scoped shared memory.
-        local key = "session:" .. roomKey
+        local key = _TestBattleService:SessionKey(roomKey)
         for attempt = 1, self.MaxSessionReadAttempts do
             local mem = self:SharedMemory()
             if mem ~= nil then
@@ -207,21 +207,21 @@ script TestBattleRoom extends Component
         -- Mark or clear the one-shot lobby return exemption on both shared memory and the origin static room.
         local session = self._T.session
         if session == nil then return end
-        local key = "lobbyReturn:" .. session.ownerUserId
-        local mem = self:SharedMemory()
-        if mem ~= nil then
+        if active then self._T.lobbyReturnToken = _TestBattleService:LobbyReturnToken(session.sessionId) end
+        local token = self._T.lobbyReturnToken
+        local key = _TestBattleService:LobbyReturnKey(session.ownerUserId)
+        if key ~= "" then
             if active then
-                mem:SetVariableAndWait(key, session.sessionId)
+                _TestBattleService:WriteSharedVariable(key, token)
             else
-                mem:DeleteVariableAndWait(key)
+                _TestBattleService:DeleteSharedVariable(key)
             end
         end
         local originRoom = session.originRoomKey ~= "" and session.originRoomKey or (_RoomService.StaticRoomKey or "")
         if originRoom ~= "" then
             local evt = TestBattleReturnEvent()
             evt.UserId = session.ownerUserId
-            evt.SessionId = session.sessionId
-            evt.Destination = "formationlobby"
+            evt.Token = token
             evt.Action = active and "MARK" or "CLEAR"
             _RoomService:RequestSendEventToRoomAndWait(evt, originRoom)
         end
@@ -236,7 +236,7 @@ script TestBattleRoom extends Component
         if roomKey ~= "" then
             local mem = self:SharedMemory()
             if mem ~= nil then
-                mem:DeleteVariableAndWait("session:" .. roomKey)
+                mem:DeleteVariableAndWait(_TestBattleService:SessionKey(roomKey))
             end
         end
         local battle = self:GetBattleSession()
@@ -251,7 +251,7 @@ script TestBattleRoom extends Component
         local userId = senderUserId
         if not _RoomService:IsInstanceRoom() or self._T.leaving == true or self._T.reclaimed == true then return end
         self:EnsureSessionLoaded()
-        if not self:IsAuthorizedUser(userId) then return end
+        if self._T.leaving == true or not self:IsAuthorizedUser(userId) then return end
 
         local session = self._T.session
         local origin = session.originMap or "formationlobby"
@@ -269,10 +269,10 @@ script TestBattleRoom extends Component
             end
         else
             local landing = _FactionWarLanding:ResolveTownReturn(userId, session.ownerProfile, origin)
-            if landing ~= nil and type(landing.destination) == "string" and landing.destination ~= "" then
+            if landing ~= nil and landing.reliable and _FactionWar:IsTown(landing.destination) then
                 destination = landing.destination
+                moved = _MatchTransfer:MoveToTown(userId, destination)
             end
-            moved = _MatchTransfer:MoveToTown(userId, destination)
         end
 
         if not moved then

@@ -5,6 +5,7 @@ script TestBattleService extends Logic
     property string SharedMemoryName = "TestBattle"
     property string LobbyMapName = "formationlobby"
     property number FirstUserWaitSeconds = 15
+    property number LobbyReturnLifetimeMs = 60000
 
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
@@ -12,31 +13,52 @@ script TestBattleService extends Logic
         self._T.nextSeq = 0
         self._T.entering = {}
         self._T.lobbyReturns = {}
+        self._T.consumedLobbyReturns = {}
         log("[VRF][TestBattle] service ready")
     end
 
     @ExecSpace("ServerOnly")
     method string SessionKey(string roomKey)
         -- Key the instance room's ownership metadata by roomKey inside world-instance shared memory.
-        return "session:" .. roomKey
+        return "session_" .. roomKey
     end
 
     @ExecSpace("ServerOnly")
     method string LobbyReturnKey(string userId)
-        -- Store a single-use lobby return marker so returning GMs bypass town landing redirection.
-        return "lobbyReturn:" .. userId
+        -- Hex-encode identity without collisions; unrepresentable IDs use the room-event path only.
+        if #userId == 0 or #userId > 44 then return "" end
+        local parts = { "lobbyReturn_" }
+        for index = 1, #userId do
+            table.insert(parts, string.format("%02x", string.byte(userId, index)))
+        end
+        return table.concat(parts)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string LobbyReturnToken(string sessionId)
+        -- Bind the exemption to one return and expire an abandoned marker before it can linger.
+        return sessionId .. "|" .. string.format("%.0f", DateTime.UtcNow.Elapsed + self.LobbyReturnLifetimeMs)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsLiveLobbyReturn(any token)
+        -- A missing, legacy, or expired marker cannot change ordinary login placement.
+        if type(token) ~= "string" then return false end
+        local expiry = tonumber(string.match(token, "^[^|]+|(%d+)$"))
+        return expiry ~= nil and expiry > DateTime.UtcNow.Elapsed
     end
 
     @ExecSpace("ServerOnly")
     method any ReadSharedVariable(string key)
         -- Read a shared-memory string variable across rooms in the current world instance.
+        if key == "" then return nil end
         local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
-        if code ~= SharedMemoryResultCode.OK or mem == nil then return nil, false end
+        if code ~= SharedMemoryResultCode.OK or mem == nil then return nil end
         local result = mem:GetVariableAndWait(key)
         if result == nil or result.Code ~= SharedMemoryResultCode.OK or result.Info == nil then
-            return nil, true
+            return nil
         end
-        return result.Info.Value, true
+        return result.Info.Value
     end
 
     @ExecSpace("ServerOnly")
@@ -49,11 +71,13 @@ script TestBattleService extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void DeleteSharedVariable(string key)
-        -- Reclaim an entry or return variable once its transition completes or cancels.
+    method boolean DeleteSharedVariable(string key)
+        -- Report whether the entry or return marker is absent after cleanup.
+        if key == "" then return true end
         local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
-        if code ~= SharedMemoryResultCode.OK or mem == nil then return end
-        mem:DeleteVariableAndWait(key)
+        if code ~= SharedMemoryResultCode.OK or mem == nil then return false end
+        local result = mem:DeleteVariableAndWait(key)
+        return result == SharedMemoryResultCode.OK or result == SharedMemoryResultCode.NotFound
     end
 
     @ExecSpace("ServerOnly")
@@ -124,7 +148,8 @@ script TestBattleService extends Logic
         self._T.nextSeq = (self._T.nextSeq or 0) + 1
         local guid = _UtilLogic:NewGuid()
         local sessionId = "tb-" .. guid .. "-" .. tostring(self._T.nextSeq)
-        local roomKey = "testbattle-" .. guid .. "-" .. userId
+        -- NewGuid is 32 hexadecimal digits; omit the user ID to keep the SharedMemory key short and valid.
+        local roomKey = "testbattle-" .. guid
         local originRoomKey = _RoomService.RoomKey or ""
 
         if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
@@ -155,10 +180,12 @@ script TestBattleService extends Logic
 
         -- Re-check standby eligibility in case shared-memory or room creation suspended into an active queue/save.
         local recheck = self:ValidateEnter(userId)
-        if not recheck.ok then
+        if not recheck.ok or recheck.originMap ~= check.originMap then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
             self._T.entering[userId] = nil
-            self:NotifyEnterStatus(recheck.status, userId)
+            local status = recheck.status or "TEST_BATTLE_BUSY"
+            log("[VRF][TestBattle] enter cancelled user=" .. userId .. " reason=" .. status)
+            self:NotifyEnterStatus(status, userId)
             return
         end
 
@@ -186,22 +213,29 @@ script TestBattleService extends Logic
         if event == nil or event.UserId == nil or event.UserId == "" then return end
         if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
         if event.Action == "MARK" then
-            self._T.lobbyReturns[event.UserId] = event.SessionId or ""
-        elseif event.Action == "CLEAR" then
+            self._T.lobbyReturns[event.UserId] = event.Token
+        elseif event.Action == "CLEAR" and self._T.lobbyReturns[event.UserId] == event.Token then
             self._T.lobbyReturns[event.UserId] = nil
         end
     end
 
     @ExecSpace("ServerOnly")
     method boolean ConsumeLobbyReturn(string userId)
-        -- Consume the one-shot lobby return exemption in MatchFlow:PlaceAtLogin without overriding normal logins.
-        if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
-        local memVal, memOk = self:ReadSharedVariable(self:LobbyReturnKey(userId))
-        local marked = self._T.lobbyReturns[userId] ~= nil or (memOk and memVal ~= nil and memVal ~= "")
+        -- Only a GM arriving in the lobby can redeem one test-battle return marker.
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.CurrentMapName ~= self.LobbyMapName or not isvalid(player.PlayerComponent)
+            or not _GMCommandService:IsGM(player.PlayerComponent.ProfileCode) then return false end
+
+        local eventToken = self._T.lobbyReturns[userId]
         self._T.lobbyReturns[userId] = nil
-        if memOk and memVal ~= nil and memVal ~= "" then
-            self:DeleteSharedVariable(self:LobbyReturnKey(userId))
-        end
+        local key = self:LobbyReturnKey(userId)
+        local memoryToken = self:ReadSharedVariable(key)
+        local token = self:IsLiveLobbyReturn(eventToken) and eventToken or memoryToken
+        local marked = self:IsLiveLobbyReturn(token) and token ~= self._T.consumedLobbyReturns[userId]
+        -- Claim before deletion yields, so even an unsuccessful delete cannot redeem this token twice.
+        if marked then self._T.consumedLobbyReturns[userId] = token end
+        if memoryToken ~= nil then self:DeleteSharedVariable(key) end
+        if marked then log("[VRF][TestBattle] lobby return consumed user=" .. userId) end
         return marked
     end
 

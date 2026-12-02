@@ -57,6 +57,11 @@ local function makeHarness()
     local timers = {}
     local moveFailFor = {}
     local roomCreateFail = false
+    local afterCreateRoom = nil
+    local deliverRoomEvent = true
+    local failSharedDelete = false
+    local boardAvailable = true
+    DateTime = { UtcNow = { Elapsed = 1000 } }
     local gmProfiles = { ["6Y9NGB"] = true }
     local landingJudgements = {}
     local battleResetCount = 0
@@ -79,20 +84,28 @@ local function makeHarness()
     local matchFlowOffline = {}
     local matchFlowBusy = {}
 
+    local function validSharedKey(key)
+        return type(key) == "string" and #key <= 100 and key:match("^[A-Za-z0-9 _%-]+$") ~= nil
+    end
+
     local sharedMem = {
         SetVariableAndWait = function(_, key, val)
+            if not validSharedKey(key) then return { Code = SharedMemoryResultCode.BadRequest } end
             if not sharedAvailable then return { Code = SharedMemoryResultCode.Failed } end
             sharedData[key] = val
             return { Code = SharedMemoryResultCode.OK, Info = { Value = val } }
         end,
         GetVariableAndWait = function(_, key)
+            if not validSharedKey(key) then return { Code = SharedMemoryResultCode.BadRequest } end
             if not sharedAvailable then return { Code = SharedMemoryResultCode.Failed } end
             local val = sharedData[key]
             if val == nil then return { Code = SharedMemoryResultCode.NotFound } end
             return { Code = SharedMemoryResultCode.OK, Info = { Value = val } }
         end,
         DeleteVariableAndWait = function(_, key)
-            if not sharedAvailable then return SharedMemoryResultCode.Failed end
+            if not validSharedKey(key) then return SharedMemoryResultCode.BadRequest end
+            if not sharedAvailable or failSharedDelete then return SharedMemoryResultCode.Failed end
+            if sharedData[key] == nil then return SharedMemoryResultCode.NotFound end
             sharedData[key] = nil
             return SharedMemoryResultCode.OK
         end,
@@ -131,11 +144,12 @@ local function makeHarness()
                 end,
             }
             rooms[key] = roomObj
+            if afterCreateRoom ~= nil then afterCreateRoom() end
             return roomObj
         end,
         RequestSendEventToRoomAndWait = function(_, evt, targetRoomKey)
             -- Deliver to static TestBattleService when addressed to static room
-            if targetRoomKey == "static-1" then
+            if deliverRoomEvent and targetRoomKey == "static-1" then
                 _TestBattleService:HandleTestBattleReturnEvent(evt)
             end
             return SendEventRequestResultCode.OK
@@ -212,7 +226,7 @@ local function makeHarness()
     -- Patch FactionWarLanding runtime helpers
     _FactionWarLanding:OnBeginPlay()
     _FactionWarLanding.IsJudging = function(_, userId) return landingJudging[userId] == true end
-    _FactionWarLanding.ReadBoard = function() return townBoard end
+    _FactionWarLanding.ReadBoard = function() return boardAvailable and townBoard or nil end
     _FactionWarLanding.Judge = function(_, userId, info)
         landingJudgements[#landingJudgements + 1] = { userId = userId, kind = info.kind, cause = info.cause, owned = info.owned }
     end
@@ -324,6 +338,10 @@ local function makeHarness()
             _MatchFlow._T.records[userId] = val and { id = "t1" } or nil
         end,
         setRoomCreateFail = function(val) roomCreateFail = val end,
+        disableRoomEvents = function() deliverRoomEvent = false end,
+        setAfterCreateRoom = function(fn) afterCreateRoom = fn end,
+        setSharedDeleteFailure = function(val) failSharedDelete = val end,
+        setBoardAvailable = function(val) boardAvailable = val end,
         newBattleRoomInstance = newBattleRoomInstance,
         addUser = addUser,
         rpcAs = rpcAs,
@@ -438,7 +456,7 @@ do
     assertEqual(h.users.gm2.CurrentMapName, "formationlobby", "intruder gm2 ejected out of room1")
     room1:HandleUserLeaveEvent({ UserId = "gm2" })
     assertEqual(room1.OwnerUserId, "gm1", "ejected intruder leave does not affect gm1 session")
-    assertTrue(h.sharedData["session:" .. rk1] ~= nil, "gm1 shared memory stays alive")
+    assertTrue(h.sharedData["session_" .. rk1] ~= nil, "gm1 shared memory stays alive")
 
     -- Intruder calling RequestLeave rejected
     h.rpcAs("gm2", function() room1:RequestLeave() end)
@@ -446,30 +464,31 @@ do
     h.setInstanceMode(false)
 end
 
--- Test 4: Lobby return suppresses FactionWarLanding redirect once, reclaims room
+-- Test 4: Lobby return works once through SharedMemory even without the cross-room event
 do
     local h = makeHarness()
-    h.addUser("gm1", "6Y9NGB", "formationlobby")
-    h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
+    local userId = "maker:6f91e711-00b0-4b06-9371-bab668412ed1"
+    h.disableRoomEvents()
+    h.addUser(userId, "6Y9NGB", "formationlobby")
+    h.rpcAs(userId, function() _TestBattleService:RequestEnterTestBattle() end)
     local rk = next(h.rooms)
     local room1 = h.newBattleRoomInstance(rk)
 
     h.setInstanceMode(true, rk)
-    room1:HandleUserEnterEvent({ UserId = "gm1" })
-    h.rpcAs("gm1", function() room1:RequestLeave() end)
+    room1:HandleUserEnterEvent({ UserId = userId })
+    h.rpcAs(userId, function() room1:RequestLeave() end)
     h.setInstanceMode(false)
 
-    assertEqual(h.users.gm1.CurrentMapName, "formationlobby", "gm1 moved back to formationlobby")
-    assertEqual(h.sharedData["session:" .. rk], nil, "room shared memory reclaimed on leave")
+    assertEqual(h.users[userId].CurrentMapName, "formationlobby", "GM moved back to formationlobby")
+    assertEqual(h.sharedData["session_" .. rk], nil, "room shared memory reclaimed on leave")
 
-    -- Static room arrival triggers MatchFlow HandleUserEnterEvent -> PlaceAtLogin
-    _MatchFlow:HandleUserEnterEvent({ UserId = "gm1" })
+    _MatchFlow:HandleUserEnterEvent({ UserId = userId })
     h.runTimers()
     assertEqual(#h.landingJudgements, 1, "PlaceAtLogin judged arrival once")
     assertEqual(h.landingJudgements[1].owned, true, "lobby return suppresses town redirect")
+    assertEqual(next(h.sharedData), nil, "single-use lobby return marker consumed")
 
-    -- Subsequent normal login without lobby return sees owned=false
-    _MatchFlow:PlaceAtLogin("gm1", "login")
+    _MatchFlow:PlaceAtLogin(userId, "login")
     assertEqual(h.landingJudgements[#h.landingJudgements].owned, false, "normal login not suppressed")
 end
 
@@ -488,14 +507,21 @@ do
     h.moveFailFor["town:gm1"] = true
     h.rpcAs("gm1", function() room1:RequestLeave() end)
     assertEqual(room1.SessionState, "LEAVE_FAILED", "leave failure surfaces retryable state")
-    assertTrue(h.sharedData["session:" .. rk] ~= nil, "failed leave preserves session")
+    assertTrue(h.sharedData["session_" .. rk] ~= nil, "failed leave preserves session")
 
-    -- Town falls to B before retry succeeds
+    -- A town that cannot be confirmed still leaves the session retryable.
     h.moveFailFor["town:gm1"] = nil
+    h.setBoardAvailable(false)
+    h.rpcAs("gm1", function() room1:RequestLeave() end)
+    assertEqual(h.users.gm1.CurrentMapName, "testbattle", "unreadable board cannot send GM to unverified town")
+    assertEqual(room1.SessionState, "LEAVE_FAILED", "unreadable town landing is retryable")
+
+    -- Town falls to B before retry succeeds.
+    h.setBoardAvailable(true)
     h.townBoard.zuoying.owner = "B"
     h.rpcAs("gm1", function() room1:RequestLeave() end)
     assertEqual(h.users.gm1.CurrentMapName, "nanzih", "fallen town returns faction A GM to nanzih")
-    assertEqual(h.sharedData["session:" .. rk], nil, "successful retry reclaims session")
+    assertEqual(h.sharedData["session_" .. rk], nil, "successful retry reclaims session")
     h.setInstanceMode(false)
 
     -- Faction B GM from gushan while owned stays gushan; when fallen -> yancheng
@@ -534,7 +560,7 @@ do
     h.moveFailFor["lobby:gm1"] = true
     h.rpcAs("gm1", function() room1:RequestLeave() end)
     assertEqual(room1.SessionState, "LEAVE_FAILED", "lobby move failure surfaces retry")
-    assertEqual(h.sharedData["lobbyReturn:gm1"], nil, "failed MoveToLobby clears SharedMemory lobbyReturn")
+    assertEqual(h.sharedData["lobbyReturn_676d31"], nil, "failed MoveToLobby clears SharedMemory lobbyReturn")
     assertEqual(_TestBattleService:ConsumeLobbyReturn("gm1"), false, "failed MoveToLobby clears static lobbyReturn")
     h.setInstanceMode(false)
 end
@@ -596,6 +622,53 @@ do
     earlyRoom:OnUpdate(0.016)
     assertEqual(bsDelayed.SessionGeneration, 1, "subsequent OnUpdate ticks stay idempotent")
     h.setInstanceMode(false)
+end
+
+-- A move between otherwise eligible maps while room creation waits cannot change the recorded origin.
+do
+    local h = makeHarness()
+    h.addUser("gm1", "6Y9NGB", "formationlobby")
+    h.setAfterCreateRoom(function() h.users.gm1.CurrentMapName = "nanzih" end)
+    h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
+    assertEqual(h.users.gm1.CurrentMapName, "nanzih", "entry cancelled when original standby map changed")
+    assertEqual(next(h.sharedData), nil, "cancelled entry releases room metadata")
+end
+
+-- A failed deletion cannot let a lobby return marker suppress an ordinary login again.
+do
+    local h = makeHarness()
+    local uid = "gm1"
+    h.addUser(uid, "6Y9NGB", "formationlobby")
+    h.rpcAs(uid, function() _TestBattleService:RequestEnterTestBattle() end)
+    local rk = next(h.rooms)
+    local room = h.newBattleRoomInstance(rk)
+    h.setInstanceMode(true, rk)
+    h.rpcAs(uid, function() room:RequestLeave() end)
+    h.setInstanceMode(false)
+
+    h.setSharedDeleteFailure(true)
+    assertEqual(_TestBattleService:ConsumeLobbyReturn(uid), true, "first arrival receives exemption")
+    assertEqual(_TestBattleService:ConsumeLobbyReturn(uid), false, "second login cannot reuse marker after failed delete")
+    h.setSharedDeleteFailure(false)
+    assertEqual(_TestBattleService:ConsumeLobbyReturn(uid), false, "retry cleans up; no second exemption")
+    assertEqual(h.sharedData["lobbyReturn_676d31"], nil, "retry removes the stale marker")
+end
+
+-- A later login cannot consume an abandoned, expired return.
+do
+    local h = makeHarness()
+    local uid = "gm1"
+    h.addUser(uid, "6Y9NGB", "formationlobby")
+    h.rpcAs(uid, function() _TestBattleService:RequestEnterTestBattle() end)
+    local rk = next(h.rooms)
+    local room = h.newBattleRoomInstance(rk)
+    h.setInstanceMode(true, rk)
+    h.rpcAs(uid, function() room:RequestLeave() end)
+    h.setInstanceMode(false)
+
+    DateTime.UtcNow.Elapsed = DateTime.UtcNow.Elapsed + 61000
+    assertEqual(_TestBattleService:ConsumeLobbyReturn(uid), false, "expired return is not a login exemption")
+    assertEqual(next(h.sharedData), nil, "expired return storage cleaned")
 end
 
 print("ALL_TEST_BATTLE_RULES_PASSED")

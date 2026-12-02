@@ -90,6 +90,7 @@ script MatchFlow extends Logic
     method boolean IsBusyForUser(string userId)
         -- Expose active match/queue/recovery ownership so isolated side entries can refuse without disturbing tickets.
         return (self._T.busy ~= nil and self._T.busy[userId] == true)
+            or (self._T.arrivalTimers ~= nil and self._T.arrivalTimers[userId] ~= nil)
             or (self._T.pendingRecover ~= nil and self._T.pendingRecover[userId] == true)
             or (self._T.records ~= nil and self._T.records[userId] ~= nil)
             or (self._T.arrival ~= nil and self._T.arrival[userId] == true)
@@ -1233,7 +1234,8 @@ script MatchFlow extends Logic
 
     @ExecSpace("ServerOnly")
     method void ReturnForUser(string userId)
-        -- Return is shared by the visible button and authenticated server recovery.
+        -- Return is shared by the visible button and authenticated server recovery, not by test rooms.
+        if _RoomService:IsInstanceRoom() and self:MatchMap() == nil then return end
         local player = self:Player(userId)
         if player == nil then return end
         local snapshot = self:StateSnapshot(userId, "")

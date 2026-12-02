@@ -199,7 +199,7 @@ local logs = {}
 _TEST_LOGS = logs
 function log(msg) logs[#logs + 1] = tostring(msg) end
 function wait(sec) end
-SharedMemoryResultCode = { OK = 0, NotFound = 1, Failed = 2 }
+SharedMemoryResultCode = { OK = 0, NotFound = 1, Failed = 2, BadRequest = 3 }
 SendEventRequestResultCode = { OK = 0, Cancelled = 1000000 }
 `;
 

@@ -612,9 +612,8 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowTestBattleStatus(string status)
-        -- Update only the status banner and test-battle button without clearing any open GM save view.
-        self._T.status = status
-        local described = _GMPanelText:Describe(self._T)
+        -- Show travel feedback without replacing the status used for save and audit actions.
+        local described = _GMPanelText:Describe({ status = status })
         if isvalid(self.statusText) then self.statusText.Text = described.message end
         self:StyleStatus(status)
         if isvalid(self.testBattleButton) then
