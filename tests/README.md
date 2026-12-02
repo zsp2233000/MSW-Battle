@@ -1,5 +1,16 @@
 # Battle verification
 
+## GM 測試戰場：專用入口、場次隔離與返回（#146）
+
+- **離線契約與邏輯規則**：
+  - `node tests/test_battle_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`（`test_battle_rules.lua`：非 GM 拒絕、隊伍編輯／排隊／交接／國戰／落點忙碌拒絕、雙 GM 同時開房隔離與闖入者驅離、返回大廳不觸發城鎮登入改向、返回出發城或失守改回主城、`MoveToLobby` 失敗清理豁免、`OnBeginPlay` 與 `OnUpdate` 競態收斂）。
+  - `node --test tests/test_battle_contract.test.cjs tests/gm_panel_contract.test.cjs tests/gm_panel_online_contract.test.cjs tests/absent_result_contract.test.cjs tests/battle_session_contract.test.cjs tests/formation_contract.test.cjs tests/faction_war_lobby_npc_contract.test.cjs tests/faction_war_reconnect_contract.test.cjs tests/match_flow_contract.test.cjs`
+- **Maker 探針**（僅於本機 Maker Play 執行；Refresh → 確認 Build Console 0 Error → Play）：
+  1. `server_main` 執行 [`test_battle_runtime_probe.lua`](test_battle_runtime_probe.lua)（核對 GM／非 GM 判定、待命資格、SharedMemory 雙房隔離與暫存清理，期待 `[VRF][TestBattleProbe] PASS … CLEANUP_PASS`）。
+  2. `client` 執行 [`test_battle_client_runtime_probe.lua`](test_battle_client_runtime_probe.lua)（`STEP = 'LOBBY'`，期待 `LOBBY_PASS`），接著由 GM 面板點擊「測試戰場」進房。
+  3. 進入 `testbattle` 實例房後，於 `server_instance_<roomKey>` 執行 [`test_battle_room_runtime_probe.lua`](test_battle_room_runtime_probe.lua)（期待 `[VRF][TestBattleRoomProbe] PASS …`），於 `client` 執行 `test_battle_client_runtime_probe.lua`（`STEP = 'BATTLE'`，期待 `BATTLE_PASS`），最後點擊右上「離開測試戰場」核對返回落點與場次回收。
+- **尚未執行／發佈後驗收限制**：本輪因無連線 Maker MCP，上述三個 Maker 探針尚未於 Maker Play 實跑。**Maker Play 驗證不可取代已發布世界的冒煙驗收**——發布版 GM 身分判定、非 GM 看不見入口與直接送進場請求被拒，須於發布後以實機冒煙驗收確認。
+
 ## 左營水岸地圖（#143）
 
 - 離線：`node --test tests/faction_war{,_attack,_lobby_npc}_contract.test.cjs`（14 項）。地圖契約比對實例的局部立足點與世界座標連鎖，檢查 `Models/Terrain/`、出生／抵達、互動高度、靜態素材與前景排序。[素材清單](fixtures/zuoying_sprites.json) 的 33 筆圖素已透過官方資源 API 核對為 `sprite`，不含既有四城共用 NPC／傳送門。

@@ -50,19 +50,15 @@ local function makeHarness()
     local sharedData = {}
     local sharedAvailable = true
     local rooms = {}
-    local sentEvents = {}
     local users = {}
     local currentRoomKey = "static-1"
     local isInstanceRoom = false
-    local matchMapPresent = false
     local nextTimerId = 0
     local timers = {}
     local moveFailFor = {}
     local roomCreateFail = false
     local gmProfiles = { ["6Y9NGB"] = true }
     local landingJudgements = {}
-    local saveWrites = 0
-    local warSettlements = 0
     local battleResetCount = 0
     local battleInitCount = 0
     local townBoard = {
@@ -138,7 +134,6 @@ local function makeHarness()
             return roomObj
         end,
         RequestSendEventToRoomAndWait = function(_, evt, targetRoomKey)
-            sentEvents[#sentEvents + 1] = { event = evt, targetRoomKey = targetRoomKey }
             -- Deliver to static TestBattleService when addressed to static room
             if targetRoomKey == "static-1" then
                 _TestBattleService:HandleTestBattleReturnEvent(evt)
@@ -157,9 +152,6 @@ local function makeHarness()
 
     _EntityService = {
         GetEntityByPath = function(_, path)
-            if path == "/maps/matchprobe" and matchMapPresent then
-                return { Name = "matchprobe" }
-            end
             return nil
         end,
     }
@@ -343,9 +335,6 @@ local function makeHarness()
                 fn()
             end
         end,
-        getStats = function()
-            return { saveWrites = saveWrites, warSettlements = warSettlements, battleResetCount = battleResetCount, battleInitCount = battleInitCount }
-        end,
         users = users,
     }
 end
@@ -388,10 +377,12 @@ do
     assertEqual(h.notifications[#h.notifications].status, "TEST_BATTLE_MATCH_BUSY", "handoff lock rejected")
     h.handoffLocks.gm_pend = nil
 
-    h:setMatchFlowBusy("gm_pend", true)
+    h.setMatchFlowBusy("gm_pend", true)
+    local beforeQueueReject = #h.notifications
     h.rpcAs("gm_pend", function() _TestBattleService:RequestEnterTestBattle() end)
+    assertEqual(#h.notifications, beforeQueueReject + 1, "match queue emits notification")
     assertEqual(h.notifications[#h.notifications].status, "TEST_BATTLE_MATCH_BUSY", "match queue rejected")
-    h:setMatchFlowBusy("gm_pend", false)
+    h.setMatchFlowBusy("gm_pend", false)
 
     h.warEngaged.gm_pend = true
     h.rpcAs("gm_pend", function() _TestBattleService:RequestEnterTestBattle() end)
@@ -512,7 +503,11 @@ do
     h.userFactions["GM_B"] = "B"
     h.addUser("gmB", "GM_B", "gushan")
     h.rpcAs("gmB", function() _TestBattleService:RequestEnterTestBattle() end)
-    local rkB = next(h.rooms)
+    local rkB = nil
+    for k, r in pairs(h.rooms) do
+        if r.users.gmB ~= nil then rkB = k end
+    end
+    assertTrue(rkB ~= nil and rkB ~= rk, "gmB receives its own distinct room")
     local roomB = h.newBattleRoomInstance(rkB)
     h.setInstanceMode(true, rkB)
     roomB:HandleUserEnterEvent({ UserId = "gmB" })

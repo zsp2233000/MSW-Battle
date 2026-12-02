@@ -34,7 +34,11 @@ script GMPanelStyle extends Logic
             SAVED = "success", CONFLICT = "warning", BUSY = "warning", NO_SAVE = "warning", NOT_CORRUPT = "warning",
             CORRUPT = "error", STORAGE_ERROR = "error", AUDIT_FAILED = "error", AUDIT_INCOMPLETE = "error",
             INVALID_PROGRESS = "error", INVALID_FORMATIONS = "error", INVALID_PROFILE = "error",
-            UNAVAILABLE = "error", TIMEOUT = "error", INVALID_COMMAND = "error", RECORD_UNAVAILABLE = "error" }
+            UNAVAILABLE = "error", TIMEOUT = "error", INVALID_COMMAND = "error", RECORD_UNAVAILABLE = "error",
+            TEST_BATTLE_BUSY = "warning", TEST_BATTLE_IN_EDITOR = "warning", TEST_BATTLE_IN_BATTLE = "warning",
+            TEST_BATTLE_INVALID_MAP = "warning", TEST_BATTLE_MATCH_BUSY = "warning", TEST_BATTLE_WAR_BUSY = "warning",
+            TEST_BATTLE_LANDING_BUSY = "warning", TEST_BATTLE_FORMATION_BUSY = "warning",
+            TEST_BATTLE_UNAVAILABLE = "error", TEST_BATTLE_ROOM_FAILED = "error", TEST_BATTLE_MOVE_FAILED = "error" }
         local severity = severities[status] or "neutral"
         local style = self:Palette().banner[severity]
         return { bg = style.bg, fg = style.fg, severity = severity }

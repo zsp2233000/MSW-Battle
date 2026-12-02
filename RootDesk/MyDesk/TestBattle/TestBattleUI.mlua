@@ -1,0 +1,123 @@
+@Logic
+script TestBattleUI extends Logic
+
+    property Entity hud = "d80db52e-4188-49da-8c34-88230597b331"
+    property ButtonComponent leaveButton = "5a2c0e37-94bf-429f-8991-32d5cfa6bbb2"
+    property TextGUIRendererComponent statusText = "1c03c607-ac59-4473-886f-f8cdea2933ab"
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Keep the leave HUD hidden until an authorized GM enters their isolated test battle room.
+        self._T.bound = false
+        self._T.clickHandler = nil
+        self._T.leaving = false
+        self._T.lastState = ""
+        if isvalid(self.hud) then self.hud:SetEnable(false) end
+        log("[VRF][TestBattleUI] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void EnsureBound()
+        -- Connect the leave button click handler once when the UI entity is available.
+        if self._T.bound or not isvalid(self.leaveButton) then return end
+        self._T.bound = true
+        self._T.clickHandler = self.leaveButton.Entity:ConnectEvent(ButtonClickEvent, function()
+            self:RequestLeave()
+        end)
+    end
+
+    @ExecSpace("ClientOnly")
+    method any CurrentRoom()
+        -- Return the local player's TestBattleRoom component only while inside testbattle.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) or player.CurrentMapName ~= "testbattle" or not isvalid(player.CurrentMap) then
+            return nil
+        end
+        ---@type TestBattleRoom
+        local room = player.CurrentMap:GetComponent("script.TestBattleRoom")
+        return room
+    end
+
+    @ExecSpace("ClientOnly")
+    method string StatusLabel(any room)
+        -- Describe return status and origin destination in player-facing test battle wording.
+        if self._T.leaving or room.SessionState == "LEAVING" then
+            return "返回中…"
+        end
+        if room.SessionState == "LEAVE_FAILED" then
+            return "返回失敗，請重試"
+        end
+        if room.OriginMap == "formationlobby" then
+            return "測試戰場 · 返回大廳"
+        end
+        if _FactionWarTownDocument:IsTown(room.OriginMap) then
+            return "測試戰場 · 返回城鎮"
+        end
+        return "測試戰場"
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Sync leave HUD visibility and status with the owning GM's TestBattleRoom state.
+        self:EnsureBound()
+        ---@type TestBattleRoom
+        local room = self:CurrentRoom()
+        local player = _UserService.LocalPlayer
+        local userId = (isvalid(player) and isvalid(player.PlayerComponent)) and player.PlayerComponent.UserId or ""
+        local authorized = isvalid(room) and room.OwnerUserId ~= "" and room.OwnerUserId == userId
+            and room.SessionState ~= "UNAUTHORIZED" and room.SessionState ~= "RECLAIMED"
+        if not authorized then
+            self._T.leaving = false
+            self._T.lastState = ""
+            if isvalid(self.hud) and self.hud.Enable then self.hud:SetEnable(false) end
+            return
+        end
+        if room.SessionState == "LEAVE_FAILED" then
+            self._T.leaving = false
+        elseif room.SessionState == "LEAVING" then
+            self._T.leaving = true
+        end
+        if isvalid(self.hud) and not self.hud.Enable then
+            self.hud:SetEnable(true)
+        end
+        if isvalid(self.leaveButton) then
+            self.leaveButton.Enable = not self._T.leaving
+        end
+        local label = self:StatusLabel(room)
+        if isvalid(self.statusText) and self.statusText.Text ~= label then
+            self.statusText.Text = label
+        end
+        local stateKey = room.SessionState .. ":" .. tostring(self._T.leaving)
+        if self._T.lastState ~= stateKey then
+            self._T.lastState = stateKey
+            log("[VRF][TestBattleUI] state=" .. room.SessionState .. " leaving=" .. tostring(self._T.leaving))
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RequestLeave()
+        -- Request clean session leave and room reclaim from the authoritative room component.
+        if self._T.leaving then return end
+        ---@type TestBattleRoom
+        local room = self:CurrentRoom()
+        local player = _UserService.LocalPlayer
+        local userId = (isvalid(player) and isvalid(player.PlayerComponent)) and player.PlayerComponent.UserId or ""
+        if not isvalid(room) or room.OwnerUserId == "" or room.OwnerUserId ~= userId then return end
+        self._T.leaving = true
+        if isvalid(self.leaveButton) then self.leaveButton.Enable = false end
+        if isvalid(self.statusText) then self.statusText.Text = "返回中…" end
+        room:RequestLeave()
+        log("[VRF][TestBattleUI] leave requested")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Disconnect the leave button click event and hide the HUD on session shutdown.
+        if isvalid(self.leaveButton) and isvalid(self.leaveButton.Entity) and self._T.clickHandler ~= nil then
+            self.leaveButton.Entity:DisconnectEvent(ButtonClickEvent, self._T.clickHandler)
+        end
+        self._T.clickHandler = nil
+        if isvalid(self.hud) then self.hud:SetEnable(false) end
+    end
+
+end
