@@ -23,18 +23,18 @@ local ok, detail = pcall(function()
             end
             return result
         end
-        if battle.ExperienceResult.status == "PENDING" then
+        if battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "PENDING" then
             assert(text(caption) == "怪物經驗結算處理中…" and #cards() == 0, "pending never previews gains")
             log("[VRF][MatchedResultUI] EXPERIENCE_PENDING_PASS")
         end
-        assert(await(function() return battle.ExperienceResult.status == "SAVED" or battle.ExperienceResult.status == "FAILED" end), "bounded settlement acknowledgement")
+        assert(await(function() return battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "SAVED" or battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "FAILED" end), "bounded settlement acknowledgement")
         wait(0.2)
-        if battle.ExperienceResult.status == "FAILED" then
+        if battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "FAILED" then
             assert(text(caption) == "怪物經驗結算失敗" and #cards() == 0, "storage failure shows no fictional upgrade")
             log("[VRF][MatchedResultUI] EXPERIENCE_FAILED_PASS")
             return
         end
-        local receipt = battle.ExperienceResult
+        local receipt = battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult
         local own = player.PlayerComponent.ProfileCode == battle.HomeProfile and "PLAYER" or "ENEMY"
         local expected, dead = {}, 0
         for _, unit in ipairs(player.CurrentMap:GetChildComponentsByTypeName("script.BattleUnit", false)) do
@@ -121,26 +121,26 @@ local ok, detail = pcall(function()
         -- Exercise the public client receipt boundary without changing server settlements or player saves.
         local ran, failure = pcall(function()
             for _, state in ipairs({"PENDING", "FAILED"}) do
-                battle:ReceiveExperienceResult({profile=receipt.profile, matchId=receipt.matchId, status=state, monsters=receipt.monsters})
+                battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult({profile=receipt.profile, matchId=receipt.matchId, status=state, monsters=receipt.monsters})
                 wait(0.1)
                 assert(#cards() == 0, "unconfirmed candidate rows are hidden: " .. state)
                 assert(text(caption) == (state == "FAILED" and "怪物經驗結算失敗" or "怪物經驗結算處理中…"), "visible settlement state")
             end
             local zero = receipt.monsters[1]
-            battle:ReceiveExperienceResult({profile=receipt.profile, matchId=receipt.matchId, status="SAVED",
+            battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult({profile=receipt.profile, matchId=receipt.matchId, status="SAVED",
                 monsters={{monsterId=zero.monsterId,name=zero.name,ruid=zero.ruid,gained=0}}})
             wait(0.1)
             assert(#cards() == 1 and text(cards()[1]:GetChildByName("ProgressText", true)) == "經驗 +0", "survivor earns zero")
             assert(text(cards()[1]:GetChildByName("Level", true)) == "" and not cards()[1]:GetChildByName("BarFill", true).Enable,
                 "an old-format receipt leaves level, stats and bar blank without an error")
             assert(cards()[1]:GetChildByName("Portrait", true).EnabledInHierarchy, "old-format rows keep their portrait")
-            battle:ReceiveExperienceResult({profile=receipt.profile, matchId="stale-match", status="SAVED", monsters=receipt.monsters})
+            battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult({profile=receipt.profile, matchId="stale-match", status="SAVED", monsters=receipt.monsters})
             wait(0.1)
-            assert(#cards() == 1 and battle.ExperienceResult.matchId == receipt.matchId, "stale receipt cannot replace this match's confirmed data")
-            battle:ReceiveExperienceResult({profile="another-player", matchId=receipt.matchId, status="SAVED", monsters=receipt.monsters})
-            assert(battle.ExperienceResult.profile == receipt.profile, "another player's receipt is rejected")
+            assert(#cards() == 1 and battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.matchId == receipt.matchId, "stale receipt cannot replace this match's confirmed data")
+            battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult({profile="another-player", matchId=receipt.matchId, status="SAVED", monsters=receipt.monsters})
+            assert(battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.profile == receipt.profile, "another player's receipt is rejected")
         end)
-        battle:ReceiveExperienceResult(receipt)
+        battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult(receipt)
         wait(0.1)
         assert(ran, failure)
         assert(#cards() == unique, "confirmed cards restored without duplicates")
@@ -162,7 +162,7 @@ local ok, detail = pcall(function()
         wait(1.5)
         local ids = {}
         for _, card in ipairs(cards()) do table.insert(ids, card.Id) end
-        battle:ReceiveExperienceResult(receipt)
+        battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult(receipt)
         for _ = 1, 20 do
             for index, card in ipairs(cards()) do
                 assert(card.Id == ids[index] and not card:GetChildByName("LevelUpEffect").EnabledInHierarchy,

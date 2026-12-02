@@ -82,8 +82,8 @@ test('the match room\'s battle session is looked up in one place', () => {
   assert.ok(methods(text).includes('Battle') && methods(text).includes('MatchMap'), 'one lookup of the match map and one of its battle');
   assert.equal((text.match(/"\/maps\/matchprobe"/g) || []).length, 1, 'the path is written once');
   assert.equal((text.match(/script\.BattleSession/g) || []).length, 1, 'and so is the component');
-  for (const name of ['StateSnapshot', 'RearmExperience', 'ReturnForUser']) assert.match(body(text, name), /self:Battle\(\)/, `${name} asks Battle()`);
-  assert.match(body(text, 'RearmExperience'), /isvalid\(battle\)[^]*RearmExperienceReceipt\(userId\)/, 'a room without a battle is still logged and skipped');
+  for (const name of ['StateSnapshot', 'ReturnForUser']) assert.match(body(text, name), /self:Battle\(\)/, `${name} asks Battle()`);
+
 });
 
 test('MatchFlow hands every login to FactionWar after its own recovery, once the ticket state is settled', () => {
@@ -144,14 +144,14 @@ test('an admission clears its moving mark even when the move raises', () => {
 
 test('a reconnect inside the match room recovers the ticket and sends the experience receipt again', () => {
   const reconnect = handler(flow(), 'HandleUserReconnectEvent');
-  assert.match(reconnect, /if _RoomService:IsInstanceRoom\(\) then[^]*RearmExperience\(event\.UserId\)[^]*self:Recover\(event\.UserId\)[^]*return\n\s+end/, 'the room branch re-arms the receipt and recovers, then ends');
+  assert.match(reconnect, /if _RoomService:IsInstanceRoom\(\) then[^]*self:Recover\(event\.UserId\)[^]*return\n\s+end/, 'the room branch recovers, then ends');
   assert.match(reconnect, /\[VRF\]\[MatchDisconnect\] match room reconnect recovers ticket/, 'the branch is logged');
   assert.doesNotMatch(reconnect, /Admit|MoveToMatch/, 'a reconnect never re-admits; the retained entity is already in the room');
-  assert.match(body(flow(), 'RearmExperience'), /isvalid\(battle\)[^]*RearmExperienceReceipt\(userId\)/, 'the flow asks the room\'s battle');
-  const session = body(battle(), 'RearmExperienceReceipt');
-  assert.match(session, /self\._T\.experienceSent\[user\] = nil/, 'the once-per-entity mark is cleared');
-  assert.match(session, /GetUserEntityByUserId\(userId\)/, 'for the entity of that user only');
-  assert.match(session, /\[VRF\]\[BattleSession\] experience receipt re-armed/, 'and logged');
+
+  const session = handler(source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), 'HandleResultReconnect');
+  assert.match(session, /self\._T\.experienceSent\[profile\] = nil/, 'the once-per-entity mark is cleared');
+  assert.match(session, /GetUserEntityByUserId\(event\.UserId\)/, 'for the entity of that user only');
+  assert.match(session, /\[VRF\]\[MatchedBattle\] experience receipt re-armed/, 'and logged');
   assert.doesNotMatch(session, /MonsterLevelStorage|Settle/, 'a receipt is not a settlement: nothing is credited again');
 });
 
@@ -187,7 +187,7 @@ test('ADR 0014 records the decisions in glossary vocabulary, and ADR 0011 / 0012
   const text = adr('0014');
   for (const word of forbidden) assert.ok(!text.includes(word), `ADR 0014 does not use "${word}"`);
   for (const name of ['登入落點', '戰果', '奪城', '過期戰果', '守衛']) assert.ok(text.includes(name), `ADR 0014 speaks of ${name}`);
-  for (const symbol of ['CountryWarTownV1', 'PlaceAtLogin', 'IsOffline', 'RearmExperienceReceipt', 'Rejoin', 'FindRoom', 'OutcomeFrom', 'LandAfterRestore', 'NoticeText', 'departFailed']) assert.ok(text.includes(symbol), `ADR 0014 names ${symbol}`);
+  for (const symbol of ['CountryWarTownV1', 'PlaceAtLogin', 'IsOffline', 'HandleResultReconnect', 'Rejoin', 'FindRoom', 'OutcomeFrom', 'LandAfterRestore', 'NoticeText', 'departFailed']) assert.ok(text.includes(symbol), `ADR 0014 names ${symbol}`);
   assert.match(text, /#110/, 'what stays open goes to #110');
   assert.doesNotMatch(text, /`WAR`|`LOBBY`/, 'the arrival hint is a yes or no, so no ticket kind is named as stored');
   assert.match(text, /FactionWarAttack:WaitWhile/, 'the login wait is the shared bounded poll');

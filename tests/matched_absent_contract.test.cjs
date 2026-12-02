@@ -26,7 +26,7 @@ test('ADR 0017: the room copies the absent side\'s sealed roster and field it on
 
 test('a room with nobody who can play never starts, and a late opponent still starts at once', () => {
   const text = room();
-  assert.match(body(text, 'OnUpdate'), /if #users == 0 then return end/, 'an empty room does nothing: no deduction, no experience');
+  assert.match(body(text, 'OnUpdate'), /if #users == 0 then[^]*if not self\._T\.started then return end/, 'an empty room does nothing: no deduction, no experience');
   assert.match(body(text, 'OnUpdate'), /RoomBattleAdmission\(true\)[^]*admission\.absent == nil then[^]*StartMatch\(battle, admission, nil\)/, 'both here starts immediately');
   assert.match(body(text, 'OnUpdate'), /elseif battle\.Phase == "CONFIG_ERROR" or timedOut then[^]*AdmissionFailed = true/, 'no admission at the deadline is still an entry failure');
   const admission = body(flow(), 'RoomBattleAdmission');
@@ -34,8 +34,8 @@ test('a room with nobody who can play never starts, and a late opponent still st
   assert.match(admission, /absent = home == nil and "home" or "away"/, 'the missing human side is reported, not guessed');
   assert.match(admission, /matched\.guard == true then[^]*away = \{ data = \{ profile = matched\.away, attempt = "" \} \}/, 'the guard stays the away side');
   const session = body(battle(), 'InitializeMatchedBattle');
-  assert.match(session, /elseif not present\[homeProfile\] and not present\[awayProfile\] then/, 'the battle needs at least one human in the room');
-  assert.match(session, /if guardAway then[^]*if not present\[homeProfile\] then return false end/, 'a guard fight still needs its one human');
+  assert.match(session, /if not present\[homeProfile\] and not present\[awayProfile\] then/, 'the battle needs at least one human in the room');
+  assert.match(body(text, 'StartMatch'), /not guardAway or admission\.absent == nil/, 'a guard fight still needs its one human');
 });
 
 test('the waiting human sees the countdown, and the entry time does not fail a room that waits', () => {

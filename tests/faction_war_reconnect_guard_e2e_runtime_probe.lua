@@ -13,7 +13,7 @@
 --   4 RESULT      room: the battle reaches its result by itself and the room settles it exactly once with the player away
 --                 (a win: one record in towns.settled and Gushan red / 100; "RESULT PASS"); the receipt was sent to the entity that is away
 --   5 RECONNECT   room: a synthetic reconnect. The ticket is back as IN_ROOM for this room, the experience receipt is armed again and goes out a second
---                 time (read the log: "[VRF][BattleSession] experience receipt re-armed", then a second "[VRF][ResultExperience] sent profile=wp2622";
+--                 time (read the log: "[VRF][MatchedBattle] experience receipt re-armed", then a second "[VRF][ResultExperience] sent profile=wp2622";
 --                 "RECONNECT PASS"). Nothing is settled again
 --   6 REDELIVER   room, BEFORE RETURN: the same result is delivered again: Settle answers DUPLICATE (NO_CHANGE after a loss), the towns do not move, the
 --                 experience is not credited twice. It cannot run after RETURN: the match room is recycled once its player has left

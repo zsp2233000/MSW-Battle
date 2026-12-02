@@ -86,7 +86,7 @@ script BattleDeploymentInput extends Component
             self.optionsRetryCountdown = self.optionsRetryCountdown - delta
             if self.optionsRetryCountdown <= 0 then
                 self.optionsRetryCountdown = 0.5
-                self.session:RequestMonsterOptions()
+                self.session:GetDeployment():RequestMonsterOptions()
             end
         end
         if self.session.Phase == "CONFIG_ERROR" and isvalid(self.configErrorMessage) then
@@ -383,7 +383,7 @@ script BattleDeploymentInput extends Component
     @ExecSpace("ClientOnly")
     method void HandleStartButton()
         -- Ask the server to start only while deployment is open.
-        if self:IsDeploymentEnabled() and self.session.PlayerAlive > 0 then self.session:RequestStartBattle() end
+        if self:IsDeploymentEnabled() and self.session.PlayerAlive > 0 then self.session:GetDeployment():RequestStartBattle() end
     end
 
     @ExecSpace("ClientOnly")
@@ -391,8 +391,8 @@ script BattleDeploymentInput extends Component
         -- Gate POC inputs with the same map policy used by the shared presentation controller.
         local player = _UserService.LocalPlayer
         if not isvalid(player) or player.CurrentMap ~= self.Entity.CurrentMap or not isvalid(self.session) then return false end
-        local presentation = self.Entity:GetComponent("script.BattlePresentation")
-        return isvalid(presentation) and presentation.ShowDeploymentUI and self.session.Phase == "DEPLOYMENT"
+        local deployment = self.session:GetDeployment()
+        return isvalid(deployment) and self.session.Phase == "DEPLOYMENT"
     end
 
     @ExecSpace("ClientOnly")
@@ -467,14 +467,14 @@ script BattleDeploymentInput extends Component
     method void HandleBattlefieldClick(Vector3 position)
         -- Send a left-click deployment request to the authoritative map session.
         if position == nil or not self:IsDeploymentEnabled() then return end
-        self.session:RequestBattlefieldClick(self.selectedMonsterId, position)
+        self.session:GetDeployment():RequestBattlefieldClick(self.selectedMonsterId, position)
     end
 
     @ExecSpace("ClientOnly")
     method void HandleBattlefieldRemovalClick(Vector3 position)
         -- Send a right-click removal request to the authoritative map session.
         if position == nil or not self:IsDeploymentEnabled() then return end
-        self.session:RequestRemoveDeployedUnit(position)
+        self.session:GetDeployment():RequestRemoveDeployedUnit(position)
     end
 
 end

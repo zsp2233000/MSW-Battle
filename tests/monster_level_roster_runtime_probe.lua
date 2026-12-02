@@ -11,7 +11,7 @@ local ok, detail = pcall(function()
             "default Lv1 " .. unit.Entity.Name)
     end
     for _, unit in ipairs(map:GetChildComponentsByTypeName("script.BattleUnit", false)) do checkBase(unit) end
-    assert(session:TryDeployMonster("monster_tank", Vector3(-4, 0, 0)), "official deployment")
+    assert(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-4, 0, 0)), "official deployment")
     checkBase(map:GetChildByName("M1_Player_1"):GetComponent("script.BattleUnit"))
     for _, away in ipairs({ false, true }) do
         local prepared = session:PrepareMatchedRoster({ { monsterId = "monster_tank", x = -4, y = 0 } }, away)

@@ -82,7 +82,7 @@ local ok, detail = pcall(function()
             if user.PlayerComponent.ProfileCode == 'hf2602' then peer = user.PlayerComponent.UserId end
         end
         if MODE == 'ABORT' then
-            assert(battle.ResultDeaths == '' and next(battle:GetExperienceResults()) == nil, 'no settlement before result')
+            assert(battle.ResultDeaths == '' and next(battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):GetExperienceResults()) == nil, 'no settlement before result')
             _RoomService:MoveUsersToStaticRoom(ids, 'formationlobby')
             assert(await(function() return #_UserService.UserEntities.Values == 0 end), 'both leave active battle through native room boundary')
             log('[VRF][LevelMatch65] ABORT_DISPATCHED verify unchanged saves in server_main')
@@ -91,12 +91,12 @@ local ok, detail = pcall(function()
         assert(peer ~= nil and _RoomService:MoveUserToStaticRoom(peer, 'formationlobby'), 'one participant leaves during battle')
         assert(await(function() return battle.Phase == 'RESULT' end, 1200), 'elimination produces natural result')
         assert(await(function()
-            local results = battle:GetExperienceResults()
+            local results = battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):GetExperienceResults()
             return results[battle.HomeProfile] and results[battle.AwayProfile]
                 and results[battle.HomeProfile].status == 'SAVED' and results[battle.AwayProfile].status == 'SAVED'
         end), 'both settlements saved including departed peer')
         local deaths = _HttpService:JSONDecode(battle.ResultDeaths)
-        local results = battle:GetExperienceResults()
+        local results = battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):GetExperienceResults()
         for _, side in ipairs({{battle.HomeProfile, 'PLAYER', battle.InitialPlayerAlive, battle.PlayerAlive},
             {battle.AwayProfile, 'ENEMY', battle.InitialEnemyAlive, battle.EnemyAlive}}) do
             local total = 0

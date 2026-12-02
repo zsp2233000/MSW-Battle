@@ -38,7 +38,7 @@ local runOk, runDetail = pcall(function()
     }
     check(session.Phase == "DEPLOYMENT", "formal six-versus-six roster starts from deployment")
     for index, monsterId in ipairs(roster) do
-        local deployed = session:TryDeployMonster(monsterId, positions[index])
+        local deployed = session:GetDeployment():TryDeployMonster(monsterId, positions[index])
         check(deployed, "official deployment accepts player " .. tostring(index))
         if not deployed then return end
     end

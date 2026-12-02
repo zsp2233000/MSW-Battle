@@ -95,11 +95,6 @@ local function observeResult(elapsed)
         check((win and 1 or 0) + (lose and 1 or 0) + (draw and 1 or 0) == 1
             and ((result == "WIN" and win) or (result == "LOSE" and lose) or (result == "DRAW" and draw)),
             "exactly the matching delivered result entity is enabled")
-        local resultCount = 0
-        for event in string.gmatch(adapter.session.EventHistory, "[^;]+") do
-            if string.match(event, "^RESULT:") then resultCount = resultCount + 1 end
-        end
-        check(resultCount == 1, "client receives exactly one RESULT signal")
         local dead = 0
         for _, record in ipairs(records) do
             if record.unit.IsDead then

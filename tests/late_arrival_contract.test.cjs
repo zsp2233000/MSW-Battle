@@ -44,7 +44,7 @@ test('#121: standing in a match comes from its sealed profiles, never from the t
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
   assert.match(body(view, 'GetLocalFaction'), /session:ParticipantSide\(/, 'the client asks the same function which side it is on');
   assert.doesNotMatch(view + source('RootDesk/MyDesk/Combat/BattleUIController.mlua'), /\bprofile (?:==|~=) session\.(?:Home|Away)Profile|session\.(?:Home|Away)Profile (?:==|~=) profile\b/, 'no display compares a player with the two profiles by itself any more');
-  assert.match(body(battle(), 'PublishExperienceResults'), /local faction = self:ParticipantSide\(profile\)/);
+  assert.match(body(source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), 'SettleExperience'), /\[battle.HomeProfile\] = "PLAYER", \[battle.AwayProfile\] = "ENEMY"/);
   assert.match(body(flow(), 'StateSnapshot'), /battle:ParticipantSide\(ticket\.data\.profile\) ~= ""/);
   assert.match(body(flow(), 'ReturnForUser'), /battle:ParticipantSide\(profile\) ~= ""/);
 });

@@ -98,6 +98,11 @@ local function startSingleUnitBattle()
                         local draw = _BattleUIController.resultDraw.Enable == true
                         local visible = (win and 1 or 0) + (lose and 1 or 0) + (draw and 1 or 0)
                         local correct = (result == "WIN" and win) or (result == "LOSE" and lose) or (result == "DRAW" and draw)
+                        -- The result overlay intentionally waits for the final death animation.
+                        if visible == 0 and elapsed < 120 then
+                            _TimerService:SetTimerOnce(function() observeResult(elapsed + 1) end, 1)
+                            return
+                        end
                         check(visible == 1 and correct, "natural result enables exactly its matching result entity")
                     end
                     finish()

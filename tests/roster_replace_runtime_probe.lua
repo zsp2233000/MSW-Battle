@@ -25,12 +25,12 @@ end
 
 local function dirtySession(label)
     -- Deploy two units, start the battle and step it so events, snapshots and the player counter all hold old values.
-    check(session:TryDeployMonster("monster_tank", Vector3(-5, 1, 0)) and session:TryDeployMonster("monster_tank", Vector3(-4.4, 1, 0)),
+    check(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-5, 1, 0)) and session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-4.4, 1, 0)),
         label .. ": two units deploy")
     check(session.PlayerAlive == 2, label .. ": two player units are registered")
     check(session:TryStartBattle(), label .. ": battle starts")
     session:AdvanceForTest(0.2)
-    check(session.Phase == "BATTLE" and session.LastEvent ~= "" and string.find(session.EventHistory, "SESSION_START", 1, true) ~= nil
+    check(session.Phase == "BATTLE" and session.LastEvent ~= "" and string.find(session:GetEventHistory(), "SESSION_START", 1, true) ~= nil
         and session:GetUnitSnapshots() ~= "", label .. ": session holds old-roster state")
 end
 
@@ -55,7 +55,7 @@ check(session.Phase == "DEPLOYMENT" and session.Result == "" and session.Configu
     and session.InitialPlayerAlive == 0 and session.InitialEnemyAlive == 1,
     "test path: phase, result and counts come from the new roster")
 check(session.LastEvent == "" and session.LastEventSourceName == "" and session.LastEventTargetName == ""
-    and session.LastEventAmount == 0 and session.EventHistory == "",
+    and session.LastEventAmount == 0 and session:GetEventHistory() == "",
     "test path: previous event stream is cleared")
 check(session.SessionGeneration == generation + 1 and session.EventSerial == eventSerial,
     "test path: generation advances once and the event serial stays monotonic")
@@ -64,9 +64,9 @@ check(not isvalid(playerUnit("M1_Player_1")) and not isvalid(playerUnit("M1_Play
     and string.find(session:GetUnitSnapshots(), "RosterReplace_Enemy", 1, true) ~= nil
     and string.find(session:GetUnitSnapshots(), "_Unit_", 1, true) == nil,
     "test path: only the new roster is registered and published")
-check(session:TryDeployMonster("monster_tank", Vector3(-5, 1, 0)) and isvalid(playerUnit("M1_Player_1")),
+check(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-5, 1, 0)) and isvalid(playerUnit("M1_Player_1")),
     "test path: deployment numbering restarts at one")
-check(session:TryRemoveDeployedUnitAt(Vector3(-5, 1, 0)) and session.PlayerAlive == 0,
+check(session:GetDeployment():TryRemoveDeployedUnitAt(Vector3(-5, 1, 0)) and session.PlayerAlive == 0,
     "test path: the deployed unit is removed so its position can be reused")
 
 -- Map-placement path.
@@ -78,7 +78,7 @@ check(session.Phase == "DEPLOYMENT" and session.Result == "" and session.Configu
     and session.PlayerAlive == 0 and session.EnemyAlive == 6
     and session.InitialPlayerAlive == 0 and session.InitialEnemyAlive == 6,
     "map path: phase, result and counts come from the map placements")
-check(session.LastEvent == "DEPLOYMENT_START" and session.EventHistory == "DEPLOYMENT_START:::0"
+check(session.LastEvent == "DEPLOYMENT_START" and session:GetEventHistory() == "DEPLOYMENT_START:::0"
     and session.EventSerial == eventSerial + 1,
     "map path: only the deployment-start event remains")
 check(session.SessionGeneration == generation + 1, "map path: generation advances once")
@@ -86,7 +86,7 @@ check(not isvalid(playerUnit("M1_Player_1")) and not isvalid(playerUnit("RosterR
     and string.find(session:GetUnitSnapshots(), "M1_Player", 1, true) == nil
     and string.find(session:GetUnitSnapshots(), "RosterReplace_Enemy", 1, true) == nil,
     "map path: the test roster is gone")
-check(session:TryDeployMonster("monster_tank", Vector3(-5, 1, 0)) and isvalid(playerUnit("M1_Player_1")),
+check(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-5, 1, 0)) and isvalid(playerUnit("M1_Player_1")),
     "map path: deployment numbering restarts at one")
 
 -- Leave the template as a fresh deployment for the next probe.

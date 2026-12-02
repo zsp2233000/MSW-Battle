@@ -5,11 +5,11 @@ local map = _EntityService:GetEntityByPath("/maps/template")
 local session = map:GetComponent("script.BattleSession")
 assert(session.Phase == "DEPLOYMENT" and session.PlayerAlive == 0, "fresh POC deployment required")
 for index = 1, 6 do
-    assert(session:TryDeployMonster("monster_tank", Vector3(-5 + (index - 1) * 0.6, 1, 0)))
+    assert(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-5 + (index - 1) * 0.6, 1, 0)))
 end
 local previousLast = map:GetChildByName("M1_Player_6", false):GetComponent("script.BattleUnit").DeploymentOrder
-assert(session:TryRemoveDeployedUnitAt(Vector3(-5, 1, 0)))
-assert(session:TryDeployMonster("monster_tank", Vector3(-5, 1, 0)))
+assert(session:GetDeployment():TryRemoveDeployedUnitAt(Vector3(-5, 1, 0)))
+assert(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-5, 1, 0)))
 local replacement = map:GetChildByName("M1_Player_7", false):GetComponent("script.BattleUnit")
 assert(replacement.DeploymentOrder > previousLast, "replacement follows every surviving deployment")
 local seen = {}
