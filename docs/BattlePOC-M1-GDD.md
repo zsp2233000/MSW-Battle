@@ -152,13 +152,9 @@
 - ✅ Tested Win、Lose、同批 Draw，以及 RESULT 後移動、索敵、攻擊與傷害全部停止；不部署 UI、不增加 formation dataset。
 - 🟡 具名怪物選單、玩家 1–6 自由部署、結果 UI 與視覺／操作手感仍等待人類交付與 Maker Play 驗收。
 
-### Phase 2 — 玩家部署與六對六編隊（保留，非 Issue #5 runtime）
+### Phase 2 — 玩家部署與六對六編隊（不含於 Issue #5）
 
-- 🟡 既有種類按鈕 `BtnTank`、`BtnAssault`、`BtnShooter` 與 `BtnStart` 已綁定並經 Maker Play 確認；新契約的具名怪物選單尚未建立，待人類交付選項樣板並完成點擊驗收。
-- 🟡 完成左側自由放置、點擊移除、0.6 最小間距、一至六隻限制與伺服器驗證；server gate／roster API 與既有種類 UI 已具備，待接上具名怪物選單並做 Maker Play 輸入驗證。
-- ✅ 以 Maker 可放置的 model 實體配置 `MonsterId`、`Faction` 與位置，替換硬編碼敵軍欄位；Maker Play 已驗證原六隻敵軍、一我方／五敵方配置、不可移除的預配置玩家單位，以及無效 ID 的零生成配置錯誤。測試後已還原原六隻敵軍。
-- 🟡 開戰後鎖定所有部署操作；phase gate 與轉場 guard 已實作，需玩家部署後驗證。
-- 🟡 驗證一至六隻任意重複怪物皆能開始並完成單局；roster／phase transition 與既有種類 UI 已具備，具名選單及完整 1–6 編隊驗證待完成。
+預配置與手動部署合計一至六隻；玩家依名稱選怪物，伺服器以 `MonsterId` 部署，開戰後鎖定編隊。地圖預配置與後續具名部署的客觀證據見 [M1 回歸紀錄](BattlePOC-M1-Regression.md)，現行站位與間距見[地圖與編隊規範](Map-Formation-Standard.md)。
 
 ### Phase 3 — 三兵種完整規則
 
