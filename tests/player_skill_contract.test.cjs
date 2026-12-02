@@ -43,8 +43,8 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
 
 test('skills load for matched battles only, a bad table stops the match like MonsterData does, and every end of a match drops the state', () => {
   const session = source(SESSION);
-  const load = body(session, 'LoadRosterFromMap');
-  assert.match(load, /self\.RequireMatchedFormations and self:LoadPlayerSkills\(\) == false/);
+  const load = body(session, 'InitializeBattle');
+  assert.match(load, /if self\.RequireMatchedFormations then\s+if self:LoadPlayerSkills\(\) then/);
   assert.ok(load.indexOf('LoadMonsterData') < load.indexOf('LoadPlayerSkills'), 'after the monster table, whose effect offsets the skills use');
   const loader = body(session, 'LoadPlayerSkills');
   assert.match(loader, /catalog:Load\(self\.PlayerSkillDataSetName\) == false then return self:FailConfiguration\(catalog\.ErrorMessage\)/);

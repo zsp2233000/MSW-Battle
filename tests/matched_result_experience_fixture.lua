@@ -20,10 +20,12 @@ local ok, detail = pcall(function()
         end
         assert(await(function() return battle.Phase == "RESULT" end, 1200), "natural elimination")
         assert(await(function()
-            for _, receipt in pairs(battle:GetExperienceResults()) do if receipt.status == "PENDING" then return false end end
+            local receipts = battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):GetExperienceResults()
+            if next(receipts) == nil then return false end
+            for _, receipt in pairs(receipts) do if receipt.status == "PENDING" then return false end end
             return true
         end), "settlements complete")
-        local results = battle:GetExperienceResults()
+        local results = battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):GetExperienceResults()
         for profile, receipt in pairs(results) do
             assert(receipt.status == (MODE == "RETURN_FAIL" and "FAILED" or "SAVED"), "expected final settlement status")
             if receipt.status == "SAVED" and profile ~= "hf6802" then

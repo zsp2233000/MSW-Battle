@@ -2,7 +2,8 @@
 -- are handed, the storage that would settle monster experience. StepSimulation, the damage batch, the death count, the result and the cast entry are the shipped ones.
 Environment = { IsMakerPlay = function() return true end }
 local offlineUserId = nil
-_MatchFlow = { IsOffline = function(_, userId) return userId == offlineUserId end }
+_MatchFlow = { IsOffline = function(_, userId) return userId == offlineUserId end, PublishState = function() end }
+_RoomService = { RoomKey = "match-1" }
 -- Whatever RUIDs the designer has filled into the shipped table: effects are animation clips, the cast sound an audio clip.
 _SoundService = { PlaySoundAtPos = function() end }
 _EffectService = { PlayEffect = function() return 1 end }
@@ -109,10 +110,18 @@ local function newMatch(options)
     session.RequireMatchedFormations = options.matched ~= false
     session.MatchKey, session.HomeProfile, session.AwayProfile = "match-1", "home", options.away or "away"
     session._T.units, session._T.deaths = {}, { PLAYER = {}, ENEMY = {} }
-    session._T.settlements, session._T.pendingDamage, session._T.pendingKnockbacks, session._T.eventHistory = {}, {}, {}, {}
+    session._T.pendingDamage, session._T.pendingKnockbacks, session._T.eventHistory = {}, {}, {}
     session._T.initialized, session._T.dataReady, session._T.resultEntered = true, true, false
-    session._T.monsterCatalog = { GetEffectOffset = function() return { x = 0, y = 0 } end }
-    local match = { map = map, session = session, users = users }
+    session._T.monsterCatalog = { GetEffectOffset = function() return { x = 0, y = 0 } end, GetProfile = function() return nil end }
+    local coordinator = instance(_MatchedBattle, map)
+    coordinator:OnBeginPlay()
+    coordinator._T.started = session.RequireMatchedFormations
+    session:SetMatchHooks(function(userId) return _MatchFlow:IsOffline(userId) end, nil)
+    local published = {}
+    function coordinator:ReceiveExperienceResult(receipt, userId)
+        table.insert(published, { receipt = receipt, userId = userId })
+    end
+    local match = { map = map, session = session, users = users, coordinator = coordinator, published = published }
     function match:user(id, profile, here)
         local user = { CurrentMap = here == false and {} or map, PlayerComponent = { ProfileCode = profile, UserId = id } }
         table.insert(users, user)
@@ -121,7 +130,8 @@ local function newMatch(options)
     -- A fake battle unit. Its attack is scripted: at step N it queues a hit through the same QueueDamage the native HitEvent handler uses.
     function match:unit(name, faction, monsterId, hp, moveSpeed)
         local entity = { Name = name, Id = name }
-        local unit = { Hp = hp, MaxHp = hp, IsDead = false, Faction = faction, CombatState = "MOVE", CurrentTargetName = "", applied = {} }
+        local unit = { Hp = hp, MaxHp = hp, IsDead = false, Faction = faction, CombatState = "MOVE", CurrentTargetName = "", applied = {},
+            MonsterId = monsterId, MonsterName = name, StandAnimationRUID = "", Level = 1 }
         function unit:IsAlive() return self.IsDead == false and self.Hp > 0 end
         function unit:ApplyResolvedDamage(amount, attacker, allowHitStop, ruid)
             if amount == nil or amount <= 0 or not self:IsAlive() then return end
@@ -270,7 +280,11 @@ do
     check(lastAway.unit.applied[1].amount == 20 and lastAway.unit.applied[1].allowHitStop == true and lastAway.unit.applied[1].attacker == nil, "the skill's hit is the fixed 20, with no attacker, and it asks for the hit stop")
     check(lastHome.unit.applied[1].amount == 30 and lastHome.unit.applied[1].attacker == lastAway.entity, "the monster's hit keeps its attacker")
     check(session.ResultDeaths == '{"PLAYER":{"monster_home":1},"ENEMY":{"monster_away":1}}', "the result deaths of both sides: " .. session.ResultDeaths)
-    check(#settled == 2, "each human side is settled once")
+    check(#settled == 0, "combat itself makes no storage calls")
+    local report = session:ResultReport()
+    report.deaths.PLAYER.monster_home = 999
+    match.coordinator:OnUpdate(0.25)
+    check(#settled == 2, "each human side is settled once by the coordinator")
     local byProfile = {}
     for _, record in ipairs(settled) do byProfile[record.profile] = record end
     check(byProfile.home.deaths.monster_home == 1 and byProfile.home.deaths.monster_away == nil, "home earns experience for its own fallen monster only")
@@ -278,7 +292,7 @@ do
     check(byProfile.home.matchKey == "match-1" and byProfile.away.matchKey == "match-1", "under the match key")
     -- The formal receipts, as the session publishes them: each human side's own fallen monster earns one experience point once (Lv1 needs one point for Lv2),
     -- and neither side is credited with the monster it killed (ADR 0005).
-    local receipts = session:GetExperienceResults()
+    local receipts = match.coordinator:GetExperienceResults()
     check(receipts.home.status == "SAVED" and receipts.away.status == "SAVED", "both receipts are saved")
     local homeGain, awayGain = receipts.home.monsters.monster_home, receipts.away.monsters.monster_away
     check(homeGain ~= nil and homeGain.gained == 1 and homeGain.before.level == 1 and homeGain.after.level == 2 and homeGain.after.experience == 0, "home: its fallen monster counted once")
@@ -286,8 +300,14 @@ do
     check(receipts.home.monsters.monster_away == nil and receipts.away.monsters.monster_home == nil, "neither receipt carries the monster its side killed")
     check(receipts.home.matchId == "match-1" and receipts.away.matchId == "match-1", "both under the match key")
     match:steps(20)
+    match.coordinator:OnUpdate(0.25)
+    check(#match.published == 2, "unchanged receipts are not sent twice")
+    match.coordinator:HandleResultReconnect({ UserId = "u-home" })
+    match.coordinator:OnUpdate(0.25)
+    check(#match.published == 3 and match.published[3].userId == "u-home" and match.published[3].receipt.status == "SAVED",
+        "a reconnect rearms only the retained participant's receipt")
     check(#settled == 2 and session.Result == "DRAW", "later steps change nothing: one result, no second settlement")
-    local again = session:GetExperienceResults()
+    local again = match.coordinator:GetExperienceResults()
     check(again.home.monsters.monster_home.gained == 1 and again.away.monsters.monster_away.gained == 1, "and no experience is counted twice")
     check(session._T.skillCaster:GetPendingCount() == 0, "nothing is left waiting")
 end
@@ -304,10 +324,26 @@ do
     check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "the skill is cast")
     match:steps(15)
     check(awayLast.unit.IsDead and session.Phase == "RESULT" and session.Result == "WIN", "the skill's hit takes the last enemy and the home side wins: " .. session.Result)
-    local receipts = session:GetExperienceResults()
+    match.coordinator:OnUpdate(0.25)
+    local receipts = match.coordinator:GetExperienceResults()
     check(receipts.away.monsters.monster_away ~= nil and receipts.away.monsters.monster_away.gained == 1, "the fallen monster's own side earns its experience, once")
     check(next(receipts.home.monsters) == nil, "the side that cast the killing skill earns nothing for it")
     check(#settled == 2, "both human sides were settled once")
+end
+
+-- A guard's falling roster ends the battle but earns no player storage record.
+do
+    local match = newMatch({ away = "guard:gushan" })
+    match:user("u-home", "home")
+    match:unit("home_a", "PLAYER", "monster_home", 400)
+    match:unit("guard_a", "ENEMY", "monster_guard", 15)
+    match:begin()
+    match.session:SetMatchHooks(nil, function() match.coordinator:SettleExperience(match.session) end)
+    check(match.session:TryCastPlayerSkillForUser("u-home", 1).accepted, "home can fight the guard")
+    match:steps(15)
+    check(match.session.Result == "WIN" and #settled == 1 and settled[1].profile == "home", "the result hook settles only the human")
+    match.coordinator:OnUpdate(0.25)
+    check(#settled == 1 and #match.published == 1 and match.published[1].userId == "u-home", "coordinator neither credits nor publishes to a guard")
 end
 
 -- CAST EFFECT: the effect plays where the caster's avatar stands in each viewer's own view, once per accepted cast, mirrored for the viewer on the other side.
@@ -550,6 +586,7 @@ do
     aborted:begin()
     local caster = aborted.session._T.skillCaster
     check(aborted.session:TryCastPlayerSkillForUser("u-home", 1).accepted == true and caster:GetPendingCount() == 1, "a cast is waiting")
+    aborted.coordinator:OnEndPlay()
     aborted.session:OnEndPlay()
     check(aborted.session.Phase == "ABORTED" and caster:GetPendingCount() == 0, "an aborted room drops it")
     aborted:steps(30)

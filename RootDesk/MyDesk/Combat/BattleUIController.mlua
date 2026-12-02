@@ -441,7 +441,8 @@ script BattleUIController extends Logic
 			self:SetText(caption, "戰鬥結果")
 			return
 		end
-		local receipt = session.ExperienceResult
+		local matched = session:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true)
+		local receipt = isvalid(matched) and matched.ExperienceResult or {}
 		local player = _UserService.LocalPlayer
 		local status = receipt.matchId == session.MatchKey and receipt.profile == player.PlayerComponent.ProfileCode and receipt.status or "PENDING"
 		self:SetText(caption, status == "SAVED" and "本局怪物經驗" or (status == "FAILED" and "怪物經驗結算失敗" or "怪物經驗結算處理中…"))
@@ -540,7 +541,7 @@ script BattleUIController extends Logic
 		local player = _UserService.LocalPlayer
 		local map = isvalid(player) and player.CurrentMap or nil
 		local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
-		local presentation = isvalid(map) and map:GetComponent("script.BattlePresentation") or nil
+		local deployment = isvalid(map) and map:GetComponent("script.LegacyBattleDeployment") or nil
 		local active = isvalid(session)
 		if self._T.resultSession ~= session or (active and self._T.resultGeneration ~= session.SessionGeneration) then
 			self:SetResult("")
@@ -558,7 +559,7 @@ script BattleUIController extends Logic
 		end
 		local phase = session.Phase
 		local matched = session.RequireMatchedFormations
-		local showDeployment = isvalid(presentation) and presentation.ShowDeploymentUI and phase == "DEPLOYMENT"
+		local showDeployment = isvalid(deployment) and phase == "DEPLOYMENT"
 		local poc = not matched and isvalid(map:GetComponent("script.BattleDeploymentInput"))
 		self:SetEnabled(self.deployment, showDeployment)
 		self:SetEnabled(self.configErrorGroup, poc and phase == "CONFIG_ERROR")

@@ -21,7 +21,7 @@ end
 local roster = { "monster_tank", "monster_tank", "monster_warrior", "monster_warrior", "monster_shooter", "monster_shooter" }
 local positions = { Vector3(-4.4, 1, 0), Vector3(-4.4, 0, 0), Vector3(-4.4, -1, 0), Vector3(-4.4, -2, 0), Vector3(-4.4, -3, 0), Vector3(-3.4, -1, 0) }
 if session.Phase == "DEPLOYMENT" then
-    for index, monsterId in ipairs(roster) do session:TryDeployMonster(monsterId, positions[index]) end
+    for index, monsterId in ipairs(roster) do session:GetDeployment():TryDeployMonster(monsterId, positions[index]) end
     session:TryStartBattle()
 end
 check(session.InitialPlayerAlive == 6 and session.InitialEnemyAlive == 6 and session:IsBattleActive(),
@@ -57,14 +57,14 @@ local function observe()
         or (session.Result == "LOSE" and session.PlayerAlive == 0 and session.EnemyAlive > 0)
     check(resultMatchesAliveCounts, "result matches final alive counts")
     local resultEvents = 0
-    for event in string.gmatch(session.EventHistory or "", "[^;]+") do
+    for event in string.gmatch(session:GetEventHistory() or "", "[^;]+") do
         if string.match(event, "^([^:]+)") == "RESULT" then resultEvents = resultEvents + 1 end
     end
     check(resultEvents == 1, "exactly one RESULT event is published")
 
     local terminal = {}
     local terminalEventSerial = session.EventSerial
-    local terminalEventHistory = session.EventHistory
+    local terminalEventHistory = session:GetEventHistory()
     for index, record in ipairs(rosterRecords) do
         local entity = record.entity
         local unit = record.unit
@@ -107,7 +107,7 @@ local function observe()
             end
         end
         check(session.Phase == "RESULT" and session.Result ~= ""
-            and session.EventSerial == terminalEventSerial and session.EventHistory == terminalEventHistory,
+            and session.EventSerial == terminalEventSerial and session:GetEventHistory() == terminalEventHistory,
             "terminal state is stable for one second of real frames")
         if failures == 0 then
             log("[M1][SixVsSixFullBattle] PASS")

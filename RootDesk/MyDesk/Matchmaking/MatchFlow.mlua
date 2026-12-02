@@ -1085,12 +1085,10 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
     handler HandleUserReconnectEvent(UserReconnectEvent event)
-        -- Restore availability. A lobby reconnect re-locks durable tickets and judges where the player stands; a reconnect in a match room recovers the ticket Depart dropped
-        -- and sends the experience receipt again, but never re-admits anybody: the retained entity is already in the room.
+        -- Reconnect recovers the ticket but never re-admits a retained entity. MatchedBattle re-arms result receipts.
         self._T.offline[event.UserId] = nil
         if _RoomService:IsInstanceRoom() then
             log("[VRF][MatchDisconnect] match room reconnect recovers ticket")
-            self:RearmExperience(event.UserId)
             self:Recover(event.UserId)
             self:PublishState(event.UserId, "STATUS")
             return
@@ -1101,16 +1099,6 @@ script MatchFlow extends Logic
         self:PlaceAtLogin(event.UserId, "reconnect")
     end
 
-    @ExecSpace("ServerOnly")
-    method void RearmExperience(string userId)
-        -- A reconnected client starts with no receipt, so the one already sent to this entity goes out again (the battle sends each receipt once per entity).
-        local battle = self:Battle()
-        if isvalid(battle) then
-            battle:RearmExperienceReceipt(userId)
-        else
-            log("[VRF][MatchFlow] experience receipt not re-armed user=" .. userId .. "; no battle in this room")
-        end
-    end
 
     @ExecSpace("ServerOnly")
     method void Depart(string userId, any reason)

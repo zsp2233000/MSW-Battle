@@ -1,0 +1,346 @@
+@Component
+script LegacyBattleDeployment extends Component
+
+    property number DeploymentRemoveRadius = 0.5
+
+    @ExecSpace("ServerOnly")
+    method void OpenDeployment(any battle)
+        local placedRoster = self:BuildPlacedRoster()
+        if placedRoster == nil then return end
+        self._T.placedRoster = placedRoster
+        local entries = {}
+        for index, entry in ipairs(placedRoster) do
+            table.insert(entries, { name = entry.name .. "_Unit_" .. tostring(index), faction = entry.faction,
+                profile = battle:GetMonsterProfile(entry.monsterId), position = entry.position })
+        end
+        if not battle:ReplaceRoster(entries, "map placement roster") then return end
+        for _, entry in ipairs(placedRoster) do
+            if isvalid(entry.source) then entry.source:Destroy() end
+        end
+        battle.InitialPlayerAlive = battle.PlayerAlive
+        battle.InitialEnemyAlive = battle.EnemyAlive
+        battle:EmitPresentation("DEPLOYMENT_START", nil, nil, 0)
+        log("[VRF][LegacyBattleDeployment] ready player=" .. tostring(battle.PlayerAlive) .. " enemy=" .. tostring(battle.EnemyAlive))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void WatchConfigurationFailure(any battle)
+        self:ClearConfigurationUsers()
+        for _, player in ipairs(_UserService.UserEntities.Values) do
+            if isvalid(player) and player.CurrentMap == battle:GetMapEntity() then self:WatchConfigurationUser(player) end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnEndPlay()
+        self:ClearConfigurationUsers()
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SyncDeployment(integer generation)
+        if self._T.generation == generation then return end
+        self._T.generation = generation
+        self._T.nextPlayerUnitNumber = 0
+        self._T.deployed = {}
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ClearConfigurationUsers()
+        -- Release player map subscriptions and discard recovery state for the previous failure.
+        for _, record in pairs(self._T.configurationUsers or {}) do
+            if isvalid(record.entity) and record.eventCallback ~= nil then
+                record.entity:DisconnectEvent(EntityMapChangedEvent, record.eventCallback)
+                record.entity:DisconnectEvent(EntityChangedParentEvent, record.parentCallback)
+            end
+        end
+        self._T.configurationUsers = {}
+    end
+
+    @ExecSpace("ServerOnly")
+    method void WatchConfigurationUser(Entity player)
+        -- Track an affected player and preserve departure evidence across entity replacement.
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return end
+        local userId = player.PlayerComponent.UserId
+        local previous = self._T.configurationUsers[userId]
+        if previous ~= nil and previous.entity == player then return end
+        if previous ~= nil and isvalid(previous.entity) and previous.eventCallback ~= nil then
+            previous.entity:DisconnectEvent(EntityMapChangedEvent, previous.eventCallback)
+            previous.entity:DisconnectEvent(EntityChangedParentEvent, previous.parentCallback)
+        end
+        local callback = player:ConnectEvent(EntityMapChangedEvent, self.HandleConfigurationMapChanged)
+        local parentCallback = player:ConnectEvent(EntityChangedParentEvent, self.HandleConfigurationParentChanged)
+        self._T.configurationUsers[userId] = {
+            entity = player, eventCallback = callback, departed = previous ~= nil, disconnected = false,
+            parentCallback = parentCallback,
+        }
+    end
+
+    @ExecSpace("ServerOnly")
+    method void HandleConfigurationMapChanged(EntityMapChangedEvent event)
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Record a real departure from the affected player's map.
+        if battle.Phase ~= "CONFIG_ERROR" or not isvalid(event.Entity) or not isvalid(event.Entity.PlayerComponent) then return end
+        local record = self._T.configurationUsers[event.Entity.PlayerComponent.UserId]
+        if record ~= nil and event.OldMap == battle:GetMapEntity() then record.departed = true end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void HandleConfigurationParentChanged(EntityChangedParentEvent event)
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Capture rapid departures even when the engine coalesces map changes within one frame.
+        if battle.Phase ~= "CONFIG_ERROR" or not isvalid(event.Entity) or not isvalid(event.Entity.PlayerComponent) then return end
+        local record = self._T.configurationUsers[event.Entity.PlayerComponent.UserId]
+        if record == nil then return end
+        local map = battle:GetMapEntity()
+        local wasInMap = isvalid(event.OldParent) and (event.OldParent == map or event.OldParent.CurrentMap == map)
+        local nowInMap = isvalid(event.NewParent) and (event.NewParent == map or event.NewParent.CurrentMap == map)
+        if wasInMap and not nowInMap then record.departed = true end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleConfigurationUserDisconnect(UserDisconnectEvent event)
+        -- Require reconnection before an offline player's retained entity can trigger recovery.
+        local record = (self._T.configurationUsers or {})[event.UserId]
+        if record ~= nil then record.departed = true; record.disconnected = true end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleConfigurationUserLeave(UserLeaveEvent event)
+        -- Record actual departure for configuration recovery.
+        local record = (self._T.configurationUsers or {})[event.UserId]
+        if record ~= nil then record.departed = true; record.disconnected = true end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleConfigurationUserReconnect(UserReconnectEvent event)
+        -- Allow an affected player to recover after the service confirms reconnection.
+        local record = (self._T.configurationUsers or {})[event.UserId]
+        if record ~= nil then record.disconnected = false end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleConfigurationUserEnter(UserEnterEvent event)
+        -- Allow a previously affected player to return with the same retained entity.
+        local record = (self._T.configurationUsers or {})[event.UserId]
+        if record ~= nil then record.disconnected = false end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CheckConfigurationReentry()
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Retry a stopped session once after an affected player leaves and returns to this map.
+        if battle.Phase ~= "CONFIG_ERROR" then return end
+        local map = battle:GetMapEntity()
+        for _, player in ipairs(_UserService.UserEntities.Values) do
+            if isvalid(player) and player.CurrentMap == map then self:WatchConfigurationUser(player) end
+        end
+        for userId, record in pairs(self._T.configurationUsers) do
+            local player = _UserService:GetUserEntityByUserId(userId)
+            if not isvalid(player) or player.CurrentMap ~= map then
+                record.departed = true
+            elseif record.departed and not record.disconnected then
+                log("[M1][BattleSession] rebuilding after player re-entry")
+                battle:InitializeBattle()
+                return
+            end
+        end
+    end
+
+    method table BuildPlacedRoster()
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Read every Maker-placed unit before spawning, so a bad placement cannot create a partial roster.
+        local roster = {}
+        local points = {}
+        local map = battle:GetMapEntity()
+        if not isvalid(map) then
+            battle:FailConfiguration("map unavailable for battle placements")
+            return nil
+        end
+        local tileMap = battle:GetRectTileMapComponent()
+        if not isvalid(tileMap) then
+            battle:FailConfiguration("RectTileMap unavailable for battle placements")
+            return nil
+        end
+        local placements = map:GetChildComponentsByTypeName("script.BattlePlacement", true)
+        local candidates = {}
+        for _, placement in ipairs(placements or {}) do
+            local source = placement.Entity
+            local transform = isvalid(source) and source:GetComponent("TransformComponent") or nil
+            if not isvalid(transform) then
+                battle:FailConfiguration("battle placement missing TransformComponent: " .. tostring(source))
+                return nil
+            end
+            table.insert(candidates, { source = source, monsterId = placement.MonsterId,
+                faction = placement.Faction, position = transform.WorldPosition, name = source.Name })
+        end
+        -- Successful spawning consumes markers; retain their descriptors for configuration recovery.
+        if #candidates == 0 then candidates = self._T.placedRoster or {} end
+        local playerCount = 0
+        local enemyCount = 0
+        for _, entry in ipairs(candidates) do
+            local source = entry.source
+            local monsterId = entry.monsterId
+            local faction = entry.faction
+            local sourceName = entry.name
+            if (monsterId == nil or monsterId == "") or battle:GetMonsterProfile(monsterId) == nil then
+                battle:FailConfiguration("battle placement has unknown MonsterId: " .. sourceName .. " (" .. tostring(monsterId) .. ")")
+                return nil
+            end
+            if faction ~= "PLAYER" and faction ~= "ENEMY" then
+                battle:FailConfiguration("battle placement has invalid Faction: " .. sourceName .. " (" .. tostring(faction) .. ")")
+                return nil
+            end
+            local position = entry.position
+            local check = position ~= nil and _FormationMapLayout:CheckPlacement(position.x, position.y, points, "ARENA", tileMap) or nil
+            if check == nil or check.reason == "OUT_OF_BOUNDS" then
+                battle:FailConfiguration("battle placement outside arena: " .. sourceName)
+                return nil
+            end
+            if check.reason == "BLOCKED" then
+                battle:FailConfiguration("battle placement on blocked tile: " .. sourceName)
+                return nil
+            end
+            if check.reason == "TOO_CLOSE" then
+                battle:FailConfiguration("battle placements too close: " .. roster[check.conflict].name .. " and " .. sourceName)
+                return nil
+            end
+            if faction == "PLAYER" then playerCount = playerCount + 1 else enemyCount = enemyCount + 1 end
+            table.insert(roster, { source = source, monsterId = monsterId, faction = faction, position = Vector3(position.x, position.y, position.z), name = sourceName })
+            table.insert(points, roster[#roster].position)
+        end
+        if enemyCount == 0 then
+            battle:FailConfiguration("map has no ENEMY battle placements")
+            return nil
+        end
+        if playerCount > battle.DeploymentMaxUnits then
+            battle:FailConfiguration("map PLAYER placements exceed deployment limit")
+            return nil
+        end
+        log("[M1][BattleSession] battle placements validated: player=" .. tostring(playerCount) .. " enemy=" .. tostring(enemyCount))
+        return roster
+    end
+
+    @ExecSpace("Server")
+    method void RequestMonsterOptions()
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Return only card fields to a player currently on this session's map.
+        if not self:IsSenderInMap(senderUserId) or battle.Phase ~= "DEPLOYMENT" then return end
+        local options = battle:GetDeploymentOptions()
+        if options == nil then return end
+        self:ReceiveMonsterOptions(options, battle.SessionGeneration, senderUserId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveMonsterOptions(table options, integer generation)
+        -- Forward the server's limited card data to the client input adapter.
+        local adapter = self.Entity:GetComponent("script.BattleDeploymentInput")
+        if isvalid(adapter) then adapter:ShowMonsterOptions(options, generation) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsSenderInMap(string userId)
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Reject calls from clients without a player entity in this map.
+        if userId == nil or _UserService.UserEntities == nil then return false end
+        local map = battle:GetMapEntity()
+        for _, player in ipairs(_UserService.UserEntities.Values) do
+            if isvalid(player) and player.CurrentMap == map then
+                local component = player:GetComponent("PlayerComponent")
+                if isvalid(component) and component.UserId == userId then return true end
+            end
+        end
+        return false
+    end
+
+    @ExecSpace("Server")
+    method void RequestBattlefieldClick(string monsterId, Vector3 position)
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- A left-click can deploy the selected MonsterId but never removes a deployed unit.
+        if not self:IsSenderInMap(senderUserId) or battle.Phase ~= "DEPLOYMENT" then return end
+        if position == nil or position.x ~= position.x or position.y ~= position.y then return end
+        self:TryDeployMonster(monsterId, position)
+    end
+
+    @ExecSpace("Server")
+    method void RequestRemoveDeployedUnit(Vector3 position)
+        -- Validate the requesting player before delegating position-based removal.
+        if not self:IsSenderInMap(senderUserId) then return end
+        self:TryRemoveDeployedUnitAt(position)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean TryRemoveDeployedUnitAt(Vector3 position)
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Remove the nearest registered player unit within the deployment radius.
+        if not battle:IsDeploymentOpen() then return false end
+        if position == nil or position.x ~= position.x or position.y ~= position.y or position.z ~= position.z then return false end
+        local removeRadiusSquared = self.DeploymentRemoveRadius * self.DeploymentRemoveRadius
+        self:SyncDeployment(battle.SessionGeneration)
+        local nearest = nil
+        local nearestIndex = nil
+        local nearestDistanceSquared = removeRadiusSquared
+        for index, entity in ipairs(self._T.deployed) do
+            if isvalid(entity) then
+                local transform = entity:GetComponent("TransformComponent")
+                if isvalid(transform) then
+                    local current = transform.WorldPosition
+                    local dx = position.x - current.x
+                    local dy = position.y - current.y
+                    local distanceSquared = dx * dx + dy * dy
+                    if distanceSquared <= nearestDistanceSquared then
+                        nearest, nearestIndex = entity, index
+                        nearestDistanceSquared = distanceSquared
+                    end
+                end
+            end
+        end
+        if not isvalid(nearest) or not battle:RemoveDeploymentUnit(nearest) then return false end
+        table.remove(self._T.deployed, nearestIndex)
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean TryDeployMonster(string monsterId, Vector3 position)
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Check the phase, authoritative profile, capacity, bounds, and spacing before spawning.
+        if not battle:IsDeploymentOpen() then return false end
+        if position == nil or position.x ~= position.x or position.y ~= position.y then return false end
+        local profile = battle:GetMonsterProfile(monsterId)
+        if profile == nil or battle.PlayerAlive >= battle.DeploymentMaxUnits then return false end
+        local others = {}
+        for _, entity in ipairs(battle:GetTargetCandidates()) do
+            if isvalid(entity) then
+                local transform = entity:GetComponent("TransformComponent")
+                if isvalid(transform) then table.insert(others, transform.WorldPosition) end
+            end
+        end
+        local check = _FormationMapLayout:CheckPlacement(position.x, position.y, others, "DEPLOY", battle:GetRectTileMapComponent())
+        if check.reason == "BLOCKED" then
+            return battle:FailConfiguration("deployment terrain differs from template")
+        end
+        if check.reason ~= "" then return false end
+        self:SyncDeployment(battle.SessionGeneration)
+        self._T.nextPlayerUnitNumber = self._T.nextPlayerUnitNumber + 1
+        local entity = battle:SpawnConfiguredUnit(profile.ModelId, "M1_Player_" .. tostring(self._T.nextPlayerUnitNumber), "PLAYER", profile, Vector3(position.x, position.y, 0))
+        if not isvalid(entity) then
+            battle:FailConfiguration("player unit spawn failed for " .. tostring(monsterId))
+            return false
+        end
+        table.insert(self._T.deployed, entity)
+        battle:EmitPresentation("DEPLOY", entity, nil, 0)
+        log("[M1][BattleSession] DEPLOY monsterId=" .. monsterId .. " playerUnits=" .. tostring(battle.PlayerAlive))
+        return true
+    end
+
+    @ExecSpace("Server")
+    method void RequestStartBattle()
+        local battle = self.Entity:GetComponent("script.BattleSession")
+        -- Start once, only with at least one deployed player unit.
+        if not self:IsSenderInMap(senderUserId) then return end
+        battle:TryStartBattle()
+    end
+end

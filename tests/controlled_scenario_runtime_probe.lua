@@ -38,7 +38,7 @@ local function tankAttackProfile(damage)
     return result
 end
 
-local function capturePublicState(includeSnapshotSerial)
+local function capturePublicState()
     local values = {
         session.Phase,
         session.Result,
@@ -49,14 +49,13 @@ local function capturePublicState(includeSnapshotSerial)
         session.ConfigurationError,
         session.SessionGeneration,
     }
-    if includeSnapshotSerial ~= false then values[#values + 1] = session.SnapshotSerial end
     values[#values + 1] = session.EventSerial
     local remainingValues = {
         session.LastEvent,
         session.LastEventSourceName,
         session.LastEventTargetName,
         session.LastEventAmount,
-        session.EventHistory,
+        session:GetEventHistory(),
         session:GetDebugSnapshot(),
         session:GetUnitSnapshots(),
     }
@@ -105,12 +104,12 @@ log("[M1][ControlledScenarioProbe] Vector3 runtime type=" .. tostring(type(Vecto
 
 -- The method must not acquire the clock itself or mutate the current fixed deployment.
 local noClockOk, noClockDetail = pcall(function()
-    local before = capturePublicState(false)
+    local before = capturePublicState()
     local accepted = session:PrepareBattleForTest(
         { row("monster_tank", "NoClockPlayer", Vector3(-4, 0, 0)) },
         { row("monster_warrior", "NoClockEnemy", Vector3(2, 0, 0)) }
     )
-    check(accepted == false and capturePublicState(false) == before,
+    check(accepted == false and capturePublicState() == before,
         "preparation without a manual clock preserves the scene")
     local acquired = session:BeginManualSimulation()
     check(acquired, "preparation without a manual clock leaves the clock available")
@@ -123,7 +122,6 @@ manualCase("valid 1v1 scene", function()
     local enemySource = session:GetMonsterProfile("monster_shooter")
     local generation = session.SessionGeneration
     local eventSerial = session.EventSerial
-    local snapshotSerial = session.SnapshotSerial
     local accepted = session:PrepareBattleForTest(
         { row("monster_warrior", "Issue15_ProfilePlayer", Vector3(-0.5, 0, 0), {
             MonsterName = "Probe Assault",
@@ -151,8 +149,8 @@ manualCase("valid 1v1 scene", function()
         and session.InitialPlayerAlive == 0 and session.InitialEnemyAlive == 1,
         "valid scene counts and initial counts are correct")
     check(session.SessionGeneration == generation + 1 and session.EventSerial == eventSerial
-        and session.SnapshotSerial == snapshotSerial + 1 and session.LastEvent == ""
-        and session.EventHistory == "",
+        and session.LastEvent == ""
+        and session:GetEventHistory() == "",
         "scene generation increments once while event history and monotonic serials are preserved")
 
     local playerEntity = _EntityService:GetEntityByPath("/maps/template/Issue15_ProfilePlayer")
@@ -329,7 +327,7 @@ manualCase("scene switch discards queued old-scene work", function()
     check(session.SessionGeneration == generation + 1 and session.EventSerial == eventSerial
         and session.Phase == "DEPLOYMENT" and session.PlayerAlive == 1 and session.EnemyAlive == 1
         and session.InitialPlayerAlive == 0 and session.InitialEnemyAlive == 1
-        and session.EventHistory == "" and session.LastEvent == "",
+        and session:GetEventHistory() == "" and session.LastEvent == "",
         "scene switch clears history and advances generation without resetting event serial")
     check(not isvalid(_EntityService:GetEntityByPath("/maps/template/Issue15_OldPlayer"))
         and not isvalid(_EntityService:GetEntityByPath("/maps/template/Issue15_OldEnemy"))
@@ -344,14 +342,13 @@ manualCase("scene switch discards queued old-scene work", function()
     if not isvalid(newPlayerUnit) or not isvalid(newEnemyUnit) then return end
     local hpBefore = newEnemyUnit.Hp
     check(session:TryStartBattle(), "new scene starts explicitly")
-    local serialBeforeWait = session.SnapshotSerial
     wait(0.15)
-    check(session.SnapshotSerial == serialBeforeWait and newEnemyUnit.Hp == hpBefore,
+    check(newEnemyUnit.Hp == hpBefore,
         "new scene logic remains paused while the owned manual clock is held")
     local positionBefore = newEnemy.TransformComponent.WorldPosition
     session:AdvanceForTest(0.03)
     local positionAfter = newEnemy.TransformComponent.WorldPosition
-    check(session.SnapshotSerial > serialBeforeWait and newEnemyUnit.Hp == hpBefore
+    check(newEnemyUnit.Hp == hpBefore
         and positionAfter.x == positionBefore.x and positionAfter.y == positionBefore.y,
         "only explicit AdvanceForTest advances the new scene and old damage or knockback cannot leak")
 end)

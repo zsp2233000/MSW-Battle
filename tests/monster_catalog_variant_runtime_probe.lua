@@ -24,8 +24,8 @@ local ok, detail = pcall(function()
         "variant loads independently configured numeric values")
     check(primary.StandAnimationRUID == variant.StandAnimationRUID and primary.DieAnimationRUID == variant.DieAnimationRUID,
         "same-type monsters reuse actual resources")
-    check(session:TryDeployMonster("monster_tank", Vector3(-4.4, 1, 0))
-        and session:TryDeployMonster("probe_tank_variant", Vector3(-3.4, 1, 0)),
+    check(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-4.4, 1, 0))
+        and session:GetDeployment():TryDeployMonster("probe_tank_variant", Vector3(-3.4, 1, 0)),
         "both identities deploy through the official command")
     local primaryUnit = _EntityService:GetEntityByPath("/maps/template/M1_Player_1"):GetComponent("script.BattleUnit")
     local variantUnit = _EntityService:GetEntityByPath("/maps/template/M1_Player_2"):GetComponent("script.BattleUnit")

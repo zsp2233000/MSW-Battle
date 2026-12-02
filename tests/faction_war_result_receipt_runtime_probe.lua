@@ -109,7 +109,7 @@ local function inspectSaved(player, battle, coordinator, ui, destination)
     local conclusion = KIND == "HUMAN" and ("奪城：" .. ally .. "鼓山</color> 改為 A 方") or "未易主"
     assert(label(ui.warConclusion) == conclusion, "ownership conclusion")
     checkReturnButton(destination, destination == "nanzih")
-    assert(await(function() return battle.ExperienceResult.status == "SAVED" end), "experience still settles")
+    assert(await(function() return battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "SAVED" end), "experience still settles")
     assert(await(function() return label(ui.result:GetChildByName("Window"):GetChildByName("Caption")) == "本局怪物經驗" end), "experience UI unchanged")
     log("[VRF][Result115] " .. STEP .. " PASS kind=" .. KIND .. " match=" .. receipt.matchId .. " revision=" .. tostring(receipt.revision) .. " destination=" .. destination)
 end

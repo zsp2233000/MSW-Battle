@@ -87,17 +87,18 @@ test("Issue #7 uses the delivered option template, start button, and result enti
   }
 });
 
-test("Issue #7 keeps deployment authority on the map session and uses IDs for cards", () => {
+test("Issue #7 keeps legacy deployment authority on template and uses IDs for cards", () => {
   const session = read("RootDesk/MyDesk/Combat/BattleSession.mlua");
+  const legacy = read("RootDesk/MyDesk/Combat/LegacyBattleDeployment.mlua");
   const input = read("RootDesk/MyDesk/Combat/BattleDeploymentInput.mlua");
   const presentation = read("RootDesk/MyDesk/Combat/BattleUIController.mlua");
   const probe = read("tests/deployment_runtime_probe.lua");
   const uiProbe = read("tests/deployment_ui_runtime_probe.lua");
   assert.match(session, /@Sync property string Phase = "DEPLOYMENT"/);
-  assert.match(session, /method void RequestMonsterOptions\(\)/);
-  assert.match(session, /@ExecSpace\("Server"\)\s+method void RequestBattlefieldClick\(string monsterId, Vector3 position\)/);
-  assert.match(session, /method boolean TryDeployMonster\(string monsterId, Vector3 position\)/);
-  assert.match(session, /self:GetMonsterProfile\(monsterId\)/);
+  assert.match(legacy, /method void RequestMonsterOptions\(\)/);
+  assert.match(legacy, /@ExecSpace\("Server"\)\s+method void RequestBattlefieldClick\(string monsterId, Vector3 position\)/);
+  assert.match(legacy, /method boolean TryDeployMonster\(string monsterId, Vector3 position\)/);
+  assert.match(legacy, /battle:GetMonsterProfile\(monsterId\)/);
   assert.match(session, /DeploymentMaxUnits = 6/);
   assert.match(session, /method boolean TryStartBattle\(\)/);
   assert.match(session, /method boolean CanStartBattleWithPlayerCount\(integer playerCount\)/);
@@ -105,7 +106,7 @@ test("Issue #7 keeps deployment authority on the map session and uses IDs for ca
   assert.match(input, /self:ConfigureMonsterPortrait\(portraitEntity, standRUID\)/);
   assert.match(input, /portrait\.ImageRUID = DataRef\(ruid\)/);
   assert.match(input, /self\.selectedMonsterId = monsterId/);
-  assert.match(input, /self\.session:RequestBattlefieldClick\(self\.selectedMonsterId/);
+  assert.match(input, /self\.session:GetDeployment\(\):RequestBattlefieldClick\(self\.selectedMonsterId/);
   assert.doesNotMatch(input, /BtnTank|BtnAssault|BtnShooter|RequestSelectUnit/);
   for (const scenario of ["zero player units", "unknown MonsterId", "seventh unit", "removal after start"]) {
     assert.ok(probe.includes(scenario), `${scenario} runtime assertion missing`);
@@ -114,10 +115,10 @@ test("Issue #7 keeps deployment authority on the map session and uses IDs for ca
   assert.match(uiProbe, /portrait\.ImageRUID\.DataId == option\.standRuid/);
   assert.match(uiProbe, /enabledGlows == 1/);
   assert.match(input, /method void SyncDeploymentControls\(\)/);
-  assert.match(input, /presentation\.ShowDeploymentUI and self\.session\.Phase == "DEPLOYMENT"/);
+  assert.match(input, /isvalid\(deployment\) and self\.session\.Phase == "DEPLOYMENT"/);
   assert.match(input, /local ready = self:IsDeploymentEnabled\(\) and playerAlive > 0/);
   assert.match(input, /button\.Enable = ready/);
-  assert.match(presentation, /local showDeployment = isvalid\(presentation\) and presentation\.ShowDeploymentUI and phase == "DEPLOYMENT"/);
+  assert.match(presentation, /local showDeployment = isvalid\(deployment\) and phase == "DEPLOYMENT"/);
   assert.match(presentation, /self:SetEnabled\(self\.deployment, showDeployment\)/);
   assert.match(input, /glow = glowEntity, clickAction = clickAction/);
   assert.match(input, /method void HandleBattlefieldClick\(Vector3 position\)/);
@@ -187,8 +188,20 @@ test("Issue #5 publishes one strict MonsterData dataset for the three initial mo
   }
 });
 
+test("combat diagnostics stay server-side and serialize only on request", () => {
+  const session = read("RootDesk/MyDesk/Combat/BattleSession.mlua");
+  assert.doesNotMatch(session, /@Sync property \w+ (?:Snapshot|UnitSnapshots|SnapshotSerial|LastEvent\w*|EventSerial|EventHistory)\b/);
+  assert.doesNotMatch(session, /_MonsterLevelStorage|_FactionWarGuard|_MatchFlow/);
+  const step = session.match(/method void StepSimulation\([^]*?\n    end/)[0];
+  assert.doesNotMatch(step, /Snapshot|GetEventHistory/);
+  for (const getter of ["GetUnitSnapshots", "GetDebugSnapshot", "GetEventHistory"]) {
+    assert.match(session, new RegExp('@ExecSpace\\("ServerOnly"\\)\\s+method string ' + getter + '\\('));
+  }
+});
+
 test("Issue #7 preserves the data-driven battle core behind deployment", () => {
   const session = read("RootDesk/MyDesk/Combat/BattleSession.mlua");
+  const legacy = read("RootDesk/MyDesk/Combat/LegacyBattleDeployment.mlua");
   const unit = read("RootDesk/MyDesk/Combat/BattleUnit.mlua");
   const probe = read("tests/six_vs_six_runtime_probe.lua");
   const targetingProbe = read("tests/targeting_crowding_runtime_probe.lua");
@@ -196,14 +209,14 @@ test("Issue #7 preserves the data-driven battle core behind deployment", () => {
   assert.match(session, /MonsterDataSetName = "MonsterData"/);
   assert.match(session, /method boolean LoadMonsterData\(\)/);
   assert.match(session, /MonsterType/);
-  assert.match(session, /method Entity SpawnMonster\(string monsterId/);
-  assert.match(session, /placedRoster/);
+  assert.match(legacy, /battle:SpawnConfiguredUnit\(profile.ModelId/);
+  assert.match(legacy, /placedRoster/);
   assert.doesNotMatch(session, /BuildFixedEnemyRoster|EnemyMonsterId[1-6]/);
   assert.match(session, /self\.PlayerAlive = 0/);
   assert.match(session, /self\.InitialPlayerAlive = self\.PlayerAlive/);
   assert.match(session, /self\.InitialEnemyAlive = self\.EnemyAlive/);
   assert.doesNotMatch(session, /self\.EnemyAlive\s*=\s*6/);
-  assert.match(session, /script\.BattleDeploymentInput/);
+  assert.match(legacy, /script\.BattleDeploymentInput/);
 
   assert.match(unit, /@Sync property string MonsterId = ""/);
   assert.match(unit, /@Sync property string MonsterName = ""/);
@@ -234,10 +247,11 @@ test("Issue #7 preserves the data-driven battle core behind deployment", () => {
 
 test("Issue #14 centralizes BattleSession registration, death, and removal accounting", () => {
   const session = read("RootDesk/MyDesk/Combat/BattleSession.mlua");
+  const legacy = read("RootDesk/MyDesk/Combat/LegacyBattleDeployment.mlua");
   const deploymentProbe = read("tests/deployment_runtime_probe.lua");
   const tankProbe = read("tests/tank_contact_runtime_probe.lua");
 
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\s+method boolean TryRemoveDeployedUnitAt\(Vector3 position\)/);
+  assert.match(legacy, /@ExecSpace\("ServerOnly"\)\s+method boolean TryRemoveDeployedUnitAt\(Vector3 position\)/);
   assert.doesNotMatch(deploymentProbe, /session\._T|:RemoveDeployedUnit\(/);
   for (const scenario of [
     "deployment starts empty against six fixed enemies",
@@ -369,7 +383,7 @@ test("Issue #17 combat probes use controlled rosters and natural native outcomes
     "DRAW must resolve both already accepted attacks");
 
   const sixVsSixProbe = read("tests/six_vs_six_runtime_probe.lua");
-  assert.equal((sixVsSixProbe.match(/session:TryDeployMonster\(/g) || []).length, 1,
+  assert.equal((sixVsSixProbe.match(/session:GetDeployment\(\):TryDeployMonster\(/g) || []).length, 1,
     "formal 6v6 probe must deploy through the official command in its roster loop");
   assert.doesNotMatch(sixVsSixProbe, /session\._T|:(?:SpawnUnit|SpawnConfiguredUnit)\s*\(/,
     "formal 6v6 probe must retain registered map units and natural settlement");
@@ -421,8 +435,8 @@ test("Issue #19 probes renamed and same-type catalog identities through producti
     'map:GetComponent("script.MonsterCatalog")',
     'catalog:GetProfile("monster_tank")',
     'catalog:GetProfile("probe_tank_variant")',
-    'session:TryDeployMonster("monster_tank"',
-    'session:TryDeployMonster("probe_tank_variant"',
+    'session:GetDeployment():TryDeployMonster("monster_tank"',
+    'session:GetDeployment():TryDeployMonster("probe_tank_variant"',
     "primaryUnit.MonsterId == \"monster_tank\"",
     "variantUnit.MonsterId == \"probe_tank_variant\"",
     "[M1][CatalogIdentityProbe] PASS",

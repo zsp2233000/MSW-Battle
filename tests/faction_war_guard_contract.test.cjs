@@ -71,9 +71,9 @@ test('the battle fields the guard from the town roster and never settles a profi
   const battle = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
   assert.match(battle, /_FactionWarGuard:Roster\(/, 'the away side is the town guard roster');
   assert.match(battle, /"GUARD"/, 'the settlement knows it was a guard match');
-  const session = source('RootDesk/MyDesk/Combat/BattleSession.mlua');
-  assert.match(body(session, 'InitializeMatchedBattle'), /IsGuardProfile/, 'only the guard profile may be absent from the room');
-  assert.match(session, /IsGuardProfile\(self\.AwayProfile\)/, 'the guard earns no monster experience record');
+
+  assert.match(body(battle, 'StartMatch'), /not _FactionWarGuard:IsGuardProfile\(admission.home\)/, 'guards can only field the away side');
+  assert.match(body(battle, 'SettleExperience'), /IsGuardProfile\(battle\.AwayProfile\)/, 'the guard earns no monster experience record');
   assert.match(source('RootDesk/MyDesk/Combat/BattleView.mlua'), /IsGuardProfile/, 'the opponent avatar is named as the guard');
 });
 
