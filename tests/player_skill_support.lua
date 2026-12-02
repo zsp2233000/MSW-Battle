@@ -14,6 +14,19 @@ local function check(condition, message)
 end
 local function checkCount() return checks end
 
+-- Isolate each rules scenario using the same public initialization and projection the client uses.
+local function newSkillBarState()
+    local model = setmetatable({ _T = {} }, { __index = _PlayerSkillBarState })
+    model:OnBeginPlay()
+    return model
+end
+
+local function projectSkillBar(definition, details, state, serverNow)
+    local model = newSkillBarState()
+    return model:Sync({ session = {}, matchKey = "test", definition = definition, details = details, state = state },
+        0, serverNow, 4, nil).bar.slots
+end
+
 -- Columns by name, rows with GetItem, like the native table.
 local function dataset(columns, rows)
     local known = {}

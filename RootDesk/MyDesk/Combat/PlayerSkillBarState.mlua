@@ -1,0 +1,258 @@
+@Logic
+script PlayerSkillBarState extends Logic
+
+    property number ConfirmTimeoutSeconds = 2
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- The session, projected slots, and pending requests all belong to this client.
+        self._T.battle = nil
+        self._T.selection = nil
+        self._T.lastFieldSlot = nil
+        self._T.drawn = {}
+        self._T.slots = nil
+        self._T.epoch = 0
+        self._T.serial = 0
+        log("[VRF][PlayerSkillBarState] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Sync(any battle, number now, number serverNow, integer slotCount, any samplePoint)
+        -- Present a frame of the latest replicated facts; zero slots means the HUD isn't ready to draw them.
+        self:Advance(battle, now)
+        local bar = self:Project(serverNow, slotCount)
+        local selection = self._T.selection
+        local aim = { mode = "NONE", slot = 0 }
+        if selection ~= nil then
+            aim.slot = selection.slot
+            if selection.serial == nil then
+                aim.mode = "AIMING"
+                if samplePoint ~= nil then aim.point = self:JudgePoint(battle, samplePoint()) end
+            else
+                aim.mode = "CONFIRMING"
+            end
+        end
+        return { bar = bar, aim = aim }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Intent(any battle, table intent, number now, number serverNow)
+        -- Read fresh facts even between frames. Return presentation feedback and at most one command to send.
+        self:Advance(battle, now)
+        if battle == nil then return {} end
+        local selection = self._T.selection
+        if intent.kind == "CANCEL" then
+            if selection == nil or selection.serial ~= nil then return {} end
+            self._T.selection = nil
+            log("[VRF][PlayerSkillInput] CANCEL aim")
+            return { playClick = true }
+        elseif intent.kind == "CONFIRM" then
+            if selection == nil or selection.serial ~= nil then return {} end
+            local point = self:JudgePoint(battle, intent)
+            if not point.valid then return {} end
+            local serial = (self._T.serial or 0) + 1
+            self._T.serial = serial
+            selection.serial = serial
+            selection.deadline = now + self.ConfirmTimeoutSeconds
+            log("[VRF][PlayerSkillInput] CONFIRM slot=" .. tostring(selection.slot) .. " field=" .. tostring(point.x) .. "," .. tostring(point.y) .. " serial=" .. tostring(serial))
+            return { playClick = true, request = { slot = selection.slot, x = point.x, y = point.y, serial = serial } }
+        elseif intent.kind ~= "PRESS" then
+            return {}
+        end
+
+        local slot = intent.slot
+        local drawn = self._T.drawn[slot]
+        if drawn == nil then return {} end
+        local decoded = self._T.slots
+        local view = self:SlotView(decoded, slot, serverNow)
+        if view.status == "EXHAUSTED" then return { rejection = { slot = slot, reason = "NO_USES" } } end
+        if not view.canRequest or (selection ~= nil and selection.serial ~= nil) then return {} end
+        if view.aims then
+            if selection ~= nil and selection.slot == slot then return {} end
+            self._T.selection = { slot = slot }
+            log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(slot))
+            return { playClick = true }
+        end
+        if selection ~= nil and (drawn ~= "READY" or not view.cooldownCleared) then
+            -- A ready-looking button acknowledges the wait immediately without asking the adapter to re-evaluate a rule.
+            log("[VRF][PlayerSkillBarState] kept aim on field press slot=" .. tostring(slot))
+            if drawn == "READY" then return { bar = self:Project(serverNow, #self._T.drawn) } end
+            return {}
+        end
+        self._T.selection = nil
+        self._T.lastFieldSlot = slot
+        log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
+        return { playClick = true, request = { slot = slot } }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Reply(any battle, table reply, number now)
+        -- Reject replies from a different session, match, or confirmation; field requests still use serial zero.
+        self:Advance(battle, now)
+        if battle == nil or reply.origin ~= battle.session or reply.matchKey ~= battle.matchKey then return {} end
+        local selection = self._T.selection
+        if selection ~= nil and selection.serial ~= nil then
+            if reply.serial ~= selection.serial then return {} end
+            self._T.selection = nil
+            log("[VRF][PlayerSkillInput] REPLY serial=" .. tostring(reply.serial) .. " accepted=" .. tostring(reply.accepted) .. " reason=" .. reply.reason)
+            if not reply.accepted and reply.reason ~= "" then return { rejection = { slot = selection.slot, reason = reply.reason } } end
+        elseif reply.serial == 0 and not reply.accepted and reply.reason ~= "" and self._T.lastFieldSlot ~= nil then
+            log("[VRF][PlayerSkillInput] REPLY_FIELD accepted=false reason=" .. reply.reason)
+            return { rejection = { slot = self._T.lastFieldSlot, reason = reply.reason } }
+        end
+        return {}
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Advance(any battle, number now)
+        -- Retire state on a change of session or match key, but keep serials unique across matches.
+        local previous = self._T.battle
+        if (battle == nil) ~= (previous == nil) or (battle ~= nil and previous ~= nil
+            and (battle.session ~= previous.session or battle.matchKey ~= previous.matchKey)) then
+            if self._T.selection ~= nil then log("[VRF][PlayerSkillBarState] selection cleared on battle change") end
+            self._T.selection = nil
+            self._T.lastFieldSlot = nil
+            self._T.drawn = {}
+            self._T.slots = nil
+            self._T.epoch = (self._T.epoch or 0) + 1
+        end
+        if battle ~= nil and (self._T.slots == nil or previous.definition ~= battle.definition
+            or previous.details ~= battle.details or previous.state ~= battle.state) then
+            self._T.slots = self:Decode(battle.definition, battle.details, battle.state)
+            log("[VRF][PlayerSkillInput] bar snapshot match=" .. battle.matchKey)
+        end
+        self._T.battle = battle
+        local selection = self._T.selection
+        if selection ~= nil and selection.serial ~= nil and now > selection.deadline then
+            self._T.selection = nil
+            log("[VRF][PlayerSkillInput] REPLY timed out serial=" .. tostring(selection.serial))
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Project(number serverNow, integer slotCount)
+        -- Own both the cooldown projection and the last published status used by between-frame input.
+        local slots = {}
+        if self._T.battle ~= nil and slotCount > 0 then
+            local drawn = self._T.drawn
+            local selection = self._T.selection
+            local aiming = selection ~= nil and selection.serial == nil
+            local nextDrawn = {}
+            local decoded = self._T.slots
+            for slot = 1, slotCount do
+                local view = self:SlotView(decoded, slot, serverNow)
+                if aiming and not view.aims and view.status == "READY" and not view.cooldownCleared then
+                    view.status, view.displayCooldownText = "SYNCING", "同步中"
+                end
+                view.flashReady = view.status == "READY" and
+                    (drawn[slot] == "COOLDOWN" or (drawn[slot] == "SYNCING" and view.cooldownCleared))
+                nextDrawn[slot] = view.status
+                view.canRequest, view.cooldownCleared = nil, nil
+                slots[slot] = view
+            end
+            self._T.drawn = nextDrawn
+        end
+        return { slots = slots, epoch = self._T.epoch or 0 }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table JudgePoint(table battle, table pointer)
+        -- Keep the preview in viewer coordinates; use the shared arena rule on the unmirrored field point.
+        local shownX, shownY = pointer.x, pointer.y
+        if pointer.overUi then return { shown = false, valid = false } end
+        local x = battle.faction == "ENEMY" and _FormationMapLayout:MirrorX(shownX) or shownX
+        local reason = battle.session:CheckSkillPoint(x, shownY)
+        return { shown = true, valid = reason == "", reason = reason, x = x, y = shownY, shownX = shownX, shownY = shownY }
+    end
+
+    @ExecSpace("ClientOnly")
+    method table SplitCells(string line)
+        -- Preserve blank names and icons; tabs always separate literal fields.
+        local cells = {}
+        for cell in string.gmatch(line .. "\t", "([^\t]*)\t") do table.insert(cells, cell) end
+        return cells
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Decode(string definitionText, string detailsText, string stateText)
+        -- Combine the replicated fields by slot. Older state carries no known cause, regardless of its duration.
+        local skills = {}
+        for line in string.gmatch(definitionText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            local slot, maxUses = tonumber(cells[1]), tonumber(cells[4])
+            if slot ~= nil and maxUses ~= nil then
+                skills[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1",
+                    aims = cells[6] == "POINT", radius = tonumber(cells[7]) or 0 }
+            end
+        end
+        for line in string.gmatch(detailsText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            local skill = skills[tonumber(cells[1])]
+            local damage, cooldown = tonumber(cells[2]), tonumber(cells[3])
+            if skill ~= nil and damage ~= nil and cooldown ~= nil then
+                skill.detail = { damage = damage, cooldown = cooldown, controlType = cells[4] or "NONE",
+                    primary = tonumber(cells[5]) or 0, secondary = tonumber(cells[6]) or 0 }
+            end
+        end
+        for line in string.gmatch(stateText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            if cells[1] == "D" then
+                local skill = skills[tonumber(cells[2])]
+                if skill ~= nil then
+                    skill.cooldownDuration = tonumber(cells[3]) or 0
+                    local source = cells[4]
+                    if source == "SHARED" or source == "SKILL" then skill.cooldownSource = source end
+                end
+            else
+                local skill = skills[tonumber(cells[1])]
+                local usesLeft, readyAt = tonumber(cells[2]), tonumber(cells[3])
+                if skill ~= nil and usesLeft ~= nil and readyAt ~= nil then skill.usesLeft, skill.readyAt = usesLeft, readyAt end
+            end
+        end
+        return skills
+    end
+
+    @ExecSpace("ClientOnly")
+    method table SlotView(table snapshot, integer slot, number now)
+        -- Resolve the icon, uses, input eligibility and active countdown without exposing the wire format.
+        local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY",
+            mask = "", maskFill = 0, cooldownText = "", displayCooldownText = "", exhaustedText = "", canRequest = false,
+            aims = false, radius = 0, cooldownSource = "", cooldownCleared = false }
+        local skill = snapshot[slot]
+        if skill == nil then return view end
+        local usesLeft = skill.usesLeft or skill.maxUses
+        view.hasSkill = true
+        view.name = skill.name ~= nil and skill.name ~= "" and skill.name or ("技能 " .. view.key)
+        view.icon = skill.icon or ""
+        view.aims, view.radius = skill.aims, skill.radius
+        if skill.detail ~= nil then
+            local detail = skill.detail
+            view.detail = { damage = detail.damage, cooldown = detail.cooldown, controlType = detail.controlType,
+                primary = detail.primary, secondary = detail.secondary }
+        end
+        view.count = string.format("%d", usesLeft)
+        if not skill.castable then
+            view.status, view.mask, view.maskFill = "UNAVAILABLE", "GRAY", 1
+        elseif usesLeft <= 0 then
+            view.status, view.mask, view.maskFill, view.exhaustedText = "EXHAUSTED", "GRAY", 1, "用完"
+        else
+            -- A cooling slot can still send; the server decides whether the wait is over.
+            view.canRequest = true
+            local deadline = skill.readyAt or 0
+            -- A projected deadline can expire before the battle clock; a zero deadline is the server's clear.
+            view.cooldownCleared = deadline <= 0
+            local remaining = deadline - now
+            if remaining > 0 then
+                local duration = skill.cooldownDuration or 0
+                view.status, view.mask = "COOLDOWN", "DARK"
+                view.cooldownSource, view.cooldownDuration = skill.cooldownSource or "UNKNOWN", duration
+                view.maskFill = duration > 0 and math.min(1, remaining / duration) or 1
+                view.cooldownText = string.format("%d", math.ceil(remaining))
+                view.displayCooldownText = remaining < 1 and string.format("%.1f", remaining) or view.cooldownText
+            else
+                view.status = "READY"
+            end
+        end
+        return view
+    end
+end

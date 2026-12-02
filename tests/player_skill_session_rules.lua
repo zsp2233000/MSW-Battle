@@ -496,9 +496,8 @@ do
     refusedPair("u-home-again", 1, 4, "SHARED_COOLDOWN")
     match:steps(120)
     refusedPair("u-home-again", 1, 4, "SKILL_COOLDOWN")
-    local slots = _PlayerSkillSlotSnapshot:Decode(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"))
-    check(_PlayerSkillSlotSnapshot:SlotView(slots, 1, _UtilLogic.ServerElapsedSeconds).count == "1"
-        and _PlayerSkillSlotSnapshot:SlotView(slots, 4, _UtilLogic.ServerElapsedSeconds).count == "2", "reconnected profile still has exactly one spent use on each slot")
+    local slots = projectSkillBar(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"), _UtilLogic.ServerElapsedSeconds)
+    check(slots[1].count == "1" and slots[4].count == "2", "reconnected profile still has exactly one spent use on each slot")
     offlineUserId, senderUserId = nil, nil
 end
 
@@ -1188,9 +1187,9 @@ do
     input:OnUpdate(0)
     check(parts.Mask1.Enable == false and parts.Count1.TextGUIRendererComponent.Text == "x1",
         "the real caster publishes a cleared cooldown after advancing the battle clock")
-    local slot = _PlayerSkillSlotSnapshot:Decode(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"))
-    check(_PlayerSkillSlotSnapshot:SlotView(slot, 1, _UtilLogic.ServerElapsedSeconds).cooldownCleared,
-        "the projected view also knows the cooldown is authoritatively cleared")
+    input:Cast(4)
+    input:Refresh(session)
+    check(parts.Cd1.Enable == false, "aiming after the authoritative clear does not restore the sync hint")
 end
 
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))
