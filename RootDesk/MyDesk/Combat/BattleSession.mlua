@@ -88,6 +88,33 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean InitializeTestBattle()
+        -- Prepare an empty GM test battlefield without reading player formations or loading player skills yet.
+        if self._T.rebuilding == true then return false end
+        self._T.rebuilding = true
+        self._T.manualSimulation = false
+        self.MatchKey = ""
+        self.HomeProfile = ""
+        self.AwayProfile = ""
+        self.SkillBarDefinition = ""
+        self.SkillBarDetails = ""
+        self.HomeSkillState = ""
+        self.AwaySkillState = ""
+        if self._T.dataReady ~= true and not self:LoadMonsterData() then
+            self._T.rebuilding = false
+            return false
+        end
+        self:ResetRosterState()
+        self:DisableDefaultPlayer()
+        self.SessionGeneration = (self.SessionGeneration or 0) + 1
+        self.Phase = "DEPLOYMENT"
+        self._T.initialized = true
+        self._T.rebuilding = false
+        log("[VRF][TestBattle] session ready generation=" .. tostring(self.SessionGeneration))
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
     method table GetDeploymentOptions()
         local catalog = self._T.monsterCatalog
         if not self:IsDeploymentOpen() or not isvalid(catalog) then return nil end

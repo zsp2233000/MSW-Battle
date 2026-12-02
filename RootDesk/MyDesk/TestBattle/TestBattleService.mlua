@@ -1,0 +1,207 @@
+@Logic
+script TestBattleService extends Logic
+
+    property string TestBattleMapName = "testbattle"
+    property string SharedMemoryName = "TestBattle"
+    property string LobbyMapName = "formationlobby"
+    property number FirstUserWaitSeconds = 15
+
+    @ExecSpace("ServerOnly")
+    method void OnBeginPlay()
+        -- Initialize server-only room entry state and pending lobby return tokens for this static room.
+        self._T.nextSeq = 0
+        self._T.entering = {}
+        self._T.lobbyReturns = {}
+    end
+
+    @ExecSpace("ServerOnly")
+    method string SessionKey(string roomKey)
+        -- Key the instance room's ownership metadata by roomKey inside world-instance shared memory.
+        return "session:" .. roomKey
+    end
+
+    @ExecSpace("ServerOnly")
+    method string LobbyReturnKey(string userId)
+        -- Store a single-use lobby return marker so returning GMs bypass town landing redirection.
+        return "lobbyReturn:" .. userId
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ReadSharedVariable(string key)
+        -- Read a shared-memory string variable across rooms in the current world instance.
+        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+        if code ~= SharedMemoryResultCode.OK or mem == nil then return nil, false end
+        local result = mem:GetVariableAndWait(key)
+        if result == nil or result.Code ~= SharedMemoryResultCode.OK or result.Info == nil then
+            return nil, true
+        end
+        return result.Info.Value, true
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean WriteSharedVariable(string key, string value)
+        -- Persist a cross-room string variable before spawning or transferring across rooms.
+        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+        if code ~= SharedMemoryResultCode.OK or mem == nil then return false end
+        local result = mem:SetVariableAndWait(key, value)
+        return result ~= nil and result.Code == SharedMemoryResultCode.OK
+    end
+
+    @ExecSpace("ServerOnly")
+    method void DeleteSharedVariable(string key)
+        -- Reclaim an entry or return variable once its transition completes or cancels.
+        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+        if code ~= SharedMemoryResultCode.OK or mem == nil then return end
+        mem:DeleteVariableAndWait(key)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ValidateEnter(string userId)
+        -- Enforce server GM identity, standby map eligibility, and zero active queues/edits/battles.
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.PlayerComponent == nil then
+            return { ok = false, status = "NOT_GM" }
+        end
+        local profile = player.PlayerComponent.ProfileCode or ""
+        if not _GMCommandService:IsGM(profile) then
+            return { ok = false, status = "NOT_GM" }
+        end
+        if _RoomService:IsInstanceRoom() then
+            return { ok = false, status = "TEST_BATTLE_IN_BATTLE" }
+        end
+        local mapName = player.CurrentMapName or ""
+        if mapName == "formationsim" then
+            return { ok = false, status = "TEST_BATTLE_IN_EDITOR" }
+        end
+        if mapName == "matchprobe" or mapName == self.TestBattleMapName then
+            return { ok = false, status = "TEST_BATTLE_IN_BATTLE" }
+        end
+        if mapName ~= self.LobbyMapName and not _FactionWar:IsTown(mapName) then
+            return { ok = false, status = "TEST_BATTLE_INVALID_MAP" }
+        end
+        if _MatchFlow:IsOffline(userId) then
+            return { ok = false, status = "TEST_BATTLE_UNAVAILABLE" }
+        end
+        if _MatchFlow:IsBusyForUser(userId) or _FormationHandoff:IsLockedForUser(userId) then
+            return { ok = false, status = "TEST_BATTLE_MATCH_BUSY" }
+        end
+        if _FactionWarAttack:IsEngaged(userId) then
+            return { ok = false, status = "TEST_BATTLE_WAR_BUSY" }
+        end
+        if _FactionWarLanding:IsJudging(userId) then
+            return { ok = false, status = "TEST_BATTLE_LANDING_BUSY" }
+        end
+        local record = _FormationService:GetSession(userId)
+        if record ~= nil then
+            local reconciled = _FormationSchema:IsLoadConfirmed(record.loadState)
+            if record.pending == true or (record.uncertain ~= nil and not reconciled) then
+                return { ok = false, status = "TEST_BATTLE_FORMATION_BUSY" }
+            end
+        end
+        return { ok = true, profile = profile, originMap = mapName }
+    end
+
+    @ExecSpace("Server")
+    method void RequestEnterTestBattle()
+        -- Validate caller GM identity and standby state, allocate an isolated room, and move the GM inside.
+        local userId = senderUserId
+        if self._T.entering == nil then self._T.entering = {} end
+        if self._T.entering[userId] == true then
+            self:NotifyEnterStatus("TEST_BATTLE_BUSY", userId)
+            return
+        end
+        local check = self:ValidateEnter(userId)
+        if not check.ok then
+            if check.status ~= "NOT_GM" then
+                log("[VRF][TestBattle] enter rejected user=" .. userId .. " reason=" .. check.status)
+            end
+            self:NotifyEnterStatus(check.status, userId)
+            return
+        end
+
+        self._T.entering[userId] = true
+        self._T.nextSeq = (self._T.nextSeq or 0) + 1
+        local guid = _UtilLogic:NewGuid()
+        local sessionId = "tb-" .. guid .. "-" .. tostring(self._T.nextSeq)
+        local roomKey = "testbattle-" .. guid .. "-" .. userId
+        local originRoomKey = _RoomService.RoomKey or ""
+
+        if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
+        self._T.lobbyReturns[userId] = nil
+        self:DeleteSharedVariable(self:LobbyReturnKey(userId))
+
+        local payload = _HttpService:JSONEncode({
+            sessionId = sessionId,
+            roomKey = roomKey,
+            ownerUserId = userId,
+            ownerProfile = check.profile,
+            originMap = check.originMap,
+            originRoomKey = originRoomKey,
+        })
+        if not self:WriteSharedVariable(self:SessionKey(roomKey), payload) then
+            self._T.entering[userId] = nil
+            self:NotifyEnterStatus("TEST_BATTLE_UNAVAILABLE", userId)
+            return
+        end
+
+        local room = _RoomService:CreateInstanceRoom(roomKey, { self.TestBattleMapName }, self.FirstUserWaitSeconds)
+        if room == nil or not room:IsValid() then
+            self:DeleteSharedVariable(self:SessionKey(roomKey))
+            self._T.entering[userId] = nil
+            self:NotifyEnterStatus("TEST_BATTLE_ROOM_FAILED", userId)
+            return
+        end
+
+        -- Re-check standby eligibility in case shared-memory or room creation suspended into an active queue/save.
+        local recheck = self:ValidateEnter(userId)
+        if not recheck.ok then
+            self:DeleteSharedVariable(self:SessionKey(roomKey))
+            self._T.entering[userId] = nil
+            self:NotifyEnterStatus(recheck.status, userId)
+            return
+        end
+
+        local moved = room:MoveUser(userId, self.TestBattleMapName)
+        self._T.entering[userId] = nil
+        if not moved then
+            self:DeleteSharedVariable(self:SessionKey(roomKey))
+            self:NotifyEnterStatus("TEST_BATTLE_MOVE_FAILED", userId)
+            return
+        end
+
+        log("[VRF][TestBattle] enter user=" .. userId .. " profile=" .. check.profile .. " origin=" .. check.originMap .. " room=" .. roomKey .. " session=" .. sessionId)
+    end
+
+    @ExecSpace("Client")
+    method void NotifyEnterStatus(string status)
+        -- Relay rejected or transient test-battle entry status back to the requester's GM panel.
+        if _GMPanel ~= nil then _GMPanel:ObserveTestBattle(status) end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "RoomService")
+    handler HandleTestBattleReturnEvent(TestBattleReturnEvent event)
+        -- Track lobby-return exemptions dispatched from isolated testbattle rooms before MoveToLobby runs.
+        if event == nil or event.UserId == nil or event.UserId == "" then return end
+        if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
+        if event.Action == "MARK" then
+            self._T.lobbyReturns[event.UserId] = event.SessionId or ""
+        elseif event.Action == "CLEAR" then
+            self._T.lobbyReturns[event.UserId] = nil
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean ConsumeLobbyReturn(string userId)
+        -- Consume the one-shot lobby return exemption in MatchFlow:PlaceAtLogin without overriding normal logins.
+        if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
+        local memVal, memOk = self:ReadSharedVariable(self:LobbyReturnKey(userId))
+        local marked = self._T.lobbyReturns[userId] ~= nil or (memOk and memVal ~= nil and memVal ~= "")
+        self._T.lobbyReturns[userId] = nil
+        if memOk and memVal ~= nil and memVal ~= "" then
+            self:DeleteSharedVariable(self:LobbyReturnKey(userId))
+        end
+        return marked
+    end
+
+end
