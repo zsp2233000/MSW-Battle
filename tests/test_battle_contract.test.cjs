@@ -100,7 +100,8 @@ test('TestBattleService enforces server GM identity, standby state, room isolati
 
 test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms, and resolves return destination', () => {
   const src = read('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua');
-  assert.equal((src.match(/@ExecSpace\("Server"\)/g) || []).length, 1);
+  const requests = [...src.matchAll(/@ExecSpace\("Server"\)\s+method void (\w+)\(/g)].map((match) => match[1]);
+  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave']);
   assert.doesNotMatch(src, /IsMakerPlay|IsMakerEdit|IsPublishedPlay|_DataStorageService|_FormationStorage|_MonsterLevelStorage/);
 
   assert.match(body(src, 'EnsureSessionLoaded'), /not self\._T\.loadingSession or self\._T\.sessionLoaded == true/);
@@ -175,7 +176,12 @@ test('TestBattleGroup.ui and TestBattleUI.mlua expose a client-only leave HUD be
     assert.match(script, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\s+method \\S+ ${method[1]}\\(`));
   }
   const bindings = [...script.matchAll(/property (Entity|ButtonComponent|TextGUIRendererComponent) (\w+) = "([^"]*)"/g)];
-  assert.equal(bindings.length, 3);
+  assert.equal(bindings.length, 4);
+  assert.equal(ui.find('Deployment').jsonString.enable, false);
+  for (const name of ['Prev', 'Next', 'Left', 'Right', 'Move', 'Remove', 'Start']) {
+    const control = ui.getComponent('Deployment/' + name, 'MOD.Core.UITransformComponent');
+    assert.ok(control.RectSize.x >= 88 && control.RectSize.y >= 88, name + ' touch target >= 88x88');
+  }
   for (const m of bindings) {
     const ent = ui.listEntities().find((e) => ui.getId(e.path) === m[3]);
     assert.ok(ent, `${m[2]} resolves in TestBattleGroup.ui`);

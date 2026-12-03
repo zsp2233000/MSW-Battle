@@ -186,6 +186,7 @@ const modules = [
     "RootDesk/MyDesk/TestBattle/TestBattleReturnEvent.mlua",
     "RootDesk/MyDesk/TestBattle/TestBattleService.mlua",
     "RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua",
+    "RootDesk/MyDesk/Formations/FormationMapLayout.mlua",
     "RootDesk/MyDesk/Formations/FactionWarTownDocument.mlua",
     "RootDesk/MyDesk/Formations/FactionWarLanding.mlua",
     "RootDesk/MyDesk/Matchmaking/MatchFlow.mlua",

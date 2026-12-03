@@ -122,15 +122,20 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method boolean RemoveDeploymentUnit(Entity entity)
-        if self.RequireMatchedFormations or self.Phase ~= "DEPLOYMENT" then return false end
+    method boolean RemoveDeploymentUnit(Entity entity, string faction)
+        -- Remove only a live unit on the requested side, before combat starts.
+        if not self:IsDeploymentOpen() or not isvalid(entity) then return false end
         for index, record in ipairs(self._T.units or {}) do
-            if record.entity == entity and record.faction == "PLAYER" and record.dead ~= true then
+            if record.entity == entity and record.faction == faction and record.dead ~= true then
                 table.remove(self._T.units, index)
                 entity:Destroy()
-                self.PlayerAlive = math.max(0, self.PlayerAlive - 1)
+                if faction == "PLAYER" then
+                    self.PlayerAlive = self.PlayerAlive - 1
+                else
+                    self.EnemyAlive = self.EnemyAlive - 1
+                end
                 self:EmitPresentation("REMOVE", nil, nil, 0)
-                log("[VRF][LegacyBattleDeployment] REMOVE monsterId=" .. record.monsterId .. " playerUnits=" .. tostring(self.PlayerAlive))
+                log("[VRF][BattleSession] REMOVE faction=" .. faction .. " monsterId=" .. record.monsterId)
                 return true
             end
         end
