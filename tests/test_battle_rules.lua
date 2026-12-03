@@ -267,6 +267,7 @@ local function makeHarness()
                 return true
             end,
             GetDeploymentOptions = function() return {} end,
+            IsBattleActive = function(self) return self.Phase == 'BATTLE' end,
             ResetRosterState = function()
                 battleResetCount = battleResetCount + 1
             end,
@@ -685,8 +686,13 @@ do
     local key = next(h.rooms)
     local room, battle = h.newBattleRoomInstance(key)
     h.setInstanceMode(true, key)
-    local left = { TransformComponent = { WorldPosition = Vector3(-3, 0, 0) } }
-    local right = { TransformComponent = { WorldPosition = Vector3(-4, 0, 0) } }
+    local function actor(x)
+        return { TransformComponent = { WorldPosition = Vector3(x, 0, 0) },
+            GetComponent = function() return { MonsterId = 'tank' } end }
+    end
+    local left, right = actor(-3), actor(-4)
+    battle.GetMonsterProfile = function() return { ModelId = 'battleunit' } end
+    _MonsterProgression = { DefaultLevel = 1 }
     local tiles = {
         ToCellPosition = function(_, position) return position end,
         GetTile = function() return { IsCollidable = false } end,

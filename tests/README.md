@@ -1,5 +1,12 @@
 # Battle verification
 
+## GM 測試戰場：重打、返回配置與停止測試（#149）
+
+- `node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`：用正式回合與技能入口驗證停止不出結果、返回配置可再編輯、重打保留初始站位，生命、冷卻和次數重置。跨過兩種舊回合的命中時間，並確認新局技能仍能命中、舊回合請求不能操作新局。`test_battle_local.cjs` 另驗空場進入及隔離資料下的原城、失守回主城落點。
+- Maker：用 `test_battle_deployment_client_runtime_probe.lua` 的 `ENTER` 從 GM 面板進房；從城鎮出發時先開啟城鎮的大廳面板。等房間顯示空白配置，再於新建的 `server_instance_testbattle-…` 將該房技能表的第 2 格延遲暫改為 18 秒（`local map = _EntityService:GetEntityByPath('/maps/testbattle'); local row = map:GetComponent('script.PlayerSkillCatalog'):GetSkillBySlot(2); row.HitDelaySeconds = 18; log(row.HitDelaySeconds)`）。等 Console 印出 `18` 才執行 [`test_battle_rounds_client_runtime_probe.lua`](test_battle_rounds_client_runtime_probe.lua)。只改一次性房間的執行時資料，不改正式技能表；其餘仍走正式技能的冷卻、次數、特效及判定。
+- 在 `client` 執行探針。預設走技能列與按鈕的正式事件處理；`USE_KEYS=true` 則由操作者按 `2`、`2`、`1`，探針負責送出選點。預期 `STOP_PASS` → `PAST_STOP_DEADLINE` → `PAST_RESULT_DEADLINE` → `REPLAY_AND_EDIT_PASS`。對照伺服器 `PlayerSkill` 日誌：兩次 slot 2 接受後均無 `HIT`，下一局 slot 1 有 `CAST` 與 `HIT`；客戶端 `TestBattleRound` 應記錄移除上一局的固定特效。完成會離場，重進核對空場。存檔／配對資料／盤面比對可用 `test_battle_deployment_storage_runtime_probe.lua` 的 `BEFORE`／`AFTER`（只讀，用獨立 Maker 測試資料）。
+- 投射物：配置左方星光精靈 `(-2, 0)`、右方菇菇寶貝 `(2.5, 0)`，在第一發投射物還飛行時停止，馬上開戰。核對舊 ID 有 `LAUNCH` → `END reason=CANCEL` → 客戶端 `HIDE`，沒有 `ARRIVE`；新 ID 可以 `ARRIVE`。血腥哈維的正式資料沒有投射物，不能拿來驗這個案例。
+
 ## GM 測試戰場：專用入口、場次隔離與返回（#146）
 
 - **離線契約與邏輯規則**：

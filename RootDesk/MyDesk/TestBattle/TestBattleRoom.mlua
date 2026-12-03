@@ -19,6 +19,7 @@ script TestBattleRoom extends Component
         self._T.sessionLoaded = false
         self._T.loadingSession = false
         self._T.battleReady = false
+        self._T.initialRoster = nil
         self._T.ejectTimers = {}
         self.OwnerUserId = ""
         self.OwnerProfile = ""
@@ -178,17 +179,34 @@ script TestBattleRoom extends Component
     method void RequestDeployment(string action, string faction, string monsterId, integer order, number x, number y)
         -- Commands are scoped to the owning GM, this exact room and its deployment phase.
         if action ~= "START" and action ~= "ADD" and action ~= "MOVE" and action ~= "REMOVE" then return end
-        local userId = senderUserId
-        if not _RoomService:IsInstanceRoom() or self._T.leaving or not self:IsAuthorizedUser(userId) then return end
-        local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or player.CurrentMap ~= self.Entity then return end
-        local battle = self:GetBattleSession()
-        if not self._T.battleReady or not isvalid(battle) or not battle:IsDeploymentOpen() then return end
+        local battle = self:BattleForOwner(senderUserId)
+        if not isvalid(battle) or not battle:IsDeploymentOpen() then return end
 
         local status = self:ApplyDeployment(battle, action, faction, monsterId, order, x, y)
         self.DeploymentFeedback = status
         log("[VRF][TestBattleDeployment] action=" .. action .. " status=" .. status
             .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
+    end
+
+    @ExecSpace("ServerOnly")
+    method any BattleForOwner(string userId)
+        -- Only the live GM owner, present in this exact room, can change the round or its configuration.
+        if not self._T.battleReady or not _RoomService:IsInstanceRoom() or self._T.leaving
+            or not self:IsAuthorizedUser(userId) or self._T.session.roomKey ~= _RoomService.RoomKey then return nil end
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.CurrentMap ~= self.Entity then return nil end
+        return self:GetBattleSession()
+    end
+
+    @ExecSpace("Server")
+    method void RequestRoundAction(string action, integer generation)
+        -- Apply only to the round shown when the GM clicked; never turn a stopped round into a result.
+        local battle = self:BattleForOwner(senderUserId)
+        if not isvalid(battle) or battle.SessionGeneration ~= generation or self._T.initialRoster == nil then return end
+        if not battle:RestoreTestRoster(self._T.initialRoster, action) then return end
+        self.DeploymentFeedback = action == "STOP" and "STOPPED" or ""
+        log("[VRF][TestBattleRound] action=" .. action .. " generation=" .. tostring(battle.SessionGeneration)
+            .. " phase=" .. battle.Phase .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
     end
 
     @ExecSpace("ServerOnly")
@@ -206,7 +224,8 @@ script TestBattleRoom extends Component
 
     @ExecSpace("ServerOnly")
     method string StartConfiguredBattle(any battle)
-        -- Revalidate both complete teams before passing control to the live simulation, with no match hooks.
+        -- Freeze the validated identities and starting positions before combat moves or kills any unit.
+        local initial = {}
         for _, faction in ipairs({ "PLAYER", "ENEMY" }) do
             local entities = battle:GetLivingUnits(faction)
             if #entities == 0 then return "EMPTY_TEAM" end
@@ -216,10 +235,17 @@ script TestBattleRoom extends Component
                 local position = entity.TransformComponent.WorldPosition
                 local reason = self:CheckDeploymentPoint(battle, faction, position.x, position.y, points)
                 if reason ~= "" then return reason end
+                local unit = entity:GetComponent("script.BattleUnit")
+                local profile = isvalid(unit) and battle:GetMonsterProfile(unit.MonsterId) or nil
+                if profile == nil then return "NOT_READY" end
+                profile.Level = _MonsterProgression.DefaultLevel
+                table.insert(initial, { faction = faction, profile = profile, position = Vector3(position.x, position.y, position.z) })
                 table.insert(points, position)
             end
         end
-        return battle:TryStartBattle() and "STARTED" or "NOT_READY"
+        if not battle:TryStartBattle() then return "NOT_READY" end
+        self._T.initialRoster = initial
+        return "STARTED"
     end
 
     @ExecSpace("ServerOnly")
@@ -345,6 +371,12 @@ script TestBattleRoom extends Component
         -- Release shared-memory room ownership and reset transient BattleSession state once leaving finishes or room ends.
         if self._T.reclaimed == true then return end
         self._T.reclaimed = true
+        self._T.initialRoster = nil
+        local battle = self:GetBattleSession()
+        if isvalid(battle) then
+            if battle:IsBattleActive() then battle:AbortBattle("test room closed") end
+            battle:ResetRosterState()
+        end
         local roomKey = (self._T.session ~= nil and self._T.session.roomKey) or (_RoomService.RoomKey or "")
         if roomKey ~= "" then
             local mem = self:SharedMemory()
@@ -352,8 +384,6 @@ script TestBattleRoom extends Component
                 mem:DeleteVariableAndWait(_TestBattleService:SessionKey(roomKey))
             end
         end
-        local battle = self:GetBattleSession()
-        if isvalid(battle) then battle:ResetRosterState() end
         self.SessionState = "RECLAIMED"
         log("[VRF][TestBattleRoom] reclaimed room=" .. roomKey)
     end

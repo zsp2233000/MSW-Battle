@@ -59,6 +59,9 @@ script BattleView extends Component
     method void OnUpdate(number delta)
         -- Follow synchronized state every frame without writing source transforms or running combat.
         local mine = self:GetLocalFaction()
+        local session = self.Entity:GetComponent("script.BattleSession")
+        if self._T.effectGeneration ~= nil and (mine == "" or not isvalid(session)
+            or self._T.effectGeneration ~= session.SessionGeneration) then self:ClearRoundEffects() end
         if mine == "" then
             self:ClearVisuals()
             return
@@ -163,13 +166,47 @@ script BattleView extends Component
         log("[VRF][BattleView] DAMAGE target=" .. visual.Name .. " amount=" .. tostring(amount))
     end
 
+    @ExecSpace("ClientOnly")
+    method boolean AcceptRoundEffect(integer generation)
+        -- Fixed effects can outlive their instigator; keep their ownership scoped to one GM round.
+        local session = self.Entity:GetComponent("script.BattleSession")
+        if not isvalid(session) then return false end
+        if not isvalid(session:GetTestBattleRoom()) then return true end
+        if generation ~= session.SessionGeneration or not self:ProjectsTestBattle() then return false end
+        if self._T.effectGeneration ~= generation then
+            self:ClearRoundEffects()
+            self._T.effectGeneration = generation
+        end
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void TrackRoundEffect(integer serial)
+        -- Only GM rounds reuse this map without unloading it.
+        if self._T.effectGeneration == nil then return end
+        local effects = self._T.roundEffects or {}
+        self._T.roundEffects = effects
+        table.insert(effects, serial)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ClearRoundEffects()
+        -- Remove cast and point effects before presentation of another round begins.
+        local effects = self._T.roundEffects or {}
+        for _, serial in ipairs(effects) do _EffectService:RemoveEffect(serial) end
+        if #effects > 0 then log("[VRF][TestBattleRound] removed fixed effects=" .. tostring(#effects)) end
+        self._T.roundEffects = nil
+        self._T.effectGeneration = nil
+    end
+
     @ExecSpace("Multicast")
-    method void PlayCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
+    method void PlayCastEffect(string profile, string effectRUID, number offsetX, number offsetY, integer generation)
         -- Play a player skill's cast effect where the caster's visible avatar stands, in each viewer's own mirrored view.
         if effectRUID == nil or effectRUID == "" then return end
         local mine = self:GetLocalFaction()
         if mine == "" then return end
         local session = self.Entity:GetComponent("script.BattleSession")
+        if not self:AcceptRoundEffect(generation) then return end
         -- Avatars are kept left first and right second; a test only has the left caster.
         local side = session:SkillSideForProfile(profile)
         local index = side == "PLAYER" and 1 or (side == "ENEMY" and 2 or 0)
@@ -185,16 +222,18 @@ script BattleView extends Component
             log_error("[VRF][BattleView] CAST_EFFECT_FAILED profile=" .. profile .. " ruid=" .. effectRUID)
             return
         end
+        self:TrackRoundEffect(serial)
         log("[VRF][BattleView] CAST_EFFECT profile=" .. profile .. " target=" .. record.entity.Name .. " ruid=" .. effectRUID
             .. " serial=" .. tostring(serial) .. " position=" .. tostring(record.entity.TransformComponent.WorldPosition))
     end
 
     @ExecSpace("Multicast")
-    method void PlayPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY)
+    method void PlayPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY, integer generation)
         -- Play an effect at a field point in each viewer's own view: the viewer on the mirrored side sees the field, and so the point and the offset, mirrored.
         if effectRUID == nil or effectRUID == "" then return end
         local mine = self:GetLocalFaction()
         if mine == "" then return end
+        if not self:AcceptRoundEffect(generation) then return end
         local shownX = x + (offsetX or 0)
         if mine == "ENEMY" then shownX = _FormationMapLayout:MirrorX(x) - (offsetX or 0) end
         local serial = _EffectService:PlayEffect(effectRUID, self.Entity, Vector3(shownX, y + (offsetY or 0), 0), 0, Vector3(1, 1, 1), false, nil)
@@ -202,14 +241,15 @@ script BattleView extends Component
             log_error("[VRF][BattleView] POINT_EFFECT_FAILED ruid=" .. effectRUID)
             return
         end
+        self:TrackRoundEffect(serial)
         log("[VRF][BattleView] POINT_EFFECT ruid=" .. effectRUID .. " serial=" .. tostring(serial) .. " at=" .. tostring(shownX) .. "," .. tostring(y + (offsetY or 0)))
     end
 
     @ExecSpace("Multicast")
-    method void PlayCastSound(string profile, string soundRUID)
+    method void PlayCastSound(string profile, string soundRUID, integer generation)
         -- Play a player skill's cast sound at the caster's visible avatar for eligible viewers.
         if soundRUID == nil or soundRUID == "" then return end
-        if self:GetLocalFaction() == "" then return end
+        if self:GetLocalFaction() == "" or not self:AcceptRoundEffect(generation) then return end
         local session = self.Entity:GetComponent("script.BattleSession")
         local side = session:SkillSideForProfile(profile)
         local index = side == "PLAYER" and 1 or (side == "ENEMY" and 2 or 0)
@@ -408,6 +448,7 @@ script BattleView extends Component
         -- Map unload must not retain presentation objects or event connections.
         self._T.cleared = false
         self._T.headHeights = nil
+        self:ClearRoundEffects()
         self:ClearVisuals()
     end
 end

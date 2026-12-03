@@ -569,7 +569,10 @@ do
     local roster = {}
     function battle:SpawnConfiguredUnit(_, name, side, _, position)
         local fighter = match:unit(name, side, 'tank', 400)
-        fighter.entity.TransformComponent.WorldPosition = position
+        fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
+        fighter.entity.KinematicbodyComponent = { SetWorldPosition = function(_, point)
+            fighter.entity.TransformComponent.WorldPosition = Vector3(point.x, point.y, 0)
+        end }
         table.insert(roster, fighter)
         return fighter.entity
     end
@@ -580,13 +583,13 @@ do
     room:OnBeginPlay()
     _UserService.LocalPlayer = owner
     check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls while configuring teams')
-    local function field(userId)
+    local function field(userId, generation)
         senderUserId, reply = userId, nil
-        battle:RequestCastPlayerSkill(1)
+        battle:RequestCastPlayerSkill(1, generation or battle.SessionGeneration)
     end
     local function point(userId, x, y)
         senderUserId, reply = userId, nil
-        battle:RequestCastPlayerSkillAt(4, x, y, 17)
+        battle:RequestCastPlayerSkillAt(4, x, y, 17, battle.SessionGeneration)
     end
     field('gm-user')
     check(reply ~= nil and reply.reason == 'NOT_BATTLE', 'GM casts are refused during deployment')
@@ -639,6 +642,67 @@ do
     field('gm-user')
     check(battle.Phase == 'RESULT' and reply.reason == 'NOT_BATTLE' and battle.HomeSkillState == '' and #settled == 0, 'the test result closes skills and never settles player experience')
     check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls after the result')
+
+    -- #149: commands go through the owner RPC; the same session and production caster run every round.
+    local function command(action, generation, user)
+        senderUserId = user or 'gm-user'
+        room:RequestRoundAction(action, generation or battle.SessionGeneration)
+    end
+    local function checkFresh(leftX)
+        local left, right = battle:GetLivingUnits('PLAYER'), battle:GetLivingUnits('ENEMY')
+        check(#left == 1 and #right == 2, 'the original teams are restored, including duplicate monsters')
+        check(left[1].TransformComponent.WorldPosition.x == leftX
+            and right[1].TransformComponent.WorldPosition.x == 6
+            and right[1].TransformComponent.WorldPosition.y == 0
+            and right[2].TransformComponent.WorldPosition.y == 2, 'the starting positions are restored')
+        for _, entity in ipairs({left[1], right[1], right[2]}) do
+            local unit = entity:GetComponent('script.BattleUnit')
+            check(unit.MonsterId == 'tank' and unit.Level == 1 and unit.Hp == 400, 'the roster starts at full Lv1 health')
+        end
+        check(battle.Result == '' and battle:ResultReport() == nil and battle.HomeSkillState == '', 'no old verdict or skill spend survives')
+        return left[1], right[1]:GetComponent('script.BattleUnit')
+    end
+    local resultGeneration = battle.SessionGeneration
+    command('REPLAY', resultGeneration, 'other-user')
+    check(battle.Phase == 'RESULT', 'another GM cannot replay the result')
+    command('REPLAY')
+    check(battle:IsBattleActive() and battle.SessionGeneration > resultGeneration, 'replay starts a new round directly')
+    local left, right = checkFresh(-6)
+    field('gm-user', resultGeneration)
+    check(battle.HomeSkillState == '', 'an old cast request cannot spend a new round use')
+    field('gm-user')
+    check(reply == nil and battle.HomeSkillState:match('^1\t1\t') ~= nil, 'the fresh round can cast immediately with restored uses')
+    left.TransformComponent.WorldPosition.x = -2 -- native movement after the snapshot
+    command('STOP', resultGeneration)
+    check(battle:IsBattleActive(), 'an old stop command cannot stop the new round')
+    command('STOP')
+    check(battle:IsDeploymentOpen() and _PlayerSkillInput:GetCastableSession() == nil, 'stop restores editable deployment rather than a result')
+    local restoredLeft = checkFresh(-6)
+    senderUserId = 'gm-user'
+    room:RequestDeployment('MOVE', 'PLAYER', '', restoredLeft:GetComponent('script.BattleUnit').DeploymentOrder, -5, 0)
+    room:RequestDeployment('START', '', '', 0, 0, 0)
+    check(battle:IsBattleActive(), 'the restored deployment can be edited and started')
+    left, right = checkFresh(-5)
+    match:steps(16)
+    check(right.Hp == 400, 'the stopped round never lands its pending skill')
+
+    field('gm-user')
+    check(reply == nil, 'a second pending skill is accepted in the fresh round')
+    battle:QueueDamage(left, 400, battle:GetLivingUnits('ENEMY')[1])
+    match:steps(1)
+    check(battle.Phase == 'RESULT' and battle.Result == 'LOSE', 'the natural verdict beats the pending strike')
+    command('REPLAY')
+    left, right = checkFresh(-5)
+    match:steps(16)
+    check(right.Hp == 400, 'the finished round never lands its pending skill after replay')
+    field('gm-user')
+    match:steps(16)
+    check(reply == nil and right.Hp == 380, 'a new cast still lands after a replay')
+    battle:QueueDamage(left, 400, battle:GetLivingUnits('ENEMY')[1])
+    match:steps(1)
+    command('EDIT')
+    check(battle:IsDeploymentOpen() and #settled == 0 and next(documents) == nil, 'return to configuration without formal settlement')
+    checkFresh(-5)
     senderUserId = nil
     _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
 end

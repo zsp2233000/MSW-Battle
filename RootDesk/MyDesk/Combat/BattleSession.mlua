@@ -115,6 +115,30 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean RestoreTestRoster(table initial, string action)
+        -- Close combat before retiring its actors, then rebuild from the room's frozen configuration.
+        if not isvalid(self:GetTestBattleRoom()) or self._T.rebuilding or not self._T.dataReady then return false end
+        if action == "STOP" then
+            if not self:IsBattleActive() then return false end
+        elseif action == "REPLAY" or action == "EDIT" then
+            if self.Phase ~= "RESULT" then return false end
+        else
+            return false
+        end
+        self._T.rebuilding = true
+        self.Phase = "RESETTING"
+        local entries = {}
+        for index, entry in ipairs(initial) do
+            table.insert(entries, { name = "TestRound_" .. tostring(self.SessionGeneration + 1) .. "_" .. tostring(index),
+                faction = entry.faction, profile = entry.profile, position = entry.position })
+        end
+        local restored = self:ReplaceRoster(entries, "test roster")
+        self._T.rebuilding = false
+        if not restored then return false end
+        return action ~= "REPLAY" or self:TryStartBattle()
+    end
+
+    @ExecSpace("ServerOnly")
     method table GetDeploymentOptions()
         local catalog = self._T.monsterCatalog
         if not self:IsDeploymentOpen() or not isvalid(catalog) then return nil end
@@ -232,6 +256,7 @@ script BattleSession extends Component
     method void ClearUnits()
         -- Destroy the roster and reset its counters and queued combat work.
         for _, record in ipairs(self._T.units or {}) do
+            if isvalid(record.unit) then record.unit:StopForResult() end
             if isvalid(record.entity) then record.entity:Destroy() end
         end
         self._T.units = {}
@@ -388,12 +413,19 @@ script BattleSession extends Component
         return ""
     end
 
+    method string SkillRequestKey()
+        -- Correlate HUD state and replies even when the same GM room starts another round.
+        if isvalid(self:GetTestBattleRoom()) then return "test:" .. tostring(self.SessionGeneration) end
+        return self.MatchKey
+    end
+
     @ExecSpace("Server")
-    method void RequestCastPlayerSkill(integer slot)
-        -- A hotkey or button press from a client: who casts is the sender, never an argument.
+    method void RequestCastPlayerSkill(integer slot, integer generation)
+        -- A hotkey or button press from the sender; ignore input transmitted for a retired test round.
+        if isvalid(self:GetTestBattleRoom()) and generation ~= self.SessionGeneration then return end
         local result = self:TryCastPlayerSkillForUser(senderUserId, slot)
         if result ~= nil and result.accepted == false then
-            self:ReceiveCastReply(self.MatchKey, 0, false, result.reason, senderUserId)
+            self:ReceiveCastReply(self:SkillRequestKey(), 0, false, result.reason, senderUserId)
         end
     end
 
@@ -404,10 +436,11 @@ script BattleSession extends Component
     end
 
     @ExecSpace("Server")
-    method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial)
-        -- A point skill's confirmation from a client: who casts is the sender, the centre is in the field's own coordinates. The sender is told what became of it.
+    method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial, integer generation)
+        -- Confirm the sender's aim in field coordinates only for the round the client was aiming in.
+        if isvalid(self:GetTestBattleRoom()) and generation ~= self.SessionGeneration then return end
         local result = self:TryCastPlayerSkillAtForUser(senderUserId, slot, x, y)
-        self:ReceiveCastReply(self.MatchKey, serial, result.accepted, result.reason, senderUserId)
+        self:ReceiveCastReply(self:SkillRequestKey(), serial, result.accepted, result.reason, senderUserId)
     end
 
     @ExecSpace("Client")
@@ -744,21 +777,21 @@ script BattleSession extends Component
     method void PlaySkillCastSound(string profile, string soundRUID)
         -- Play the cast sound at the caster's visible avatar for every viewer.
         local view = self.Entity:GetComponent("script.BattleView")
-        if isvalid(view) then view:PlayCastSound(profile, soundRUID) end
+        if isvalid(view) then view:PlayCastSound(profile, soundRUID, self.SessionGeneration) end
     end
 
     @ExecSpace("ServerOnly")
     method void PlaySkillPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY)
         -- Show a point skill's effect at its centre in every viewer's own view.
         local view = self.Entity:GetComponent("script.BattleView")
-        if isvalid(view) then view:PlayPointEffect(x, y, effectRUID, offsetX or 0, offsetY or 0) end
+        if isvalid(view) then view:PlayPointEffect(x, y, effectRUID, offsetX or 0, offsetY or 0, self.SessionGeneration) end
     end
 
     @ExecSpace("ServerOnly")
     method void PlaySkillCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
         -- Show the cast effect on the caster's visible avatar in every viewer's own view.
         local view = self.Entity:GetComponent("script.BattleView")
-        if isvalid(view) then view:PlayCastEffect(profile, effectRUID, offsetX, offsetY) end
+        if isvalid(view) then view:PlayCastEffect(profile, effectRUID, offsetX, offsetY, self.SessionGeneration) end
     end
 
     method void QueueKnockback(Entity attacker, Entity defender, number distance)

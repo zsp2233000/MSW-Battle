@@ -5,12 +5,17 @@ script TestBattleUI extends Logic
     property ButtonComponent leaveButton = "5a2c0e37-94bf-429f-8991-32d5cfa6bbb2"
     property TextGUIRendererComponent statusText = "1c03c607-ac59-4473-886f-f8cdea2933ab"
     property Entity deployment = "8945f6eb-301a-41b5-9a5e-f6dc3ec4c36a"
+    property ButtonComponent stopButton = "dbc1edfa-c7e4-4996-9361-4695a9d60ced"
+    property ButtonComponent replayButton = "62b25493-5c81-42e6-bbb8-8083443a1c83"
+    property ButtonComponent editButton = "8a445b16-5c98-4540-8d09-9b6607e67bc6"
+    property any roundBindings = nil
     property number DeploymentPickRadius = 0.5
     property table DeploymentMessages = {
         EMPTY_TEAM = "左右隊伍各需至少 1 隻怪物", TEAM_FULL = "這一方已達隊伍上限",
         NOT_DEPLOYABLE = "請在所選隊伍的部署區內放置", OUT_OF_BOUNDS = "此位置超出戰場",
         BLOCKED = "此位置不可行走", TOO_CLOSE = "距離同隊怪物太近",
-        NO_MONSTER = "請從怪物目錄選擇", NO_UNIT = "找不到所選怪物", NOT_READY = "操作未完成，請重試"
+        NO_MONSTER = "請從怪物目錄選擇", NO_UNIT = "找不到所選怪物", NOT_READY = "操作未完成，請重試",
+        STOPPED = "已停止測試，原配置已保留"
     }
 
     @ExecSpace("ClientOnly")
@@ -19,6 +24,7 @@ script TestBattleUI extends Logic
         self._T.bound = false
         self._T.clickHandler = nil
         self._T.deployButtons = {}
+        self.roundBindings = {}
         self._T.leaving = false
         self._T.lastState = ""
         if isvalid(self.hud) then self.hud:SetEnable(false) end
@@ -51,6 +57,36 @@ script TestBattleUI extends Logic
                     if button.EnabledInHierarchy and button.ButtonComponent.Enable then action() end
                 end) }
             end
+        end
+        self:BindRoundAction(self.stopButton, "STOP")
+        self:BindRoundAction(self.replayButton, "REPLAY")
+        self:BindRoundAction(self.editButton, "EDIT")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BindRoundAction(ButtonComponent button, string action)
+        -- Keep the subscription alive and send the action for the currently displayed round only.
+        if not isvalid(button) then return end
+        local entity = button.Entity
+        self.roundBindings[action] = { entity = entity, callback = entity:ConnectEvent(ButtonClickEvent, function()
+            if not entity.EnabledInHierarchy or not button.Enable then return end
+            local room = self:CurrentRoom()
+            local battle = isvalid(room) and room.Entity:GetComponent("script.BattleSession") or nil
+            if not self._T.leaving and isvalid(battle) and room:AllowsOwnerSkillAccess(_UserService.LocalPlayer) then
+                room:RequestRoundAction(action, battle.SessionGeneration)
+            end
+        end) }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderRoundActions(any room)
+        -- Offer stop during combat and replay/edit only with the visible natural result.
+        local battle = not self._T.leaving and isvalid(room) and room.Entity:GetComponent("script.BattleSession") or nil
+        local inBattle = isvalid(battle) and battle:IsBattleActive()
+        local hasResult = isvalid(battle) and battle.Phase == "RESULT" and _BattleUIController.OwnResult ~= ""
+        for action, binding in pairs(self.roundBindings or {}) do
+            local enabled = (action == "STOP" and inBattle) or (action ~= "STOP" and hasResult)
+            if isvalid(binding.entity) and binding.entity.Enable ~= enabled then binding.entity:SetEnable(enabled) end
         end
     end
 
@@ -207,6 +243,7 @@ script TestBattleUI extends Logic
             self._T.leaving = false
             self._T.lastState = ""
             if isvalid(self.hud) and self.hud.Enable then self.hud:SetEnable(false) end
+            self:RenderRoundActions(nil)
             return
         end
         if room.SessionState == "LEAVE_FAILED" then
@@ -220,6 +257,7 @@ script TestBattleUI extends Logic
         if isvalid(self.leaveButton) then
             self.leaveButton.Enable = not self._T.leaving
         end
+        self:RenderRoundActions(room)
         local label = self:StatusLabel(room)
         if isvalid(self.statusText) and self.statusText.Text ~= label then
             self.statusText.Text = label
@@ -251,10 +289,13 @@ script TestBattleUI extends Logic
     method void OnEndPlay()
         -- Disconnect bound controls and hide both panels on session shutdown.
         self:RenderDeployment(nil)
-        for _, binding in pairs(self._T.deployButtons or {}) do
-            if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end
+        for _, buttons in ipairs({ self._T.deployButtons or {}, self.roundBindings or {} }) do
+            for _, binding in pairs(buttons) do
+                if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end
+            end
         end
         self._T.deployButtons = {}
+        self.roundBindings = nil
         if isvalid(self.leaveButton) and isvalid(self.leaveButton.Entity) and self._T.clickHandler ~= nil then
             self.leaveButton.Entity:DisconnectEvent(ButtonClickEvent, self._T.clickHandler)
         end
