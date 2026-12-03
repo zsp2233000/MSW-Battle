@@ -153,7 +153,7 @@ script PlayerSkillInput extends Logic
         -- Adapt the local participant's replicated properties to the skill-bar rules.
         if session == nil then return nil end
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
-        return { session = session, matchKey = session.MatchKey, faction = session:SkillSideForProfile(profile),
+        return { session = session, matchKey = session:SkillRequestKey(), faction = session:SkillSideForProfile(profile),
             definition = session.SkillBarDefinition, details = session.SkillBarDetails or "",
             state = session:SkillStateForProfile(profile) }
     end
@@ -591,9 +591,9 @@ script PlayerSkillInput extends Logic
         local request = result.request
         if request == nil then return end
         if request.serial ~= nil then
-            session:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial)
+            session:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
         else
-            session:RequestCastPlayerSkill(request.slot)
+            session:RequestCastPlayerSkill(request.slot, session.SessionGeneration)
         end
     end
 

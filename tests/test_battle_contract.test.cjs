@@ -101,7 +101,7 @@ test('TestBattleService enforces server GM identity, standby state, room isolati
 test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms, and resolves return destination', () => {
   const src = read('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua');
   const requests = [...src.matchAll(/@ExecSpace\("Server"\)\s+method void (\w+)\(/g)].map((match) => match[1]);
-  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave']);
+  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave', 'RequestRoundAction']);
   assert.doesNotMatch(src, /IsMakerPlay|IsMakerEdit|IsPublishedPlay|_DataStorageService|_FormationStorage|_MonsterLevelStorage/);
 
   assert.match(body(src, 'EnsureSessionLoaded'), /not self\._T\.loadingSession or self\._T\.sessionLoaded == true/);
@@ -176,7 +176,20 @@ test('TestBattleGroup.ui and TestBattleUI.mlua expose a client-only leave HUD be
     assert.match(script, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\s+method \\S+ ${method[1]}\\(`));
   }
   const bindings = [...script.matchAll(/property (Entity|ButtonComponent|TextGUIRendererComponent) (\w+) = "([^"]*)"/g)];
-  assert.equal(bindings.length, 4);
+  assert.equal(bindings.length, 7);
+  const hudHeight = ui.getComponent('Hud', 'MOD.Core.UITransformComponent').RectSize.y;
+  const hudSpan = (name) => {
+    const t = ui.getComponent('Hud/' + name, 'MOD.Core.UITransformComponent');
+    assert.ok(t.RectSize.x >= 88 && t.RectSize.y >= 88, name + ' touch target >= 88x88');
+    const bottom = t.AnchorsMin.y * hudHeight + t.anchoredPosition.y - t.RectSize.y * t.Pivot.y;
+    return { bottom, top: bottom + t.RectSize.y };
+  };
+  for (const name of ['Stop', 'Replay']) {
+    assert.equal(ui.find('Hud/' + name).jsonString.enable, false);
+    assert.ok(hudSpan('Leave').bottom - hudSpan(name).top >= 16, name + ' is separated from Leave');
+  }
+  assert.equal(ui.find('Hud/Edit').jsonString.enable, false);
+  assert.ok(hudSpan('Replay').bottom - hudSpan('Edit').top >= 16, 'both result actions have separate touch targets');
   assert.equal(ui.find('Deployment').jsonString.enable, false);
   for (const name of ['Prev', 'Next', 'Left', 'Right', 'Move', 'Remove', 'Start']) {
     const control = ui.getComponent('Deployment/' + name, 'MOD.Core.UITransformComponent');

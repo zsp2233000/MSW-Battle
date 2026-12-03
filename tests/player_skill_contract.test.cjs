@@ -12,10 +12,10 @@ const INPUT = 'RootDesk/MyDesk/Combat/PlayerSkillInput.mlua';
 
 test('the two RPCs authorize only the sender and delegate to one server-only cast entry', () => {
   const session = source(SESSION);
-  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot\)/);
+  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot, integer generation\)/);
   const fieldRequest = body(session, 'RequestCastPlayerSkill');
   assert.match(fieldRequest, /self:TryCastPlayerSkillForUser\(senderUserId, slot\)/);
-  assert.match(fieldRequest, /if result ~= nil and result\.accepted == false then\s+self:ReceiveCastReply\(self\.MatchKey, 0, false, result\.reason, senderUserId\)/);
+  assert.match(fieldRequest, /if result ~= nil and result\.accepted == false then\s+self:ReceiveCastReply\(self:SkillRequestKey\(\), 0, false, result\.reason, senderUserId\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillForUser\(string userId, integer slot\)/);
   const sharedEntry = name => body(session, name).match(/return self:(\w+)\(userId, slot, /)?.[1];
   const common = sharedEntry('TryCastPlayerSkillForUser');
@@ -142,14 +142,14 @@ test('the authored bar is four equal touch-sized nested slots at the bottom with
 
 test('the cast effect plays on the caster avatar of each viewer, and a missing effect changes nothing', () => {
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
-  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayCastEffect\(string profile, string effectRUID, number offsetX, number offsetY\)/);
+  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayCastEffect\(string profile, string effectRUID, number offsetX, number offsetY, integer generation\)/);
   const play = body(view, 'PlayCastEffect');
   assert.match(play, /effectRUID == ""[^\n]*then return end/, 'a blank RUID is skipped');
   assert.match(play, /session:SkillSideForProfile\(profile\)/, 'cast effects follow the authorized caster side');
   assert.match(play, /self\._T\.avatars/, 'the avatar of this viewer, not the authoritative player');
   assert.match(play, /mine == "ENEMY" then screenX = -screenX/, 'the mirrored viewer sees the offset mirrored');
   assert.match(play, /_EffectService:PlayEffect\(effectRUID, record\.entity, Vector3\(origin\.x \+ screenX.*Vector3\(1, 1, 1\)/, 'upright and at full size where the avatar stands, not attached to a mirrored parent');
-  assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY\)/);
+  assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY, self\.SessionGeneration\)/);
 });
 
 test('the catalog recognizes every column of the skill table, including the optional pre-hit start', () => {
@@ -187,17 +187,17 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
 
 test('the point skill: the click belongs to the client, the judgement to the server, and both ask the one rule of the field', () => {
   const session = source(SESSION);
-  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial\)/);
+  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial, integer generation\)/);
   const request = body(session, 'RequestCastPlayerSkillAt');
   assert.match(request, /self:TryCastPlayerSkillAtForUser\(senderUserId, slot, x, y\)/, 'who casts is the sender, never an argument');
-  assert.match(request, /self:ReceiveCastReply\(self\.MatchKey, serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
+  assert.match(request, /self:ReceiveCastReply\(self:SkillRequestKey\(\), serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
   assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
   assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
   assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PlaySkillPointEffect/);
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
-  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY\)/);
+  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY, integer generation\)/);
   assert.match(body(view, 'PlayPointEffect'), /_FormationMapLayout:MirrorX\(x\)/, 'the away viewer sees the point mirrored');
 
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
@@ -213,7 +213,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
   assert.match(touch, /self:ConfirmWorldPoint\(world,/);
-  assert.match(body(input, 'PresentResult'), /session:RequestCastPlayerSkillAt\(request\.slot, request\.x, request\.y, request\.serial\)/);
+  assert.match(body(input, 'PresentResult'), /session:RequestCastPlayerSkillAt\(request\.slot, request\.x, request\.y, request\.serial, session\.SessionGeneration\)/);
   assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');
   const keys = body(input, 'HandleKey');
