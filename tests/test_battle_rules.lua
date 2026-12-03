@@ -266,6 +266,7 @@ local function makeHarness()
                 self.SessionGeneration = self.SessionGeneration + 1
                 return true
             end,
+            GetDeploymentOptions = function() return {} end,
             ResetRosterState = function()
                 battleResetCount = battleResetCount + 1
             end,
@@ -584,6 +585,7 @@ do
             self.SessionGeneration = self.SessionGeneration + 1
             return true
         end,
+        GetDeploymentOptions = function() return {} end,
         ResetRosterState = function() end,
     }
     local earlyRoom = {
@@ -669,6 +671,55 @@ do
     DateTime.UtcNow.Elapsed = DateTime.UtcNow.Elapsed + 61000
     assertEqual(_TestBattleService:ConsumeLobbyReturn(uid), false, "expired return is not a login exemption")
     assertEqual(next(h.sharedData), nil, "expired return storage cleaned")
+end
+
+-- Deployment RPC must fail closed for another GM, for the owner outside this exact map,
+-- and once battle starts. An invalid configured side cannot cause a partial start.
+do
+    local h = makeHarness()
+    local owner, other = "gm1", "gm2"
+    h.gmProfiles["OTHER_GM"] = true
+    h.addUser(owner, "6Y9NGB", "formationlobby")
+    h.addUser(other, "OTHER_GM", "testbattle")
+    h.rpcAs(owner, function() _TestBattleService:RequestEnterTestBattle() end)
+    local key = next(h.rooms)
+    local room, battle = h.newBattleRoomInstance(key)
+    h.setInstanceMode(true, key)
+    local left = { TransformComponent = { WorldPosition = Vector3(-3, 0, 0) } }
+    local right = { TransformComponent = { WorldPosition = Vector3(-4, 0, 0) } }
+    local tiles = {
+        ToCellPosition = function(_, position) return position end,
+        GetTile = function() return { IsCollidable = false } end,
+    }
+    _FormationMapLayout.ReferenceTiles = function() return tiles end
+    battle.DeploymentMaxUnits = 6
+    battle.GetRectTileMapComponent = function() return tiles end
+    battle.IsDeploymentOpen = function(self) return self.Phase == "DEPLOYMENT" end
+    battle.GetLivingUnits = function(_, side) return side == "PLAYER" and { left } or { right } end
+    battle.TryStartBattle = function(self)
+        self.Phase = "BATTLE"
+        return true
+    end
+    local function start(user)
+        h.rpcAs(user, function() room:RequestDeployment("START", "", "", 0, 0, 0) end)
+    end
+
+    h.users[other].CurrentMap = room.Entity
+    start(other)
+    start(owner)
+    assertEqual(room.DeploymentFeedback, "", "other GM and absent owner cannot request deployment")
+    assertEqual(battle.Phase, "DEPLOYMENT", "untrusted callers do not start")
+
+    h.users[owner].CurrentMap = room.Entity
+    start(owner)
+    assertEqual(room.DeploymentFeedback, "NOT_DEPLOYABLE", "start revalidates even when both teams are present")
+    assertEqual(battle.Phase, "DEPLOYMENT", "invalid roster does not start")
+    right.TransformComponent.WorldPosition = Vector3(4, 0, 0)
+    start(owner)
+    assertEqual(battle.Phase, "BATTLE", "owner can start with two valid teams")
+    assertEqual(room.DeploymentFeedback, "STARTED", "started reply")
+    h.rpcAs(owner, function() room:RequestDeployment("REMOVE", "PLAYER", "", 1, 0, 0) end)
+    assertEqual(room.DeploymentFeedback, "STARTED", "an in-combat edit is ignored")
 end
 
 print("ALL_TEST_BATTLE_RULES_PASSED")

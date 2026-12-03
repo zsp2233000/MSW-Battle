@@ -298,7 +298,7 @@ script LegacyBattleDeployment extends Component
                 end
             end
         end
-        if not isvalid(nearest) or not battle:RemoveDeploymentUnit(nearest) then return false end
+        if not isvalid(nearest) or not battle:RemoveDeploymentUnit(nearest, "PLAYER") then return false end
         table.remove(self._T.deployed, nearestIndex)
         return true
     end

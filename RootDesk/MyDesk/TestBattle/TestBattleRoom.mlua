@@ -6,6 +6,8 @@ script TestBattleRoom extends Component
     @Sync property string OwnerUserId = ""
     @Sync property string SessionState = ""
     @Sync property string OriginMap = ""
+    @Sync property string DeploymentCatalog = ""
+    @Sync property string DeploymentFeedback = ""
 
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
@@ -20,6 +22,8 @@ script TestBattleRoom extends Component
         self.OwnerUserId = ""
         self.OriginMap = ""
         self.SessionState = ""
+        self.DeploymentCatalog = ""
+        self.DeploymentFeedback = ""
         log("[VRF][TestBattleRoom] ready")
         self:EnsureSessionLoaded()
     end
@@ -45,15 +49,19 @@ script TestBattleRoom extends Component
         if self._T.session == nil or self._T.reclaimed == true then return false end
         local battle = self:GetBattleSession()
         if not isvalid(battle) then return false end
-        if battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then
-            self._T.battleReady = true
-            return true
+        if battle.Phase == "CONFIG_ERROR" then return false end
+        if battle.SessionGeneration == 0 and not battle:InitializeTestBattle() then return false end
+        local options = battle:GetDeploymentOptions()
+        if options == nil then return false end
+        local catalog = {}
+        for _, option in ipairs(options) do
+            table.insert(catalog, { id = option.monsterId, label = option.monsterName })
         end
-        if battle:InitializeTestBattle() and battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then
-            self._T.battleReady = true
-            return true
-        end
-        return false
+        self.DeploymentCatalog = _HttpService:JSONEncode(catalog)
+        self._T.battleReady = true
+        log("[VRF][TestBattleDeployment] ready rows=" .. tostring(#catalog)
+            .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
+        return true
     end
 
     @ExecSpace("ServerOnly")
@@ -150,6 +158,97 @@ script TestBattleRoom extends Component
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return false end
         local profile = player.PlayerComponent.ProfileCode or ""
         return _GMCommandService:IsGM(profile)
+    end
+
+    @ExecSpace("Server")
+    method void RequestDeployment(string action, string faction, string monsterId, integer order, number x, number y)
+        -- Commands are scoped to the owning GM, this exact room and its deployment phase.
+        if action ~= "START" and action ~= "ADD" and action ~= "MOVE" and action ~= "REMOVE" then return end
+        local userId = senderUserId
+        if not _RoomService:IsInstanceRoom() or self._T.leaving or not self:IsAuthorizedUser(userId) then return end
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.CurrentMap ~= self.Entity then return end
+        local battle = self:GetBattleSession()
+        if not self._T.battleReady or not isvalid(battle) or not battle:IsDeploymentOpen() then return end
+
+        local status = self:ApplyDeployment(battle, action, faction, monsterId, order, x, y)
+        self.DeploymentFeedback = status
+        log("[VRF][TestBattleDeployment] action=" .. action .. " status=" .. status
+            .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
+    end
+
+    @ExecSpace("ServerOnly")
+    method string CheckDeploymentPoint(any battle, string faction, number x, number y, table others)
+        -- Check world coordinates against the actual tiles and the same mirrored zones as matched formations.
+        local tiles = battle:GetRectTileMapComponent()
+        if not isvalid(tiles) then return "BLOCKED" end
+        local check = _FormationMapLayout:CheckPlacement(x, y, others, "ARENA", tiles)
+        if check.reason ~= "" then return check.reason end
+        local away = faction == "ENEMY"
+        local canonicalX = away and _FormationMapLayout:MirrorX(x) or x
+        if _FormationMapLayout:BattlePosition(canonicalX, y, away) == nil then return "NOT_DEPLOYABLE" end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string StartConfiguredBattle(any battle)
+        -- Revalidate both complete teams before passing control to the live simulation, with no match hooks.
+        for _, faction in ipairs({ "PLAYER", "ENEMY" }) do
+            local entities = battle:GetLivingUnits(faction)
+            if #entities == 0 then return "EMPTY_TEAM" end
+            if #entities > battle.DeploymentMaxUnits then return "TEAM_FULL" end
+            local points = {}
+            for _, entity in ipairs(entities) do
+                local position = entity.TransformComponent.WorldPosition
+                local reason = self:CheckDeploymentPoint(battle, faction, position.x, position.y, points)
+                if reason ~= "" then return reason end
+                table.insert(points, position)
+            end
+        end
+        return battle:TryStartBattle() and "STARTED" or "NOT_READY"
+    end
+
+    @ExecSpace("ServerOnly")
+    method string ApplyDeployment(any battle, string action, string faction, string monsterId, integer order, number x, number y)
+        -- Edit the real idle units; all stats come from the room's validated catalog, never the client.
+        if action == "START" then return self:StartConfiguredBattle(battle) end
+        if faction ~= "PLAYER" and faction ~= "ENEMY" then return "NOT_DEPLOYABLE" end
+        local entities = battle:GetLivingUnits(faction)
+        local selected = nil
+        local points = {}
+        for _, entity in ipairs(entities) do
+            ---@type BattleUnit
+            local unit = entity:GetComponent("script.BattleUnit")
+            if action ~= "ADD" and unit.DeploymentOrder == order then
+                selected = entity
+            else
+                table.insert(points, entity.TransformComponent.WorldPosition)
+            end
+        end
+        if action ~= "ADD" and not isvalid(selected) then return "NO_UNIT" end
+        if action == "REMOVE" then
+            return battle:RemoveDeploymentUnit(selected, faction) and "REMOVED" or "NO_UNIT"
+        end
+        if action == "ADD" and #entities >= battle.DeploymentMaxUnits then return "TEAM_FULL" end
+        -- Validate the native Float32 position that the unit will actually occupy.
+        if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
+        local destination = Vector3(x, y, 0)
+        local reason = self:CheckDeploymentPoint(battle, faction, destination.x, destination.y, points)
+        if reason ~= "" then return reason end
+        if action == "MOVE" then
+            local body = selected.KinematicbodyComponent
+            if not isvalid(body) then return "NOT_READY" end
+            body:SetWorldPosition(Vector2(destination.x, destination.y))
+            return "MOVED"
+        end
+        local profile = battle:GetMonsterProfile(monsterId)
+        if profile == nil then return "NO_MONSTER" end
+        profile.Level = _MonsterProgression.DefaultLevel
+        self._T.unitSerial = (self._T.unitSerial or 0) + 1
+        local entity = battle:SpawnConfiguredUnit(profile.ModelId, "TestUnit_" .. tostring(self._T.unitSerial),
+            faction, profile, destination)
+        if not isvalid(entity) then return "NOT_READY" end
+        return "ADDED"
     end
 
     @ExecSpace("ServerOnly")
