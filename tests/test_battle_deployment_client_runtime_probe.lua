@@ -190,7 +190,7 @@ local ok, detail = pcall(function()
     assert(string.find(_BattleUIController.resultWindow:GetChildByName('Caption').TextGUIRendererComponent.Text, '測試結果', 1, true),
         'ordinary result is clearly marked as a test')
     assert(battle.MatchKey == '' and not battle.RequireMatchedFormations, 'no formal match attached')
-    assert(not _PlayerSkillInput.skillBar.EnabledInHierarchy, 'this slice adds no player skill controls')
+    await('skill controls hidden at result', function() return not _PlayerSkillInput.skillBar.EnabledInHierarchy end)
     log('[VRF][TestBattleDeploymentProbe] NATURAL_PASS result=' .. battle.Result)
     click(_TestBattleUI.leaveButton.Entity)
 end)

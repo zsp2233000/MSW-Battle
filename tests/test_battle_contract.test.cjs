@@ -28,7 +28,7 @@ test('testbattle.map clones RectTile terrain as an isolated instance map without
 
   const rootEntity = battle.listEntities().find((e) => e.path === '/maps/testbattle');
   assert.ok(rootEntity, '/maps/testbattle root exists');
-  for (const comp of ['script.BattleSession', 'script.BattleFixedCamera', 'script.TestBattleRoom']) {
+  for (const comp of ['script.BattleSession', 'script.BattleFixedCamera', 'script.BattleView', 'script.TestBattleRoom']) {
     assert.ok(rootEntity.componentNames.includes(comp), `missing ${comp}`);
   }
   for (const forbidden of ['script.LegacyBattleDeployment', 'script.BattleDeploymentInput']) {

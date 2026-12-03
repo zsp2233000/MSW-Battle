@@ -4,6 +4,7 @@ script TestBattleRoom extends Component
     property string SharedMemoryName = "TestBattle"
     property integer MaxSessionReadAttempts = 5
     @Sync property string OwnerUserId = ""
+    @Sync property string OwnerProfile = ""
     @Sync property string SessionState = ""
     @Sync property string OriginMap = ""
     @Sync property string DeploymentCatalog = ""
@@ -20,6 +21,7 @@ script TestBattleRoom extends Component
         self._T.battleReady = false
         self._T.ejectTimers = {}
         self.OwnerUserId = ""
+        self.OwnerProfile = ""
         self.OriginMap = ""
         self.SessionState = ""
         self.DeploymentCatalog = ""
@@ -104,6 +106,7 @@ script TestBattleRoom extends Component
 
         self._T.session = session
         self.OwnerUserId = session.ownerUserId
+        self.OwnerProfile = session.ownerProfile
         self.OriginMap = session.originMap
         self:EnsureBattleReady()
         self.SessionState = "READY"
@@ -158,6 +161,17 @@ script TestBattleRoom extends Component
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return false end
         local profile = player.PlayerComponent.ProfileCode or ""
         return _GMCommandService:IsGM(profile)
+    end
+
+    method boolean AllowsOwnerSkillAccess(Entity player)
+        -- The HUD uses replicated ownership; the server additionally requires this live instance's GM assignment.
+        if self.SessionState ~= "READY" and self.SessionState ~= "LEAVE_FAILED" then return false end
+        if not isvalid(player) or player.CurrentMap ~= self.Entity or not isvalid(player.PlayerComponent) then return false end
+        local identity = player.PlayerComponent
+        if self.OwnerUserId == "" or identity.UserId ~= self.OwnerUserId or identity.ProfileCode ~= self.OwnerProfile then return false end
+        if not self:IsServer() then return true end
+        return _RoomService:IsInstanceRoom() and self._T.battleReady == true and not self._T.leaving
+            and self._T.session ~= nil and self._T.session.roomKey == _RoomService.RoomKey and self:IsAuthorizedUser(identity.UserId)
     end
 
     @ExecSpace("Server")

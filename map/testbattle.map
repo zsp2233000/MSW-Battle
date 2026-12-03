@@ -16,7 +16,7 @@
       {
         "id": "724ba86f-7db6-4f34-86d8-ac2f1a7cf2cf",
         "path": "/maps/testbattle",
-        "componentNames": "MOD.Core.MapComponent,MOD.Core.FootholdComponent,script.BattleSession,script.BattleFixedCamera,script.TestBattleRoom",
+        "componentNames": "MOD.Core.MapComponent,MOD.Core.FootholdComponent,script.BattleSession,script.BattleFixedCamera,script.TestBattleRoom,script.BattleView",
         "jsonString": {
           "name": "testbattle",
           "path": "/maps/testbattle",
@@ -67,6 +67,10 @@
             {
               "@type": "script.TestBattleRoom",
               "Enable": true
+            },
+            {
+              "Enable": true,
+              "@type": "script.BattleView"
             }
           ],
           "@version": 1
