@@ -537,7 +537,113 @@ do
     offlineUserId, senderUserId = nil, nil
 end
 
--- NOT MATCHED, NO TABLE: a room that is not a matched battle has no skills; a broken or missing table stops a matched one like MonsterData does.
+-- #148: enter via the test room's authorized ownership and deployment boundary, then use the same two RPCs as a matched player.
+do
+    local match = newMatch({ matched = false })
+    local battle, map = match.session, match.map
+    local owner = match:user('gm-user', 'gm-profile')
+    match:user('other-user', 'other-gm')
+    match:user('ordinary-user', 'ordinary')
+    for _, user in ipairs(match.users) do
+        user.GetComponent = function() return nil end
+        user.GetChildComponentsByTypeName = function() return {} end
+    end
+    local room = instance(_TestBattleRoom, map)
+    map.components['script.TestBattleRoom'] = room
+    function room:IsServer() return true end
+    local oldRoom, oldGM, oldEntities = _RoomService, _GMCommandService, _EntityService
+    _EntityService = { GetEntityByPath = function(_, path)
+        if path == '/maps/testbattle' then
+            return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end }
+        end
+    end }
+    _RoomService = { RoomKey = 'test-one', IsInstanceRoom = function() return true end }
+    _GMCommandService = { IsGM = function(_, profile) return profile == 'gm-profile' or profile == 'other-gm' end }
+    -- Model the trusted room assignment, not a match ticket. Substitute only the trusted metadata source and native spawning.
+    function room:LoadSession(key)
+        return { roomKey = key, sessionId = 'one', ownerUserId = 'gm-user', ownerProfile = 'gm-profile', originMap = 'formationlobby' }
+    end
+    battle.SessionGeneration = 0
+    function battle:GetDeploymentOptions() return { { monsterId = 'tank', monsterName = 'Tank' } } end
+    function battle:GetMonsterProfile() return { ModelId = 'battleunit' } end
+    local roster = {}
+    function battle:SpawnConfiguredUnit(_, name, side, _, position)
+        local fighter = match:unit(name, side, 'tank', 400)
+        fighter.entity.TransformComponent.WorldPosition = position
+        table.insert(roster, fighter)
+        return fighter.entity
+    end
+    local reply
+    function battle:ReceiveCastReply(_, _, accepted, reason, userId)
+        reply = { accepted = accepted, reason = reason, userId = userId }
+    end
+    room:OnBeginPlay()
+    _UserService.LocalPlayer = owner
+    check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls while configuring teams')
+    local function field(userId)
+        senderUserId, reply = userId, nil
+        battle:RequestCastPlayerSkill(1)
+    end
+    local function point(userId, x, y)
+        senderUserId, reply = userId, nil
+        battle:RequestCastPlayerSkillAt(4, x, y, 17)
+    end
+    field('gm-user')
+    check(reply ~= nil and reply.reason == 'NOT_BATTLE', 'GM casts are refused during deployment')
+    senderUserId = 'gm-user'
+    room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0)
+    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 0)
+    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 2)
+    room:RequestDeployment('START', '', '', 0, 0, 0)
+    check(battle:IsBattleActive() and #roster == 3, 'the authorized GM started a valid test battle')
+    check(battle.MatchKey == '' and not battle.RequireMatchedFormations and battle:ParticipantSide('gm-profile') == '', 'the GM is not a sealed match participant')
+    check(_PlayerSkillInput:GetCastableSession() == battle, 'the owning GM sees the formal controls in battle')
+    _UserService.LocalPlayer = _UserService:GetUserEntityByUserId('other-user')
+    check(_PlayerSkillInput:GetCastableSession() == nil, 'another GM in the room sees no skill controls')
+    _UserService.LocalPlayer = owner
+    for _, userId in ipairs({ 'other-user', 'ordinary-user' }) do
+        point(userId, 6, 0)
+        check(reply ~= nil and not reply.accepted and reply.userId == userId, 'only this room owner may confirm a point')
+        field(userId)
+        check(reply ~= nil and not reply.accepted, 'only this room owner may cast a field skill')
+    end
+    owner.CurrentMap = { Name = 'testbattle' }
+    field('gm-user')
+    check(reply ~= nil and not reply.accepted, 'requests to the previous room fail even on another instance of the same map')
+    owner.CurrentMap = map
+    check(battle.HomeSkillState == '' and battle.AwaySkillState == '', 'refused inputs spend no uses')
+    field('gm-user')
+    check(reply == nil and battle.HomeSkillState:match('^1\t1\t') ~= nil, 'the formal field cast spends one of two uses for the left only')
+    point('gm-user', 6, 0)
+    check(reply.reason == 'SHARED_COOLDOWN', 'the field cast also cools the point slot')
+    match:steps(14)
+    check(roster[2].unit.Hp == 400 and roster[3].unit.Hp == 400, 'field damage waits for the shipped hit time')
+    match:steps(1)
+    check(roster[1].unit.Hp == 400 and roster[2].unit.Hp == 380 and roster[3].unit.Hp == 380, 'field damage hits both right-side units only')
+    match:stepsTo(61)
+    field('gm-user')
+    check(reply.reason == 'SKILL_COOLDOWN', 'the field slot still observes its individual cooldown')
+    point('gm-user', 6, 0)
+    check(reply.accepted, 'the same owner confirms a legal point after shared cooldown')
+    match:steps(80)
+    check(roster[1].unit.Hp == 400 and roster[2].unit.Hp == 370 and roster[3].unit.Hp == 380, 'the point hits only the right-side unit inside its circle')
+    match:stepsTo(841)
+    field('gm-user')
+    check(reply == nil and battle.HomeSkillState:match('^1\t0\t') ~= nil, 'the last field use is spent after its cooldown')
+    match:stepsTo(1682)
+    field('gm-user')
+    check(reply.reason == 'NO_USES', 'waiting does not replenish the formal use limit')
+    check(battle.AwaySkillState == '', 'the right side has no skill caster')
+    battle:QueueDamage(roster[1].entity, 400, roster[2].entity)
+    match:steps(1)
+    field('gm-user')
+    check(battle.Phase == 'RESULT' and reply.reason == 'NOT_BATTLE' and battle.HomeSkillState == '' and #settled == 0, 'the test result closes skills and never settles player experience')
+    check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls after the result')
+    senderUserId = nil
+    _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
+end
+
+-- NOT MATCHED, NO TABLE: an ordinary non-matched map has no skills; a broken or missing table stops a matched one like MonsterData does.
 do
     local plain = newMatch({ matched = false })
     local result = plain.session:TryCastPlayerSkillForUser("u-home", 1)

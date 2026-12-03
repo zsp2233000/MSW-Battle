@@ -89,8 +89,8 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean InitializeTestBattle()
-        -- Prepare an empty GM test battlefield without reading player formations or loading player skills yet.
-        if self._T.rebuilding == true then return false end
+        -- The room retries until the map has finished loading MonsterData and its effect offsets.
+        if self._T.rebuilding == true or self._T.initialized ~= true or self._T.dataReady ~= true then return false end
         self._T.rebuilding = true
         self._T.manualSimulation = false
         self.MatchKey = ""
@@ -100,11 +100,11 @@ script BattleSession extends Component
         self.SkillBarDetails = ""
         self.HomeSkillState = ""
         self.AwaySkillState = ""
-        if self._T.dataReady ~= true and not self:LoadMonsterData() then
+        self:ResetRosterState()
+        if not self:LoadPlayerSkills() then
             self._T.rebuilding = false
             return false
         end
-        self:ResetRosterState()
         self:DisableDefaultPlayer()
         self.SessionGeneration = (self.SessionGeneration or 0) + 1
         self.Phase = "DEPLOYMENT"
@@ -329,7 +329,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean LoadPlayerSkills()
-        -- A matched battle lets its participants cast the table's skills: one component validates the data, one runs the casting rules.
+        -- The same catalog and caster serve matched and GM test battles; neither component grants permission to cast.
         local catalog = self:GetOrAddComponent("script.PlayerSkillCatalog")
         local caster = self:GetOrAddComponent("script.PlayerSkillCaster")
         if not isvalid(catalog) or not isvalid(caster) then return self:FailConfiguration("PlayerSkill components unavailable") end
@@ -351,16 +351,38 @@ script BattleSession extends Component
         self.AwaySkillState = ""
     end
 
+    method any GetTestBattleRoom()
+        -- The test authorization exists only on a dedicated room, never in a formal match.
+        if self.RequireMatchedFormations then return nil end
+        return self.Entity:GetComponent("script.TestBattleRoom")
+    end
+
+    method string SkillSideForProfile(string profile)
+        -- Route snapshots and effects to the caster's side without assigning a match participant.
+        local room = self:GetTestBattleRoom()
+        if isvalid(room) then return (profile ~= "" and profile == room.OwnerProfile) and "PLAYER" or "" end
+        return self:ParticipantSide(profile)
+    end
+
+    method string SkillSideForPlayer(Entity player)
+        -- Server authorization and the HUD both scope skill access to this map's eligible player.
+        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
+        if self.RequireMatchedFormations then return self:ParticipantSide(player.PlayerComponent.ProfileCode) end
+        local room = self:GetTestBattleRoom()
+        if isvalid(room) and room:AllowsOwnerSkillAccess(player) then return "PLAYER" end
+        return ""
+    end
+
     @ExecSpace("ServerOnly")
     method void PublishSkillState(string profile, string snapshot)
-        -- Route the complete snapshot to the matching side without interpreting it.
-        local side = self:ParticipantSide(profile)
+        -- Route the complete snapshot to the caster's side without interpreting it.
+        local side = self:SkillSideForProfile(profile)
         if side == "PLAYER" then self.HomeSkillState = snapshot elseif side == "ENEMY" then self.AwaySkillState = snapshot end
     end
 
     method string SkillStateForProfile(string profile)
-        -- The published bar state of the side this profile plays; a stranger or a spectator reads nothing.
-        local side = self:ParticipantSide(profile)
+        -- The published bar state of the side this profile casts for; a stranger or a spectator reads nothing.
+        local side = self:SkillSideForProfile(profile)
         if side == "PLAYER" then return self.HomeSkillState end
         if side == "ENEMY" then return self.AwaySkillState end
         return ""
@@ -404,7 +426,7 @@ script BattleSession extends Component
     method table TryCastSkillForUser(string userId, integer slot, any point)
         -- Authorize the sender before spending anything: skills enabled, present participant, then active battle.
         local caster = self._T.skillCaster
-        if not self.RequireMatchedFormations or not isvalid(caster) then
+        if not isvalid(caster) or (not self.RequireMatchedFormations and not isvalid(self:GetTestBattleRoom())) then
             log("[VRF][PlayerSkill] REJECT user=" .. tostring(userId) .. " slot=" .. tostring(slot) .. " reason=NO_SKILLS")
             return { accepted = false, reason = "NO_SKILLS", skillId = "" }
         end
@@ -421,16 +443,14 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method any PresentSkillParticipant(string userId)
-        -- Resolve the sealed side of a connected player in this map; a disconnected entity may still be in the room.
+        -- Resolve the authorized side from the connected sender, never from a client-supplied profile or side.
         if userId == nil or userId == "" then return nil end
         local unavailable = self._T.isMatchUserOffline
         if unavailable ~= nil and unavailable(userId) then return nil end
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return nil end
-        local profile = player.PlayerComponent.ProfileCode
-        local side = self:ParticipantSide(profile)
+        local side = self:SkillSideForPlayer(player)
         if side == "" then return nil end
-        return { profile = profile, side = side }
+        return { profile = player.PlayerComponent.ProfileCode, side = side }
     end
 
     method any GetMonsterProfile(string monsterId)

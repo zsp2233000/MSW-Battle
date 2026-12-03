@@ -41,11 +41,12 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
   assert.match(body(source(SESSION), 'GetLivingUnits'), /record\.dead ~= true[^\n]*record\.unit:IsAlive\(\)/, 'only units that are alive when the skill hits');
 });
 
-test('skills load for matched battles only, a bad table stops the match like MonsterData does, and every end of a match drops the state', () => {
+test('matches and dedicated test battles load the same skill table, and ending combat drops skill state', () => {
   const session = source(SESSION);
   const load = body(session, 'InitializeBattle');
   assert.match(load, /if self\.RequireMatchedFormations then\s+if self:LoadPlayerSkills\(\) then/);
   assert.ok(load.indexOf('LoadMonsterData') < load.indexOf('LoadPlayerSkills'), 'after the monster table, whose effect offsets the skills use');
+  assert.match(body(session, 'InitializeTestBattle'), /self:LoadPlayerSkills\(\)/);
   const loader = body(session, 'LoadPlayerSkills');
   assert.match(loader, /catalog:Load\(self\.PlayerSkillDataSetName\) == false then return self:FailConfiguration\(catalog\.ErrorMessage\)/);
   assert.match(loader, /catalog:ResolveEffectOffsets\(self\._T\.monsterCatalog\)/);
@@ -88,7 +89,7 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
   // Slot eligibility and the number of requests are exercised through PlayerSkillBarState in player_skill_rules.lua.
   assert.doesNotMatch(cast, /usesLeft|UsesLeft/, 'the press deducts nothing: the bar changes only when the server publishes');
   const gate = body(input, 'GetCastableSession');
-  for (const term of ['RequireMatchedFormations', 'session.Phase ~= "BATTLE"', 'session.Result ~= ""', 'ParticipantSide(player.PlayerComponent.ProfileCode) == ""']) {
+  for (const term of ['player.CurrentMap', 'session:IsBattleActive()', 'session:SkillSideForPlayer(player) == ""']) {
     assert.ok(gate.includes(term), `the client gate checks ${term}`);
   }
   assert.match(input, /ConnectEvent\(KeyDownEvent, self\.HandleKey\)/);
@@ -144,7 +145,7 @@ test('the cast effect plays on the caster avatar of each viewer, and a missing e
   assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayCastEffect\(string profile, string effectRUID, number offsetX, number offsetY\)/);
   const play = body(view, 'PlayCastEffect');
   assert.match(play, /effectRUID == ""[^\n]*then return end/, 'a blank RUID is skipped');
-  assert.match(play, /session:ParticipantSide\(profile\)/, 'the one side rule, never a comparison with the two profiles');
+  assert.match(play, /session:SkillSideForProfile\(profile\)/, 'cast effects follow the authorized caster side');
   assert.match(play, /self\._T\.avatars/, 'the avatar of this viewer, not the authoritative player');
   assert.match(play, /mine == "ENEMY" then screenX = -screenX/, 'the mirrored viewer sees the offset mirrored');
   assert.match(play, /_EffectService:PlayEffect\(effectRUID, record\.entity, Vector3\(origin\.x \+ screenX.*Vector3\(1, 1, 1\)/, 'upright and at full size where the avatar stands, not attached to a mirrored parent');
@@ -181,7 +182,7 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
   const session = source(SESSION);
-  assert.match(body(session, 'PublishSkillState'), /ParticipantSide\(profile\)/, 'the side comes from the one place that knows it');
+  assert.match(body(session, 'PublishSkillState'), /SkillSideForProfile\(profile\)/, 'the snapshot goes to the caster side, not necessarily a match participant');
 });
 
 test('the point skill: the click belongs to the client, the judgement to the server, and both ask the one rule of the field', () => {
