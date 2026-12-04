@@ -58,7 +58,7 @@ script TestBattleRoom extends Component
         if options == nil then return false end
         local catalog = {}
         for _, option in ipairs(options) do
-            table.insert(catalog, { id = option.monsterId, label = option.monsterName })
+            table.insert(catalog, { id = option.monsterId, label = option.monsterName, portrait = option.standRuid })
         end
         self.DeploymentCatalog = _HttpService:JSONEncode(catalog)
         self._T.battleReady = true

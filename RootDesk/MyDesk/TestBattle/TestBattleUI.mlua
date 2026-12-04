@@ -5,6 +5,7 @@ script TestBattleUI extends Logic
     property ButtonComponent leaveButton = "5a2c0e37-94bf-429f-8991-32d5cfa6bbb2"
     property TextGUIRendererComponent statusText = "1c03c607-ac59-4473-886f-f8cdea2933ab"
     property Entity deployment = "8945f6eb-301a-41b5-9a5e-f6dc3ec4c36a"
+    property Entity cursorPreview = "fc831eb4-3372-4fbe-99ce-71a585616dcd"
     property ButtonComponent stopButton = "dbc1edfa-c7e4-4996-9361-4695a9d60ced"
     property ButtonComponent replayButton = "62b25493-5c81-42e6-bbb8-8083443a1c83"
     property ButtonComponent editButton = "8a445b16-5c98-4540-8d09-9b6607e67bc6"
@@ -29,6 +30,7 @@ script TestBattleUI extends Logic
         self._T.lastState = ""
         if isvalid(self.hud) then self.hud:SetEnable(false) end
         if isvalid(self.deployment) then self.deployment:SetEnable(false) end
+        if isvalid(self.cursorPreview) then self.cursorPreview:SetEnable(false) end
         log("[VRF][TestBattleUI] ready")
     end
 
@@ -41,10 +43,8 @@ script TestBattleUI extends Logic
             self:RequestLeave()
         end)
         local controls = {
-            Prev = function() self:BrowseCatalog(-1) end, Next = function() self:BrowseCatalog(1) end,
-            Left = function() self:SelectMode("PLAYER", "ADD") end, Right = function() self:SelectMode("ENEMY", "ADD") end,
-            Move = function() self:SelectMode(self._T.faction, "MOVE") end,
-            Remove = function() self:SelectMode(self._T.faction, "REMOVE") end,
+            Left = function() self:SelectSide("PLAYER") end,
+            Right = function() self:SelectSide("ENEMY") end,
             Start = function()
                 local room = self:EditableRoom()
                 if isvalid(room) then room:RequestDeployment("START", "", "", 0, 0, 0) end
@@ -116,20 +116,67 @@ script TestBattleUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void SelectMode(string faction, string mode)
-        -- Changing an edit tool or side cancels a pending move selection.
+    method void SelectSide(string faction)
+        -- Change where new monsters deploy; cancel any outstanding move.
         self._T.faction = faction
-        self._T.mode = mode
-        self._T.selectedOrder = nil
+        self._T.selectedUnit = nil
     end
 
     @ExecSpace("ClientOnly")
-    method void BrowseCatalog(integer step)
-        -- Browse the unfiltered official list; paging returns to the add tool.
-        local options = self._T.options or {}
-        if #options == 0 then return end
-        self._T.index = (self._T.index - 1 + step) % #options + 1
-        self:SelectMode(self._T.faction, "ADD")
+    method void ClearCards()
+        -- Disconnect and destroy the transient card views before leaving deployment.
+        for _, card in ipairs(self._T.cards or {}) do
+            if isvalid(card.entity) then
+                card.entity:DisconnectEvent(ButtonClickEvent, card.callback)
+                card.entity:Destroy()
+            end
+        end
+        self._T.cards = nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BuildCards(table options)
+        -- Render the entire room catalog; card clicks arm a monster without editing the roster.
+        self:ClearCards()
+        self._T.cards = {}
+        self._T.optionsById = {}
+        local list = self.deployment:GetChildByName("Cards")
+        local template = list:GetChildByName("Template")
+        for index, option in ipairs(options) do
+            local id = option.id
+            self._T.optionsById[id] = option
+            local card = template:Clone("Monster" .. tostring(index))
+            card.TextGUIRendererComponent.Text = option.label
+            local portrait = card:GetChildByName("Portrait").SpriteGUIRendererComponent
+            portrait.ImageRUID = DataRef("thumbnail://" .. option.portrait)
+            local callback = card:ConnectEvent(ButtonClickEvent, function()
+                if not card.EnabledInHierarchy or not isvalid(self:EditableRoom()) then return end
+                self._T.selectedUnit = nil
+                self._T.monsterId = id
+                log("[VRF][TestBattleDeploymentUI] selected=" .. id)
+            end)
+            table.insert(self._T.cards, { entity = card, callback = callback, id = id })
+            card:SetEnable(true)
+        end
+        list.ScrollLayoutGroupComponent:ResetScrollPosition(UITransformAxis.Horizontal)
+        log("[VRF][TestBattleDeploymentUI] cards=" .. tostring(#self._T.cards))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderCursorPreview()
+        -- Show the armed card or moving unit's portrait at the pointer without intercepting clicks.
+        if not isvalid(self.cursorPreview) then return end
+        local unit = self._T.selectedUnit
+        local option = self._T.optionsById[unit and unit.id or self._T.monsterId]
+        local show = option ~= nil and not _InputService:IsPointerOverUI()
+        if self.cursorPreview.Enable ~= show then self.cursorPreview:SetEnable(show) end
+        if not show then return end
+        if self._T.previewId ~= option.id then
+            self.cursorPreview.SpriteGUIRendererComponent.ImageRUID = DataRef("thumbnail://" .. option.portrait)
+            self._T.previewId = option.id
+        end
+        local cursor = _UILogic:ScreenToUIPosition(_InputService:GetCursorPosition())
+        self.cursorPreview.UITransformComponent.anchoredPosition = Vector2(cursor.x, cursor.y + 32)
     end
 
     @ExecSpace("ClientOnly")
@@ -139,32 +186,36 @@ script TestBattleUI extends Logic
         local enabled = isvalid(room)
         if self.deployment.Enable ~= enabled then self.deployment:SetEnable(enabled) end
         if not enabled then
+            if self._T.cards ~= nil then self:ClearCards() end
+            if isvalid(self.cursorPreview) and self.cursorPreview.Enable then self.cursorPreview:SetEnable(false) end
             self._T.catalog = nil
-            self._T.options = nil
+            self._T.optionsById = nil
+            self._T.previewId = nil
             self._T.deployKey = nil
             return
         end
         if self._T.catalog ~= room.DeploymentCatalog then
             self._T.catalog = room.DeploymentCatalog
-            self._T.options = _HttpService:JSONDecode(room.DeploymentCatalog) or {}
-            self._T.index = 1
-            self:SelectMode("PLAYER", "ADD")
-            log("[VRF][TestBattleDeploymentUI] catalog rows=" .. tostring(#self._T.options))
+            local options = _HttpService:JSONDecode(room.DeploymentCatalog) or {}
+            self:SelectSide("PLAYER")
+            self._T.monsterId = options[1] and options[1].id or ""
+            self:BuildCards(options)
         end
         local battle = room.Entity:GetComponent("script.BattleSession")
         local left, right, limit = battle.PlayerAlive, battle.EnemyAlive, battle.DeploymentMaxUnits
-        local index, mode, faction, selected = self._T.index, self._T.mode, self._T.faction, self._T.selectedOrder
+        local id, faction, unit = self._T.monsterId, self._T.faction, self._T.selectedUnit
+        self:RenderCursorPreview()
         local feedback = self.DeploymentMessages[room.DeploymentFeedback] or ""
-        local key = table.concat({left, right, index, mode, faction, selected or "", feedback}, ":")
+        local key = table.concat({left, right, id, faction, unit and unit.order or 0, feedback}, ":")
         if key == self._T.deployKey then return end
         self._T.deployKey = key
+        for _, card in ipairs(self._T.cards) do
+            card.entity:GetChildByName("Selected"):SetEnable(card.id == id)
+        end
         local side = faction == "PLAYER" and "左方" or "右方"
-        local hint = side .. " · 點地面加入怪物"
-        if mode == "MOVE" then hint = selected and (side .. " · 點新站位") or (side .. " · 點要移動的怪物") end
-        if mode == "REMOVE" then hint = side .. " · 點要移除的怪物" end
-        local option = self._T.options[index]
-        local catalogLabel = option and (option.label .. "  Lv1  ·  " .. tostring(index) .. "/" .. tostring(#self._T.options)) or "沒有可用怪物"
-        _BattleUIController:SetText(self.deployment:GetChildByName("Catalog"), catalogLabel)
+        local hint = "左鍵選取移位 · 右鍵移除"
+        if id ~= "" then hint = side .. "部署 · 左鍵放置 / 右鍵取消" end
+        if unit ~= nil then hint = "左鍵移到新站位 / 右鍵取消" end
         _BattleUIController:SetText(self.deployment:GetChildByName("Summary"), "左方 " .. left .. "/" .. limit .. "     右方 " .. right .. "/" .. limit .. "   ·   " .. hint)
         _BattleUIController:SetText(self.deployment:GetChildByName("Feedback"), feedback)
         local start = self._T.deployButtons.Start
@@ -173,32 +224,60 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void HandleBattlefieldClick(number x, number y)
-        -- Select by nearest feet on the active side; send only identity and a requested position.
+        -- An armed preview consumes the click; otherwise select the nearest deployed monster.
         local room = self:EditableRoom()
-        if not isvalid(room) or self._T.options == nil then return end
-        local mode, faction = self._T.mode, self._T.faction
-        if mode == "ADD" then
-            local option = self._T.options[self._T.index]
-            if option ~= nil then room:RequestDeployment("ADD", faction, option.id, 0, x, y) end
-            return
+        if not isvalid(room) or self._T.optionsById == nil then return end
+        local unit = self._T.selectedUnit
+        if unit ~= nil then
+            room:RequestDeployment("MOVE", unit.faction, "", unit.order, x, y)
+        elseif self._T.monsterId ~= "" then
+            room:RequestDeployment("ADD", self._T.faction, self._T.monsterId, 0, x, y)
+        else
+            self._T.selectedUnit = self:UnitAt(room, x, y)
         end
-        if mode == "MOVE" and self._T.selectedOrder ~= nil then
-            room:RequestDeployment("MOVE", faction, "", self._T.selectedOrder, x, y)
-            self._T.selectedOrder = nil
-            return
-        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method any UnitAt(any room, number x, number y)
+        -- Identify deployed units by their stable order, regardless of the active add side.
         local nearest, best = nil, self.DeploymentPickRadius * self.DeploymentPickRadius
         for _, unit in ipairs(room.Entity:GetChildComponentsByTypeName("script.BattleUnit", false) or {}) do
-            if isvalid(unit) and unit.Faction == faction and unit.DeploymentOrder > 0 and unit:IsAlive() then
+            if isvalid(unit) and unit.DeploymentOrder > 0 and unit:IsAlive() then
                 local position = unit.Entity.TransformComponent.WorldPosition
                 local dx, dy = x - position.x, y - position.y
                 local distance = dx * dx + dy * dy
-                if distance <= best then nearest, best = unit.DeploymentOrder, distance end
+                if distance <= best then
+                    nearest = { order = unit.DeploymentOrder, faction = unit.Faction, id = unit.MonsterId }
+                    best = distance
+                end
             end
         end
-        if nearest == nil then return end
-        if mode == "REMOVE" then room:RequestDeployment("REMOVE", faction, "", nearest, 0, 0)
-        else self._T.selectedOrder = nearest end
+        return nearest
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RightClick(number x, number y)
+        -- Cancel a pending preview first; only an unarmed right-click removes a unit.
+        local room = self:EditableRoom()
+        if not isvalid(room) or self._T.optionsById == nil then return end
+        if self._T.selectedUnit ~= nil or self._T.monsterId ~= "" then
+            self._T.selectedUnit = nil
+            self._T.monsterId = ""
+            log("[VRF][TestBattleDeploymentUI] preview cancelled")
+            return
+        end
+        local unit = self:UnitAt(room, x, y)
+        if unit ~= nil then room:RequestDeployment("REMOVE", unit.faction, "", unit.order, 0, 0) end
+    end
+
+    @ExecSpace("ClientOnly")
+    @EventSender("Service", "InputService")
+    handler HandleRightClick(KeyDownEvent event)
+        -- Use the same real PC right-click route as the formation editor.
+        if event.key ~= KeyboardKey.Mouse1 or _InputService:IsPointerOverUI() then return end
+        if not isvalid(self:EditableRoom()) then return end
+        local position = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
+        self:RightClick(position.x, position.y)
     end
 
     @ExecSpace("ClientOnly")
