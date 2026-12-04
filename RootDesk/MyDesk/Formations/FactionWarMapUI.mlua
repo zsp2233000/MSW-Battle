@@ -491,7 +491,7 @@ script FactionWarMapUI extends Logic
         self:ReadSession()
         local view = self._T.view
         local header = self:Ui("Overlay/Window/Side/Header")
-        if isvalid(header) then header.TextGUIRendererComponent.Text = view.mode == "select" and "選擇要進攻的相鄰敵城" or "城鎮兵力（由北到南）" end
+        if isvalid(header) then header.TextGUIRendererComponent.Text = view.mode == "select" and "選擇進攻目標" or "城鎮兵力" end
         self:SetNotice(view.noticeKind, view.noticeTown)
         self:RenderConfirm()
     end

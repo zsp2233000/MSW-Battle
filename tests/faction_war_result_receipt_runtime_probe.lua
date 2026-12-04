@@ -75,12 +75,13 @@ local function checkReturnButton(destination, lost)
     assert(view.label == "返回 " .. ally .. name .. "</color>" and view.action == "RETURN" and view.enabled, "return label names " .. name .. ": " .. tostring(view.label))
     assert(await(function()
         local action, status = _MatchFlowInput.action, _MatchFlowInput.status
-        return isvalid(action) and isvalid(status) and action.TextGUIRendererComponent.Text == view.label and status.TextGUIRendererComponent.Text == view.text
-    end, 100), "the visible return button and the line above it show the same words")
+        return isvalid(action) and isvalid(status) and action.TextGUIRendererComponent.Text == view.label
+            and status.Enable == lost and status.TextGUIRendererComponent.Text == view.text
+    end, 100), "the return button is visible and its status shows only the fall notice")
     if lost then
         assert(view.text == enemy .. "左營</color>已失守", "the fall notice above the button: " .. tostring(view.text))
     else
-        assert(not string.find(view.text, "已失守", 1, true), "no fall notice while the departure town stands: " .. tostring(view.text))
+        assert(view.text == "", "no status while the departure town stands: " .. tostring(view.text))
     end
     log("[VRF][Return119] button label=" .. view.label .. " notice=" .. view.text)
 end
@@ -110,7 +111,7 @@ local function inspectSaved(player, battle, coordinator, ui, destination)
     assert(label(ui.warConclusion) == conclusion, "ownership conclusion")
     checkReturnButton(destination, destination == "nanzih")
     assert(await(function() return battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "SAVED" end), "experience still settles")
-    assert(await(function() return label(ui.result:GetChildByName("Window"):GetChildByName("Caption")) == "本局怪物經驗" end), "experience UI unchanged")
+    assert(await(function() return not ui.resultWindow:GetChildByName("Caption").Enable end), "saved experience hides the caption")
     log("[VRF][Result115] " .. STEP .. " PASS kind=" .. KIND .. " match=" .. receipt.matchId .. " revision=" .. tostring(receipt.revision) .. " destination=" .. destination)
 end
 

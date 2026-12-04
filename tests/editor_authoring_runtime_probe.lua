@@ -8,7 +8,7 @@ local function click(path) l:Ui(path):SendEvent(ButtonClickEvent()) end
 local changed = {}
 local nameTemplate = l:Ui('Editor/Catalog/Template/MonsterName')
 local originalFont = nameTemplate.TextGUIRendererComponent.FontSize
-local originalState, originalSummary, originalMessage = m.Snapshot.state, m.Snapshot.summary, m.Snapshot.reasonCode
+local originalState, originalMessage = m.Snapshot.state, m.Snapshot.reasonCode
 local function keepAuthored(entity)
     local transform = entity.UITransformComponent
     local entry = {entity=entity, pos=transform.anchoredPosition, size=transform.RectSize}
@@ -38,7 +38,8 @@ local ok, detail = pcall(function()
     for _, screen in ipairs({'Match','BattleMatch'}) do
         local panel = m.root:GetChildByName(screen)
         keepAuthored(panel)
-        for _, child in ipairs({'Action','Status','FixedSummary'}) do keepAuthored(panel:GetChildByName(child)) end
+        for _, child in ipairs({'Action','Status'}) do keepAuthored(panel:GetChildByName(child)) end
+        assert(not isvalid(panel:GetChildByName('FixedSummary')), screen .. ' has no fixed summary')
     end
     nameTemplate.TextGUIRendererComponent.FontSize = originalFont + 3
     _FormationCatalogCards._T.optionsKey = ''
@@ -51,24 +52,29 @@ local ok, detail = pcall(function()
         assert(card.entity:GetChildByName('MonsterName').TextGUIRendererComponent.FontSize == originalFont + 3,
             'generated card inherits authored template font')
     end
-    assert(not l:Ui('Status').Enable and l:Ui('EditorControls/Status').EnabledInHierarchy, 'editor status owns its layout')
+    local editorStatus = l:Ui('EditorControls/Status')
+    assert(not l:Ui('Status').Enable and not editorStatus.Enable, 'normal editor status is hidden')
+    assert(l:Ui('Editor/Roster').TextGUIRendererComponent.Text == '隊伍 ' .. #_FormationEditSession.Draft .. ' / 6', 'roster shows only the count')
+    l:Run({{ kind = 'NOTICE', text = '整備測試通知' }})
+    assert(editorStatus.EnabledInHierarchy and editorStatus.TextGUIRendererComponent.Text == '整備測試通知', 'editor notice restores the status')
+    l:Render()
+    assert(not editorStatus.Enable, 'normal redraw hides the notice')
     click('EditorControls/Toggle')
     assert(not l:Ui('Editor').Enable and l:Ui('EditorControls/Toggle').EnabledInHierarchy, 'collapsed panel can be expanded')
     click('EditorControls/Toggle')
     assert(l:Ui('Editor').EnabledInHierarchy and not l:Ui('Editor/Catalog/Template').Enable, 'expand shows generated cards only')
-    for _, route in ipairs({{'matchprobe','BattleMatch'},{'formationlobby','Match'}}) do
-        m:SelectScreen(route[1])
-        m.Snapshot.state, m.Snapshot.summary, m.Snapshot.reasonCode = 'RESULT_WIN', 'authoring probe', ''
+    for _, screen in ipairs({'BattleMatch','Match'}) do
+        m:SelectScreen(screen)
+        m.Snapshot.state, m.Snapshot.reasonCode = 'RESULT_WIN', ''
         m:Render()
-        assert(m._T.panel.Name == route[2] and m.action == m._T.panel:GetChildByName('Action'), 'action belongs to selected screen')
+        assert(m._T.panel.Name == screen and m.action == m._T.panel:GetChildByName('Action'), 'action belongs to selected screen')
         assert(m.action.TextGUIRendererComponent.Text == '返回大廳', 'selected action receives state')
-        assert(string.find(m._T.panel:GetChildByName('FixedSummary').TextGUIRendererComponent.Text, 'authoring probe', 1, true),
-            'selected summary receives data')
+        assert(not m.status.Enable and m.status.TextGUIRendererComponent.Text == '', 'normal return status is hidden')
         for _, name in ipairs({'Match','BattleMatch'}) do
-            assert(m.root:GetChildByName(name).Enable == (name == route[2]), 'exactly one screen enabled')
+            assert(m.root:GetChildByName(name).Enable == (name == screen), 'exactly one screen enabled')
         end
     end
-    m.Snapshot.state, m.Snapshot.summary, m.Snapshot.reasonCode = originalState, originalSummary, originalMessage
+    m.Snapshot.state, m.Snapshot.reasonCode = originalState, originalMessage
     l:Render()
     m:Render()
     assertAuthored()
@@ -86,8 +92,8 @@ end
 nameTemplate.TextGUIRendererComponent.FontSize = originalFont
 _FormationCatalogCards._T.optionsKey = ''
 _FormationCatalogCards:BuildOptions(_FormationEditSession.Snapshot.options)
-m.Snapshot.state, m.Snapshot.summary, m.Snapshot.reasonCode = originalState, originalSummary, originalMessage
-m:SelectScreen(_UserService.LocalPlayer.CurrentMapName)
+m.Snapshot.state, m.Snapshot.reasonCode = originalState, originalMessage
+m:SelectScreen(m:ScreenFor(_UserService.LocalPlayer.CurrentMapName))
 l:Render()
 m:Render()
 log(ok and '[VRF][EditorAuthoring] PASS preview hidden; authored layout and card fonts retained; screen routing' or '[VRF][EditorAuthoring] FAIL '..tostring(detail))

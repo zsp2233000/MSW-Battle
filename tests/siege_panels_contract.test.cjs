@@ -33,7 +33,8 @@ test('the team button sits beside the world map button and the preview is read-o
   assert.equal(team.anchoredPosition.y, map.anchoredPosition.y, 'on the same row');
   // Both are right-anchored with the pivot on the right edge, so x is the distance of the right edge from the screen edge.
   assert.ok(team.anchoredPosition.x <= map.anchoredPosition.x - map.RectSize.x, 'to the left of the map button, without overlapping it');
-  for (const path of ['Frame', 'Title', 'Close', 'Field', 'Field/Empty', 'Hint', 'Note']) assert.ok(file.find(`TeamPreview/Window/${path}`), `${path} exists`);
+  for (const path of ['Frame', 'Title', 'Close', 'Field', 'Field/Empty', 'Hint']) assert.ok(file.find(`TeamPreview/Window/${path}`), `${path} exists`);
+  assert.equal(file.find('TeamPreview/Window/Note'), null, 'the read-only hint need not be repeated');
   for (let index = 1; index <= 6; index++) {
     for (const part of ['', '/Portrait', '/Lv']) assert.ok(file.find(`TeamPreview/Window/Field/Unit${index}${part}`), `Unit${index}${part} exists`);
   }

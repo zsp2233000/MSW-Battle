@@ -146,15 +146,15 @@ test('the town list is a translucent floating panel: in the empty space right of
   const barWidth = Number(source('RootDesk/MyDesk/Formations/FactionWarMapUI.mlua').match(/property number BarWidth = (\d+)/)[1]);
   assert.equal(file.getComponent(`${SIDE}/Rows/zuoying/Bar`, transform).RectSize.x, barWidth, 'FactionWarMapUI draws the fill as a share of the authored bar');
   const rows = worldRect(file, `${SIDE}/Rows`);
-  for (const part of ['Legend', 'Note', 'Notice', 'Status']) assert.ok(worldRect(file, `${SIDE}/${part}`).maxY <= rows.minY || worldRect(file, `${SIDE}/${part}`).minY >= rows.maxY, `${part} does not sit on the rows`);
+  for (const part of ['Legend', 'Notice', 'Status']) assert.ok(worldRect(file, `${SIDE}/${part}`).maxY <= rows.minY || worldRect(file, `${SIDE}/${part}`).minY >= rows.maxY, `${part} does not sit on the rows`);
 });
 
-test('the title, the close button and the hints are fixed to the four corners, above the map and clear of the engine buttons', () => {
+test('the title, the close button and the map hint are fixed to corners, above the map and clear of the engine buttons', () => {
   const file = ui();
   const window = worldRect(file, 'Overlay/Window');
   const middle = centre(window);
-  const corners = { Title: [-1, 1], Close: [1, 1], MapHint: [-1, -1], Hint: [1, -1] };
-  const alignment = { Title: 4, Close: 5, MapHint: 7, Hint: 8 };
+  const corners = { Title: [-1, 1], Close: [1, 1], MapHint: [-1, -1] };
+  const alignment = { Title: 4, Close: 5, MapHint: 7 };
   const paths = order(file);
   for (const [name, [sx, sy]] of Object.entries(corners)) {
     const path = `Overlay/Window/${name}`;
@@ -170,8 +170,8 @@ test('the title, the close button and the hints are fixed to the four corners, a
   assert.ok(close.maxX - close.minX >= 88 && close.maxY - close.minY >= 88, 'the close button is a full touch target');
   assert.ok(!(close.maxX > SYSTEM_BUTTONS.minX && close.maxY > SYSTEM_BUTTONS.minY), 'and does not sit under the engine buttons that would take its clicks');
   assert.ok(file.hasComponent('Overlay/Window/Close', button), 'it is still a button');
-  for (const part of ['Title', 'MapHint', 'Hint']) assert.ok(!overlaps(worldRect(file, `Overlay/Window/${part}`), worldRect(file, SIDE)), `${part} does not sit on the town list`);
-  for (const name of ['Title', 'MapHint', 'Hint']) {
+  for (const part of ['Title', 'MapHint']) assert.ok(!overlaps(worldRect(file, `Overlay/Window/${part}`), worldRect(file, SIDE)), `${part} does not sit on the town list`);
+  for (const name of ['Title', 'MapHint']) {
     const plate = file.getComponent(`Overlay/Window/${name}`, sprite);
     assert.ok(plate.Color.a > 0.3 && plate.Color.a < 0.9 && plate.Color.r < 0.2, `${name} has a dark translucent plate, so it reads over the zoomed map`);
     assert.ok(plate.ImageRUID.DataId, `${name}'s plate has a sprite`);
@@ -179,7 +179,8 @@ test('the title, the close button and the hints are fixed to the four corners, a
   }
   assert.equal(file.getComponent('Overlay/Window/Title', text).Text, '國戰大地圖');
   assert.equal(file.getComponent('Overlay/Window/MapHint', text).Text, '高雄 38 區｜滾輪縮放・拖曳移動', 'the operation hint is unchanged');
-  assert.match(file.getComponent('Overlay/Window/Hint', text).Text, /M 鍵/, 'and so is the hint about how to close');
+  for (const path of ['Overlay/Window/Hint', `${SIDE}/Note`, `${SIDE}/FactionLabel`]) assert.equal(file.find(path), null, path);
+  assert.equal(file.getComponent(`${SIDE}/Header`, text).Text, '城鎮兵力');
 });
 
 test('the Cardgame parts of the window are the palette parts, and the close button keeps its three states', () => {

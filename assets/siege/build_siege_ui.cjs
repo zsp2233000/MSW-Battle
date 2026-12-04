@@ -73,6 +73,5 @@ for (let n = 1; n <= 6; n++) {
   b.text(`${unit}/Lv`, 'Lv 1', { size: 22, color: '#FFFFFF', bold: true, ...OUTLINE, anchor: 'bottom-center', pos: [0, 2], rect_size: [72, 26] });
 }
 b.text('TeamPreview/Window/Hint', '', { size: 24, color: GOLD, ...OUTLINE, anchor: 'top-center', pos: [0, -504], rect_size: [740, 40] });
-b.text('TeamPreview/Window/Note', '只能查看，不能在這裡更換或修改', { size: 20, color: '#BCBBBB', ...OUTLINE, anchor: 'bottom-center', pos: [0, 24], rect_size: [740, 30] });
 
 b.write(uiFile, { lint_verbose: true });

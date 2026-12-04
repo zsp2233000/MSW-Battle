@@ -15,9 +15,9 @@ const ROOT = path.join(__dirname, '..', '..');
 const layout = require('./layout.json');
 const art = require('./ruids.json');
 const { addSelectUi } = require('./select_ui.cjs');
-const { addFrontlines, addFrontlineLegend, LEGEND_LABEL, NOTE } = require('./build_frontline_ui.cjs');
+const { addFrontlines, addFrontlineLegend, LEGEND_LABEL } = require('./build_frontline_ui.cjs');
 // The near-full-screen layout (#132): the window, the viewport and the town list take their rectangles from the module that build_fullscreen_ui.cjs lays an existing file out with.
-const { geo, addHint, plate, MASK_COLOR, SIDE_COLOR, WINDOW_FRAME } = require('./fullscreen_ui.cjs');
+const { geo, plate, MASK_COLOR, SIDE_COLOR, WINDOW_FRAME } = require('./fullscreen_ui.cjs');
 
 // Cardgame theme parts (msw-ui-kit cardgame palette), as used by the rest of the game.
 const CARD_BUTTON = { normal: '9505617fb63c447c8ff9c15c18d88064', highlighted: '398dfdb46d534ea2a2373e4f5d29ae2a', pressed: '1016088c7aca43c78cdd06c01645ab1b' };
@@ -103,10 +103,9 @@ b.addComponent(INPUT, 'MOD.Core.UITouchReceiveComponent');
 // does not move the map under it. It is created after the map, so it is drawn above it.
 const SIDE = 'Overlay/Window/Side';
 b.sprite(SIDE, { ...geo(SIDE), color: SIDE_COLOR, sprite_type: 1, raycast: true });
-b.text(`${SIDE}/FactionLabel`, '你的陣營', { size: 22, color: GOLD, ...OUTLINE, ...geo(`${SIDE}/FactionLabel`) });
 b.text(`${SIDE}/Faction`, '讀取中…', { size: 34, color: GOLD, bold: true, ...OUTLINE, ...geo(`${SIDE}/Faction`) });
 b.sprite(`${SIDE}/Divider`, { ...geo(`${SIDE}/Divider`), color: { r: 0.93, g: 0.78, b: 0.56, a: 0.5 }, sprite_type: 1 });
-b.text(`${SIDE}/Header`, '城鎮兵力（由北到南）', { size: 22, color: GOLD, ...OUTLINE, ...geo(`${SIDE}/Header`) });
+b.text(`${SIDE}/Header`, '城鎮兵力', { size: 22, color: GOLD, ...OUTLINE, ...geo(`${SIDE}/Header`) });
 b.empty(`${SIDE}/Rows`, geo(`${SIDE}/Rows`));
 TOWNS.forEach(id => {
   const row = `${SIDE}/Rows/${id}`;
@@ -125,7 +124,6 @@ b.sprite(`${SIDE}/Legend/Enemy`, { ...geo(`${SIDE}/Legend/Enemy`), color: NEUTRA
 b.text(`${SIDE}/Legend/Enemy/Label`, '敵方', { size: 22, color: '#FFFFFF', ...OUTLINE, alignment: 3, ...geo(`${SIDE}/Legend/Enemy/Label`) });
 addFrontlineLegend(b);
 b.text(`${SIDE}/Legend/Link/Label`, LEGEND_LABEL, { size: 22, color: '#FFFFFF', ...OUTLINE, alignment: 3, ...geo(`${SIDE}/Legend/Link/Label`) });
-b.text(`${SIDE}/Note`, NOTE, { size: 20, color: '#E8DCC8', ...OUTLINE, ...geo(`${SIDE}/Note`) });
 b.text(`${SIDE}/Status`, '正在讀取戰況…', { size: 20, color: GOLD, ...OUTLINE, ...geo(`${SIDE}/Status`) });
 
 // --- the corners of the window, above the map and the town list: the title, the close button, the zoom hint and the closing hint ---------
@@ -135,7 +133,6 @@ b.button('Overlay/Window/Close', '', { ...geo('Overlay/Window/Close'), image_rui
 swap(b, 'Overlay/Window/Close', X_BUTTON);
 b.text('Overlay/Window/MapHint', '高雄 38 區｜滾輪縮放・拖曳移動', { size: 22, color: '#E8DCC8', ...OUTLINE, ...geo('Overlay/Window/MapHint') });
 plate(b, 'Overlay/Window/MapHint');
-addHint(b);
 
 // The NPC's target selection (#124): a pick button and a veil on each row, and the confirmation window above the map.
 addSelectUi(b);

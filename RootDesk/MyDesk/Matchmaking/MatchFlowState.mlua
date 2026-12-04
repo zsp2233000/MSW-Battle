@@ -96,11 +96,11 @@ script MatchFlowState extends Logic
 
     method table ReturnPlan(table context)
         -- ADR 0016: a war result says where Return goes (the departure town, or the capital once that town fell) and says so first when it fell.
-        -- A lobby match, and a war match whose town is not known, keep the lobby wording.
+        -- The return button names the destination; the status line only adds a warning when the origin fell.
         local destination = context.destinationName or ""
-        if destination == "" then return { war = false, label = "返回大廳", text = "可返回大廳繼續整備或再次配對" } end
+        if destination == "" then return { war = false, label = "返回大廳", text = "" } end
         local lost = context.originLost == true and (context.originLabel or context.originName or "") ~= ""
-        local text = lost and ((context.originLabel or context.originName) .. "已失守") or "戰鬥已結束，可返回城鎮繼續行動"
+        local text = lost and ((context.originLabel or context.originName) .. "已失守") or ""
         return { war = true, lost = lost, label = "返回 " .. destination, text = text }
     end
 
@@ -127,7 +127,7 @@ script MatchFlowState extends Logic
             end
             if context.pending then text, label = (plan.war and "正在返回…" or "正在返回大廳…"), "返回中…" end
         elseif state == "IDLE" then
-            text, label, action = "選好已儲存的出戰隊伍後，即可開始配對", "開始配對", "QUEUE"
+            text, label, action = "", "開始配對", "QUEUE"
             local reason = snapshot.reasonCode
             if reason == "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" then text = "請先儲存隊伍並設為出戰，儲存完成後再試。" end
             if reason == "MONSTER_LEVELS_READ_FAILED" then text = "讀取怪物等級失敗，請稍後重新配對。" end

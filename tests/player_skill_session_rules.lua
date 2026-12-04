@@ -1312,7 +1312,7 @@ local function skillBarClient()
     local bar = entity()
     function bar:GetChildByName(name) return children[name] end
     for slot = 1, 4 do
-        for _, part in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Tag" }) do
+        for _, part in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
             children[part .. slot] = entity()
         end
     end

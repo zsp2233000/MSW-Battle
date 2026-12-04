@@ -18,14 +18,12 @@ script FormationEditorSlide extends Logic
             { "EditorControls/Retry", 1, 0 },
             { "Editor/Header", 0, 1 },
             { "Editor/Title", 0, 1 },
-            { "Editor/Summary", 0, 1 },
             { "Editor/Roster", 0, 1 },
             { "Editor/Units", 0, 1 },
             { "Editor/Activate", 0, -1 },
             { "Editor/Back", 0, -1 },
             { "Editor/Save", 0, -1 },
             { "Editor/ToggleUnits", 0, -1 },
-            { "Editor/Help", 0, -1 },
             { "EditorControls/Status", 0, -1 },
         }
         log("[VRF][EditorSlide] ready items=" .. tostring(#self._T.items))

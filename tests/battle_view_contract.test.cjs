@@ -39,6 +39,10 @@ test("#51 battle HUD uses the brown Cardgame panel and never intercepts the batt
   assert.equal(frame.ImageRUID.DataId, CARD_FRAME);
   assert.equal(frame.FillCenter, false);
   assert.equal(frame.RaycastTarget, false);
+  assert.equal(ui.find("BattleHud/PhaseHint"), null);
+  const text = "MOD.Core.TextGUIRendererComponent";
+  assert.equal(ui.getComponent("BattleHud/PlayerLabel", text).Text, "我方");
+  assert.equal(ui.getComponent("BattleHud/EnemyLabel", text).Text, "敵方");
 });
 
 test("#51 result and configuration messages share the Cardgame popup; stats sit on brown", () => {
@@ -63,11 +67,13 @@ test("#51 the result screen has one return action with the Cardgame button state
 test("#51 one owner resolves the viewer's result and the battle screen leaves the field clear", () => {
   const controller = fs.readFileSync("RootDesk/MyDesk/Combat/BattleUIController.mlua", "utf8");
   assert.match(controller, /session:ResultForProfile\(profile\)/);
+  assert.match(controller, /self:SetEnabled\(self\.phaseText, phase ~= "BATTLE"\)/);
   assert.match(controller, /initialPlayer, initialEnemy = initialEnemy, initialPlayer/);
   const input = fs.readFileSync("RootDesk/MyDesk/Combat/BattleDeploymentInput.mlua", "utf8");
   assert.doesNotMatch(input, /SetResultEntities|resultPlayerText/, "the POC adapter no longer draws results");
   const match = fs.readFileSync("RootDesk/MyDesk/Matchmaking/MatchFlowInput.mlua", "utf8");
   assert.match(match, /_BattleUIController\.OwnResult/);
+  assert.match(match, /^\s*self\.status:SetEnable\(text ~= ""\)\s*$/m, "return status follows its text just like the other screens");
   assert.match(match, /self\.Snapshot\.state == "BATTLE"/);
   assert.match(match, /_MatchFlow:RequestReturn\(self\.Snapshot\.attempt\)/, "the formal return request stays");
 });
