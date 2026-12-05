@@ -1,50 +1,33 @@
--- Maker client, #148. Enter via STEP='ENTER' in test_battle_deployment_client_runtime_probe.lua first.
--- Run this in the empty test room. Press 1 at FIELD_READY and 4 at POINT_KEY_READY.
--- Click the screen point reported at POINT_READY, then press 1 again at LAST_USE_READY.
--- The probe observes the casts; it never casts or drives the battle clock.
-local function await(label, check, seconds)
-    for _ = 1, (seconds or 8) * 20 do
-        if check() then return end
-        wait(0.05)
-    end
-    assert(check(), label)
-end
-
-local function click(entity)
-    assert(isvalid(entity) and entity.EnabledInHierarchy and entity.ButtonComponent.Enable, 'button unavailable')
-    entity:SendEvent(ButtonClickEvent())
-end
+-- Maker client, #148/#150. Enter via STEP='ENTER' in test_battle_deployment_client_runtime_probe.lua first.
+-- Load tests/test_battle_deployment_helper.lua (or compose with tests/test_battle_probe.cjs) and run in the empty test room.
+-- By default drive the very same skill-bar buttons and point-confirm handler as manual input. Set USE_KEYS to true
+-- (or pass --use-keys to test_battle_probe.cjs) to press 1 at FIELD_READY, 4 at POINT_KEY_READY, click POINT_READY, and press 1 at LAST_USE_READY.
+-- The probe delegates team deployment to the shared UI helper and drives/observes the casts without mutating combat state.
+local USE_KEYS = false
 
 local ok, detail = pcall(function()
-    assert(Environment:IsMakerPlay(), 'Maker only')
-    local player = _UserService.LocalPlayer
-    assert(player.CurrentMapName == 'testbattle', 'enter via the GM panel first')
-    local map = player.CurrentMap
-    local battle = map:GetComponent('script.BattleSession')
-    local room = map:GetComponent('script.TestBattleRoom')
+    local deploy = _TestBattleUI and _TestBattleUI._T and _TestBattleUI._T._probeDeployHelper
+    assert(deploy ~= nil, 'run tests/test_battle_deployment_helper.lua first or compose with tests/test_battle_probe.cjs')
+    local ctx = deploy.connect()
+    local function await(label, check, seconds)
+        return deploy.await(ctx, label, check, seconds)
+    end
+    local function click(entity)
+        return deploy.click(entity, entity and entity.Name or 'button')
+    end
+    local player, map, battle = ctx.player, ctx.map, ctx.battle
     local bar = _PlayerSkillInput.skillBar
-    local dock = _EntityService:GetEntityByPath('/ui/TestBattleGroup/Deployment')
-    await('deployment ready', function() return room.SessionState == 'READY' and dock.EnabledInHierarchy end)
     assert(not bar.EnabledInHierarchy and battle.PlayerAlive == 0 and battle.EnemyAlive == 0, 'empty deployment has no skill bar')
 
-    local function button(name) return dock:GetChildByName(name) end
-    local function choose(name)
-        for _ = 1, 20 do
-            if string.find(button('Catalog').TextGUIRendererComponent.Text, name, 1, true) then return end
-            click(button('Next'))
-            wait(0.05)
-        end
-        error('monster not found: ' .. name)
-    end
-    choose('血腥哈維')
-    _TestBattleUI:HandleBattlefieldClick(-7, 0)
-    await('left roster', function() return battle.PlayerAlive == 1 end)
-    click(button('Right'))
-    choose('菇菇寶貝')
-    _TestBattleUI:HandleBattlefieldClick(7, 0)
-    await('first right tank', function() return battle.EnemyAlive == 1 end)
-    _TestBattleUI:HandleBattlefieldClick(7, 4)
-    await('second right tank', function() return battle.EnemyAlive == 2 end)
+    deploy.configureTeams(ctx, {
+        left = {
+            { monster = 'monster_shooter', x = -7, y = 0 },
+        },
+        right = {
+            { monster = 'monster_tank', x = 7, y = 0 },
+            { monster = 'monster_tank', x = 7, y = 4 },
+        },
+    })
 
     local profile = player.PlayerComponent.ProfileCode
     local function slotView(slot)
@@ -52,15 +35,14 @@ local ok, detail = pcall(function()
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
     local left, near, far
-    await('unit entities replicated', function()
-        for _, unit in ipairs(map:GetChildComponentsByTypeName('script.BattleUnit', false)) do
-            if unit.Faction == 'PLAYER' then left = unit
-            elseif unit.Entity.TransformComponent.WorldPosition.y < 2 then near = unit
-            else far = unit end
-        end
-        return isvalid(left) and isvalid(near) and isvalid(far)
-    end)
-    click(button('Start'))
+    for _, unit in ipairs(deploy.units(ctx)) do
+        if unit.Faction == 'PLAYER' then left = unit
+        elseif unit.Entity.TransformComponent.WorldPosition.y < 2 then near = unit
+        else far = unit end
+    end
+    assert(isvalid(left) and isvalid(near) and isvalid(far), 'configured units replicated for skill assertions')
+
+    deploy.clickStart(ctx)
     await('owning GM can cast', function()
         return bar.EnabledInHierarchy and isvalid(map:GetChildByName('ViewAvatar_1')) and slotView(1).status == 'READY'
     end)
@@ -68,6 +50,7 @@ local ok, detail = pcall(function()
     assert(not isvalid(map:GetChildByName('ViewAvatar_2')), 'right side has no caster avatar')
     assert(slotView(1).count == '2' and slotView(4).count == '3', 'uses are taken from the production catalog')
     log('[VRF][TestBattleSkillsProbe] FIELD_READY')
+    if not USE_KEYS then click(bar:GetChildByName('Slot1', true)) end
     await('field spends a use', function() return slotView(1).count == '1' end)
     assert(slotView(1).cooldownSource == 'SKILL' and slotView(4).cooldownSource == 'SHARED', 'field triggers both cooldowns')
     await('field hits both right tanks', function() return near.Hp == 380 and far.Hp == 380 end)
@@ -76,11 +59,13 @@ local ok, detail = pcall(function()
     assert(slotView(1).status == 'COOLDOWN', 'field still cooling individually')
     log('[VRF][TestBattleSkillsProbe] FIELD_PASS left=120 right=380,380 uses=1')
     log('[VRF][TestBattleSkillsProbe] POINT_KEY_READY')
+    if not USE_KEYS then click(bar:GetChildByName('Slot4', true)) end
     local aim = bar:GetChildByName('Aim4', true)
     await('point key arms slot 4', function() return aim.EnabledInHierarchy end)
     local point = near.Entity.TransformComponent.WorldPosition
     local screen = _UILogic:WorldToScreenPosition(Vector2(point.x, point.y))
     log('[VRF][TestBattleSkillsProbe] POINT_READY ' .. screen.x .. ',' .. screen.y)
+    if not USE_KEYS then _PlayerSkillInput:ConfirmWorldPoint(Vector2(point.x, point.y), false) end
     await('point spends a use', function() return slotView(4).count == '2' end)
     await('point hits and slows only the nearby right tank', function() return near.Hp == 370 and near.SlowActive end)
     assert(not far.SlowActive and far.Hp == 380 and left.Hp == 120 and battle.AwaySkillState == '', 'point does not hit distant enemy or ally; no right-side casts')
@@ -88,6 +73,7 @@ local ok, detail = pcall(function()
     log('[VRF][TestBattleSkillsProbe] POINT_PASS left=120 right=370,380 uses=2 slow=true')
     await('field cooldown expires', function() return slotView(1).status == 'READY' end, 20)
     log('[VRF][TestBattleSkillsProbe] LAST_USE_READY')
+    if not USE_KEYS then click(bar:GetChildByName('Slot1', true)) end
     await('field slot reaches the use cap', function() return slotView(1).status == 'EXHAUSTED' end)
     log('[VRF][TestBattleSkillsProbe] EXHAUSTED_PASS count=0')
     await('battle resolves naturally', function() return battle.Phase == 'RESULT' and not bar.EnabledInHierarchy end, 150)
