@@ -159,49 +159,199 @@ test('GM panel exposes the test battle entry with full status text, styling, and
   }
 });
 
-test('TestBattleGroup.ui and TestBattleUI.mlua expose a client-only leave HUD below AbsentResultGroup', () => {
+test('TestBattleGroup.ui and TestBattleUI.mlua expose card deployment, round actions, and leave HUD below AbsentResultGroup', () => {
   const ui = UIBuilder.read(path.join(root, 'ui/TestBattleGroup.ui'));
   const absent = UIBuilder.read(path.join(root, 'ui/AbsentResultGroup.ui'));
   const group = ui.find('/').jsonString['@components'].find((c) => /UIGroup/.test(c['@type']));
   const absentGroup = absent.find('/').jsonString['@components'].find((c) => /UIGroup/.test(c['@type']));
   assert.equal(group.DefaultShow, true);
+  assert.equal(group.GroupType, 1);
   assert.ok(group.GroupOrder < absentGroup.GroupOrder, 'draws below AbsentResultGroup');
 
-  assert.equal(ui.find('Hud').jsonString.enable, false);
-  const leaveTransform = ui.getComponent('Hud/Leave', 'MOD.Core.UITransformComponent');
-  assert.ok(leaveTransform.RectSize.x >= 88 && leaveTransform.RectSize.y >= 88, 'leave button >= 88x88');
+  const rectInParent = (parentPath, childPath, parentBox) => {
+    const parentSize = parentBox
+      ? { x: parentBox.width, y: parentBox.height }
+      : ui.getComponent(parentPath, 'MOD.Core.UITransformComponent').RectSize;
+    const t = ui.getComponent(childPath, 'MOD.Core.UITransformComponent');
+    const left = t.AnchorsMin.x === t.AnchorsMax.x
+      ? t.AnchorsMin.x * parentSize.x + t.anchoredPosition.x - t.RectSize.x * t.Pivot.x
+      : t.AnchorsMin.x * parentSize.x + t.OffsetMin.x;
+    const right = t.AnchorsMin.x === t.AnchorsMax.x
+      ? left + t.RectSize.x
+      : t.AnchorsMax.x * parentSize.x + t.OffsetMax.x;
+    const bottom = t.AnchorsMin.y === t.AnchorsMax.y
+      ? t.AnchorsMin.y * parentSize.y + t.anchoredPosition.y - t.RectSize.y * t.Pivot.y
+      : t.AnchorsMin.y * parentSize.y + t.OffsetMin.y;
+    const top = t.AnchorsMin.y === t.AnchorsMax.y
+      ? bottom + t.RectSize.y
+      : t.AnchorsMax.y * parentSize.y + t.OffsetMax.y;
+    return { left, right, bottom, top, width: right - left, height: top - bottom };
+  };
+  const rectInRoot = (entityPath) => {
+    const clean = entityPath === '/' ? '' : entityPath.replace(/^\/ui\/TestBattleGroup\/?/, '');
+    if (!clean) {
+      const rootSize = ui.getComponent('/', 'MOD.Core.UITransformComponent').RectSize;
+      return { left: 0, right: rootSize.x, bottom: 0, top: rootSize.y, width: rootSize.x, height: rootSize.y };
+    }
+    const parts = clean.split('/');
+    let box = rectInRoot('/');
+    let current = '/';
+    for (const part of parts) {
+      const next = current === '/' ? part : `${current}/${part}`;
+      const local = rectInParent(current, next, box);
+      box = {
+        left: box.left + local.left,
+        right: box.left + local.right,
+        bottom: box.bottom + local.bottom,
+        top: box.bottom + local.top,
+        width: local.width,
+        height: local.height,
+      };
+      current = next;
+    }
+    return box;
+  };
+  const boxesOverlap = (a, b) => !(a.right <= b.left || b.right <= a.left || a.top <= b.bottom || b.top <= a.bottom);
+  const assertClickableButton = (entityPath) => {
+    const t = ui.getComponent(entityPath, 'MOD.Core.UITransformComponent');
+    const btn = ui.getComponent(entityPath, 'MOD.Core.ButtonComponent');
+    const sprite = ui.getComponent(entityPath, 'MOD.Core.SpriteGUIRendererComponent');
+    assert.ok(t, `${entityPath} has UITransformComponent`);
+    assert.ok(t.RectSize.x >= 88 && t.RectSize.y >= 88, `${entityPath} touch target >= 88x88`);
+    assert.ok(btn && btn.Enable === true, `${entityPath} ButtonComponent is enabled`);
+    assert.ok(sprite && sprite.RaycastTarget === true, `${entityPath} receives raycasts`);
+  };
+  const assertNonBlocking = (entityPath) => {
+    const sprite = ui.getComponent(entityPath, 'MOD.Core.SpriteGUIRendererComponent');
+    assert.ok(sprite && sprite.RaycastTarget === false, `${entityPath} does not intercept clicks`);
+  };
+
+  for (const hiddenRoot of ['Hud', 'Deployment', 'CursorPreview']) {
+    assert.equal(ui.find(hiddenRoot).jsonString.enable, false, `${hiddenRoot} starts hidden`);
+  }
+  assertNonBlocking('CursorPreview');
+
+  assert.equal(ui.find('Hud/Leave').jsonString.enable, true);
+  assertClickableButton('Hud/Leave');
+  assertNonBlocking('Hud/Frame');
+  assertNonBlocking('Hud/Status');
+  const frameOrder = ui.find('Hud/Frame').jsonString.displayOrder;
+  for (const name of ['Stop', 'Replay', 'Edit']) {
+    assert.equal(ui.find('Hud/' + name).jsonString.enable, false, `Hud/${name} starts hidden`);
+    assertClickableButton('Hud/' + name);
+    assert.ok(ui.find('Hud/' + name).jsonString.displayOrder > frameOrder, `Hud/${name} draws above Hud/Frame`);
+  }
+  assert.ok(ui.find('Hud/Leave').jsonString.displayOrder > frameOrder, 'Hud/Leave draws above Hud/Frame');
+
+  const leaveBox = rectInParent('Hud', 'Hud/Leave');
+  for (const name of ['Stop', 'Replay']) {
+    const box = rectInParent('Hud', 'Hud/' + name);
+    assert.ok(leaveBox.bottom - box.top >= 16, name + ' is separated from Leave');
+  }
+  const replayBox = rectInParent('Hud', 'Hud/Replay');
+  const editBox = rectInParent('Hud', 'Hud/Edit');
+  assert.ok(replayBox.bottom - editBox.top >= 16, 'both result actions have separate touch targets');
+  assert.ok(leaveBox.bottom - editBox.top >= 16, 'Edit is separated from Leave');
+
+  assert.ok(ui.getComponent('Deployment/Cards', 'MOD.Core.ScrollLayoutGroupComponent'), 'Deployment/Cards has ScrollLayoutGroupComponent');
+  assert.equal(ui.find('Deployment/Cards/Template').jsonString.enable, false, 'card template starts hidden');
+  assertClickableButton('Deployment/Cards/Template');
+  assert.ok(ui.getComponent('Deployment/Cards/Template', 'MOD.Core.TextGUIRendererComponent'), 'card template shows monster name');
+  assertNonBlocking('Deployment/Cards/Template/Portrait');
+  assert.equal(ui.find('Deployment/Cards/Template/Selected').jsonString.enable, false, 'template selected marker starts hidden');
+  assertNonBlocking('Deployment/Cards/Template/Selected');
+
+  for (const label of ['Deployment/Summary', 'Deployment/Feedback']) {
+    assert.ok(ui.getComponent(label, 'MOD.Core.TextGUIRendererComponent'), `${label} has TextGUIRendererComponent`);
+    assertNonBlocking(label);
+  }
+  for (const removed of ['Catalog', 'Prev', 'Next', 'Move', 'Remove']) {
+    assert.equal(ui.find('Deployment/' + removed), null, `retired control Deployment/${removed} removed`);
+  }
+  for (const name of ['Left', 'Right', 'Start']) {
+    assert.equal(ui.find('Deployment/' + name).jsonString.enable, true, `Deployment/${name} starts enabled`);
+    assertClickableButton('Deployment/' + name);
+  }
+  const deploymentInteractive = ['Deployment/Cards', 'Deployment/Left', 'Deployment/Right', 'Deployment/Start']
+    .map((p) => ({ path: p, box: rectInRoot(p) }));
+  const hudInteractive = ['Hud/Leave', 'Hud/Stop', 'Hud/Replay', 'Hud/Edit']
+    .map((p) => ({ path: p, box: rectInRoot(p) }));
+  for (let i = 0; i < deploymentInteractive.length; i += 1) {
+    for (let j = i + 1; j < deploymentInteractive.length; j += 1) {
+      assert.equal(
+        boxesOverlap(deploymentInteractive[i].box, deploymentInteractive[j].box),
+        false,
+        `${deploymentInteractive[i].path} does not occlude ${deploymentInteractive[j].path}`
+      );
+    }
+  }
+  for (const h of hudInteractive) {
+    for (const d of deploymentInteractive) {
+      assert.equal(boxesOverlap(h.box, d.box), false, `${h.path} does not overlap ${d.path}`);
+    }
+  }
+  const allowedRaycastPaths = new Set([
+    '/',
+    'Hud',
+    'Deployment',
+    'Deployment/Cards',
+    'Deployment/Cards/Template',
+    ...deploymentInteractive.map((item) => item.path),
+    ...hudInteractive.map((item) => item.path),
+  ]);
+  for (const entity of ui.listEntities()) {
+    const relPath = entity.path === '/ui/TestBattleGroup'
+      ? '/'
+      : entity.path.replace('/ui/TestBattleGroup/', '');
+    if (allowedRaycastPaths.has(relPath)) continue;
+    const sprite = ui.getComponent(entity.path, 'MOD.Core.SpriteGUIRendererComponent');
+    if (sprite && sprite.RaycastTarget === true) {
+      const rayBox = rectInRoot(relPath);
+      for (const target of [...deploymentInteractive, ...hudInteractive]) {
+        assert.equal(
+          boxesOverlap(rayBox, target.box),
+          false,
+          `extra raycast element ${relPath} must not occlude ${target.path}`
+        );
+      }
+    }
+  }
 
   const script = read('RootDesk/MyDesk/TestBattle/TestBattleUI.mlua');
   for (const method of script.matchAll(/method \S+ (\w+)\(/g)) {
     assert.match(script, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\s+method \\S+ ${method[1]}\\(`));
   }
-  const bindings = [...script.matchAll(/property (Entity|ButtonComponent|TextGUIRendererComponent) (\w+) = "([^"]*)"/g)];
-  assert.equal(bindings.length, 7);
-  const hudHeight = ui.getComponent('Hud', 'MOD.Core.UITransformComponent').RectSize.y;
-  const hudSpan = (name) => {
-    const t = ui.getComponent('Hud/' + name, 'MOD.Core.UITransformComponent');
-    assert.ok(t.RectSize.x >= 88 && t.RectSize.y >= 88, name + ' touch target >= 88x88');
-    const bottom = t.AnchorsMin.y * hudHeight + t.anchoredPosition.y - t.RectSize.y * t.Pivot.y;
-    return { bottom, top: bottom + t.RectSize.y };
-  };
-  for (const name of ['Stop', 'Replay']) {
-    assert.equal(ui.find('Hud/' + name).jsonString.enable, false);
-    assert.ok(hudSpan('Leave').bottom - hudSpan(name).top >= 16, name + ' is separated from Leave');
-  }
-  assert.equal(ui.find('Hud/Edit').jsonString.enable, false);
-  assert.ok(hudSpan('Replay').bottom - hudSpan('Edit').top >= 16, 'both result actions have separate touch targets');
-  assert.equal(ui.find('Deployment').jsonString.enable, false);
-  for (const name of ['Prev', 'Next', 'Left', 'Right', 'Move', 'Remove', 'Start']) {
-    const control = ui.getComponent('Deployment/' + name, 'MOD.Core.UITransformComponent');
-    assert.ok(control.RectSize.x >= 88 && control.RectSize.y >= 88, name + ' touch target >= 88x88');
+  const bindings = [...script.matchAll(/property (Entity|ButtonComponent|TextGUIRendererComponent|SpriteGUIRendererComponent|ScrollLayoutGroupComponent) (\w+) = "([^"]*)"/g)];
+  const bindingMap = new Map(bindings.map((m) => [m[2], { type: m[1], uuid: m[3] }]));
+  for (const [propName, expectedType, expectedPath] of [
+    ['hud', 'Entity', '/ui/TestBattleGroup/Hud'],
+    ['leaveButton', 'ButtonComponent', '/ui/TestBattleGroup/Hud/Leave'],
+    ['statusText', 'TextGUIRendererComponent', '/ui/TestBattleGroup/Hud/Status'],
+    ['deployment', 'Entity', '/ui/TestBattleGroup/Deployment'],
+    ['cursorPreview', 'Entity', '/ui/TestBattleGroup/CursorPreview'],
+    ['stopButton', 'ButtonComponent', '/ui/TestBattleGroup/Hud/Stop'],
+    ['replayButton', 'ButtonComponent', '/ui/TestBattleGroup/Hud/Replay'],
+    ['editButton', 'ButtonComponent', '/ui/TestBattleGroup/Hud/Edit'],
+  ]) {
+    const binding = bindingMap.get(propName);
+    assert.ok(binding, `required UI binding ${propName} exists`);
+    assert.equal(binding.type, expectedType, `${propName} declares ${expectedType}`);
+    assert.equal(binding.uuid, ui.getId(expectedPath), `${propName} binds to ${expectedPath}`);
   }
   for (const m of bindings) {
     const ent = ui.listEntities().find((e) => ui.getId(e.path) === m[3]);
     assert.ok(ent, `${m[2]} resolves in TestBattleGroup.ui`);
-    if (m[1] !== 'Entity') assert.ok(ui.getComponent(ent.path, 'MOD.Core.' + m[1]));
+    if (m[1] !== 'Entity') assert.ok(ui.getComponent(ent.path, 'MOD.Core.' + m[1]), `${m[2]} has ${m[1]}`);
   }
   assert.match(script, /ConnectEvent\(ButtonClickEvent/);
   assert.match(script, /DisconnectEvent\(ButtonClickEvent/);
+  assert.match(script, /Left\s*=\s*function\(\)\s*self:SelectSide\("PLAYER"\)\s*end/);
+  assert.match(script, /Right\s*=\s*function\(\)\s*self:SelectSide\("ENEMY"\)\s*end/);
+  assert.match(script, /Start\s*=\s*function\(\)[\s\S]*?RequestDeployment\("START"/);
+  assert.match(script, /self\.deployment:GetChildByName\(key\)[\s\S]*?ConnectEvent\(ButtonClickEvent/);
+  assert.match(script, /method void BuildCards\(/);
+  assert.match(script, /method void HandleBattlefieldClick\(/);
+  assert.match(script, /method void RightClick\(/);
   assert.match(script, /room:RequestLeave\(\)/);
 });
 
@@ -220,4 +370,74 @@ test('Maker probes and README document #146 checks and published smoke disclaime
   assert.match(readme, /test_battle_contract\.test\.cjs/);
   assert.match(readme, /test_battle_local\.cjs/);
   assert.match(readme, /發佈後冒煙|發布後冒煙|不可取代已發布/);
+});
+
+test('README documents #150 card deployment probe workflow and observations', () => {
+  const readme = read('tests/README.md');
+  assert.match(readme, /#150/);
+  assert.match(readme, /test_battle_deployment_helper\.lua/);
+  assert.match(readme, /test_battle_probe\.cjs/);
+  assert.match(readme, /test_battle_deployment_probe_local\.cjs/);
+  assert.match(readme, /--use-keys/);
+  assert.match(readme, /\[VRF\]\[TestBattleDeploymentProbe\]/);
+  assert.match(readme, /\[VRF\]\[TestBattleSkillsProbe\]/);
+  assert.match(readme, /\[VRF\]\[TestBattleRoundsProbe\]/);
+});
+
+test('card deployment helper and three Maker client probes share UI deployment without retired controls', () => {
+  const helper = read('tests/test_battle_deployment_helper.lua');
+  assert.match(helper, /SendEvent\(ButtonClickEvent\(\)\)/, 'helper clicks authored buttons');
+  assert.match(helper, /ctx\.ui:HandleBattlefieldClick\(/, 'helper places/moves via battlefield click');
+  assert.match(helper, /ctx\.ui:RightClick\(/, 'helper cancels/removes via right-click');
+  assert.doesNotMatch(helper, /RequestDeployment\(/, 'helper never bypasses UI with server deployment RPCs');
+  assert.doesNotMatch(helper, /\.(?:Phase|PlayerAlive|EnemyAlive)\s*=[^=]/, 'helper never writes phase or counts');
+  assert.match(helper, /function M\.configureTeams\(/);
+  assert.match(helper, /function M\.formatDiagnostic\(/);
+
+  const deploymentProbe = read('tests/test_battle_deployment_client_runtime_probe.lua');
+  const skillsProbe = read('tests/test_battle_skills_client_runtime_probe.lua');
+  const roundsProbe = read('tests/test_battle_rounds_client_runtime_probe.lua');
+
+  for (const [name, src] of [
+    ['deployment', deploymentProbe],
+    ['skills', skillsProbe],
+    ['rounds', roundsProbe],
+  ]) {
+    assert.match(src, /_probeDeployHelper/, `${name} probe uses shared deployment helper`);
+    assert.doesNotMatch(src, /button\(['"](?:Catalog|Prev|Next|Move|Remove)['"]\)|GetChildByName\(['"](?:Catalog|Prev|Next|Move|Remove)['"]\)/,
+      `${name} probe no longer reads retired controls`);
+  }
+
+  const beforeCombat = deploymentProbe.slice(0, deploymentProbe.indexOf('deploy.clickStart(ctx)'));
+  assert.doesNotMatch(beforeCombat, /send\(['"]ADD['"],\s*['"](?:PLAYER|ENEMY)['"],\s*['"]monster_/,
+    'deployment probe deploys valid monsters only through UI gestures before battle starts');
+
+  for (const [name, src] of [['skills', skillsProbe], ['rounds', roundsProbe]]) {
+    assert.doesNotMatch(src, /RequestDeployment|send\(/, `${name} probe never calls deployment RPCs directly`);
+    assert.match(src, /deploy\.configureTeams\(/, `${name} probe configures teams via shared helper`);
+    assert.match(src, /deploy\.clickStart\(/, `${name} probe starts battle via Start button helper`);
+    assert.doesNotMatch(src, /Cards|Template|Selected|HandleBattlefieldClick|RightClick/,
+      `${name} probe does not touch card UI nodes or raw field handlers`);
+  }
+
+  assert.equal((roundsProbe.match(/deploy\.configureTeams\(/g) || []).length, 1,
+    'rounds probe configures teams only once before the initial round');
+  assert.ok(roundsProbe.indexOf('deploy.configureTeams(') < roundsProbe.indexOf("click(stop)"),
+    'rounds probe configures only before first start/stop');
+
+  assert.match(deploymentProbe, /deploy\.selectCard\(/, 'deployment probe directly tests card selection');
+  assert.match(deploymentProbe, /deploy\.cancelPreview\(/, 'deployment probe directly tests right-click cancel');
+  assert.match(deploymentProbe, /deploy\.moveUnit\(/, 'deployment probe directly tests move gesture');
+  assert.match(deploymentProbe, /deploy\.removeUnitAt\(/, 'deployment probe directly tests remove gesture');
+  assert.match(deploymentProbe, /NOT_DEPLOYABLE[\s\S]*OUT_OF_BOUNDS[\s\S]*BLOCKED[\s\S]*NO_MONSTER[\s\S]*TOO_CLOSE[\s\S]*TEAM_FULL/,
+    'deployment probe retains illegal placement, spacing, and team cap checks');
+
+  const composer = require(path.join(root, 'tests/test_battle_probe.cjs'));
+  for (const key of ['deployment', 'skills', 'rounds']) {
+    const composed = composer.composeProbe(key);
+    assert.ok(composed.includes('_probeDeployHelper'), `${key} composed script embeds helper`);
+    assert.ok(composed.includes(key === 'deployment' ? 'TestBattleDeploymentProbe'
+      : key === 'skills' ? 'TestBattleSkillsProbe' : 'TestBattleRoundsProbe'),
+    `${key} composed script embeds target probe`);
+  }
 });

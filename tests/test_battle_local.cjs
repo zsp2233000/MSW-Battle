@@ -204,7 +204,10 @@ SharedMemoryResultCode = { OK = 0, NotFound = 1, Failed = 2, BadRequest = 3 }
 SendEventRequestResultCode = { OK = 0, Cancelled = 1000000 }
 `;
 
-const compiledModules = modules.map((m) => lowerMlua(m)).join("\n\n");
-const rules = fs.readFileSync(path.join(__dirname, "test_battle_rules.lua"), "utf8");
+if (require.main === module) {
+    const compiledModules = modules.map((m) => lowerMlua(m)).join("\n\n");
+    const rules = fs.readFileSync(path.join(__dirname, "test_battle_rules.lua"), "utf8");
+    process.stdout.write([prelude, compiledModules, rules].join("\n\n"));
+}
 
-process.stdout.write([prelude, compiledModules, rules].join("\n\n"));
+module.exports = { lowerMlua };

@@ -1,0 +1,855 @@
+local function assertEqual(actual, expected, msg)
+    if actual ~= expected then
+        error((msg or "assertEqual") .. " expected=" .. tostring(expected) .. " actual=" .. tostring(actual), 2)
+    end
+end
+
+local function assertTrue(cond, msg)
+    if not cond then
+        error(msg or "expected truthy", 2)
+    end
+end
+
+local function makeJsonCodec(catalogItems)
+    local byJson = {}
+    local encoded = "CATALOG_JSON"
+    byJson[encoded] = catalogItems
+    return {
+        JSONEncode = function(_, tbl) return encoded end,
+        JSONDecode = function(_, str) return byJson[str] end,
+    }
+end
+
+local function makeEntity(name, opts)
+    opts = opts or {}
+    local entity = {
+        Name = name,
+        Id = opts.id or name,
+        Enable = opts.enable ~= false,
+        EnabledInHierarchy = false,
+        Parent = nil,
+        _children = {},
+        _listeners = {},
+        TransformComponent = opts.transform,
+        UITransformComponent = opts.uiTransform,
+        ButtonComponent = opts.button,
+        TextGUIRendererComponent = opts.text,
+        SpriteGUIRendererComponent = opts.sprite,
+        ScrollLayoutGroupComponent = opts.scroll,
+    }
+    entity.Children = {
+        ToTable = function()
+            local copy = {}
+            for _, c in ipairs(entity._children) do copy[#copy + 1] = c end
+            return copy
+        end,
+    }
+    local function refreshHierarchy(node, parentActive)
+        node.EnabledInHierarchy = parentActive and node.Enable
+        for _, child in ipairs(node._children) do
+            refreshHierarchy(child, node.EnabledInHierarchy)
+        end
+    end
+    function entity:SetEnable(val)
+        self.Enable = val == true
+        local parentActive = self.Parent == nil or self.Parent.EnabledInHierarchy
+        refreshHierarchy(self, parentActive)
+    end
+    function entity:AddChild(child)
+        child.Parent = self
+        self._children[#self._children + 1] = child
+        refreshHierarchy(child, self.EnabledInHierarchy)
+        return child
+    end
+    function entity:GetChildByName(targetName, recursive)
+        for _, c in ipairs(self._children) do
+            if c.Name == targetName then return c end
+            if recursive then
+                local nested = c:GetChildByName(targetName, true)
+                if nested ~= nil then return nested end
+            end
+        end
+        return nil
+    end
+    function entity:ConnectEvent(evType, fn)
+        local key = evType and evType() or {}
+        local name = key.__event or tostring(evType)
+        self._listeners[name] = self._listeners[name] or {}
+        local rec = { fn = fn }
+        self._listeners[name][#self._listeners[name] + 1] = rec
+        return rec
+    end
+    function entity:DisconnectEvent(evType, handle)
+        local key = evType and evType() or {}
+        local name = key.__event or tostring(evType)
+        local list = self._listeners[name] or {}
+        for i = #list, 1, -1 do
+            if list[i] == handle then table.remove(list, i) end
+        end
+    end
+    function entity:SendEvent(ev)
+        local name = ev and ev.__event or ""
+        for _, rec in ipairs(self._listeners[name] or {}) do
+            rec.fn(ev)
+        end
+    end
+    function entity:Clone(newName)
+        local cloned = makeEntity(newName, {
+            enable = self.Enable,
+            button = self.ButtonComponent and { Enable = self.ButtonComponent.Enable } or nil,
+            text = self.TextGUIRendererComponent and { Text = self.TextGUIRendererComponent.Text } or nil,
+            sprite = self.SpriteGUIRendererComponent and { ImageRUID = self.SpriteGUIRendererComponent.ImageRUID } or nil,
+        })
+        for _, child in ipairs(self._children) do
+            cloned:AddChild(child:Clone(child.Name))
+        end
+        if self.Parent ~= nil then
+            self.Parent:AddChild(cloned)
+        end
+        return cloned
+    end
+    function entity:Destroy()
+        self.__destroyed = true
+        self.Enable = false
+        self.EnabledInHierarchy = false
+        if self.Parent ~= nil then
+            for i = #self.Parent._children, 1, -1 do
+                if self.Parent._children[i] == self then table.remove(self.Parent._children, i) end
+            end
+        end
+    end
+    refreshHierarchy(entity, true)
+    return entity
+end
+
+local function makeHarness(options)
+    options = options or {}
+    local catalog = options.catalog or {
+        { id = "monster_shooter", label = "血腥哈維", portrait = "p_shooter" },
+        { id = "monster_tank", label = "菇菇寶貝", portrait = "p_tank" },
+        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p_warrior" },
+    }
+    _HttpService = makeJsonCodec(catalog)
+    _FactionWarTownDocument = { IsTown = function() return false end }
+    _BattleUIController = {
+        OwnResult = "",
+        SetText = function(_, entity, value)
+            if isvalid(entity) and entity.TextGUIRendererComponent then
+                entity.TextGUIRendererComponent.Text = value
+            end
+        end,
+    }
+    Environment = { IsMakerPlay = function() return true end }
+
+    local uiRoot = makeEntity("TestBattleGroup", { enable = true })
+    local hud = uiRoot:AddChild(makeEntity("Hud", { enable = false }))
+    local leaveEnt = hud:AddChild(makeEntity("Leave", { enable = true, button = { Enable = true }, text = { Text = "離開測試戰場" } }))
+    local statusEnt = hud:AddChild(makeEntity("Status", { enable = true, text = { Text = "測試戰場" } }))
+    local stopEnt = hud:AddChild(makeEntity("Stop", { enable = false, button = { Enable = true } }))
+    local replayEnt = hud:AddChild(makeEntity("Replay", { enable = false, button = { Enable = true } }))
+    local editEnt = hud:AddChild(makeEntity("Edit", { enable = false, button = { Enable = true } }))
+    local cursorPreview = uiRoot:AddChild(makeEntity("CursorPreview", { enable = false, uiTransform = { anchoredPosition = Vector2(0, 0) }, sprite = { ImageRUID = DataRef("") } }))
+    local deployment = uiRoot:AddChild(makeEntity("Deployment", { enable = false }))
+    deployment:AddChild(makeEntity("Summary", { enable = true, text = { Text = "" } }))
+    deployment:AddChild(makeEntity("Feedback", { enable = true, text = { Text = "" } }))
+    deployment:AddChild(makeEntity("Left", { enable = true, button = { Enable = true } }))
+    deployment:AddChild(makeEntity("Right", { enable = true, button = { Enable = true } }))
+    deployment:AddChild(makeEntity("Start", { enable = true, button = { Enable = false } }))
+    local cards = deployment:AddChild(makeEntity("Cards", { enable = true, scroll = { ResetScrollPosition = function() end } }))
+    local template = cards:AddChild(makeEntity("Template", { enable = false, button = { Enable = true }, text = { Text = "" } }))
+    template:AddChild(makeEntity("Portrait", { enable = true, sprite = { ImageRUID = DataRef("") } }))
+    template:AddChild(makeEntity("Selected", { enable = false, sprite = {} }))
+
+    local spawnedUnits = {}
+    local nextOrder = 0
+    local battleSession = {
+        Phase = "DEPLOYMENT",
+        SessionGeneration = 1,
+        PlayerAlive = 0,
+        EnemyAlive = 0,
+        DeploymentMaxUnits = 6,
+        Result = "",
+        MatchKey = "",
+        RequireMatchedFormations = false,
+        IsBattleActive = function(self) return self.Phase == "BATTLE" and self.Result == "" end,
+    }
+    local mapEntity = makeEntity("testbattle", { enable = true })
+    local roomComp = {
+        SessionState = "READY",
+        OwnerUserId = "gm1",
+        OwnerProfile = "6Y9NGB",
+        OriginMap = "formationlobby",
+        DeploymentCatalog = "CATALOG_JSON",
+        DeploymentFeedback = "",
+        Entity = mapEntity,
+        AllowsOwnerSkillAccess = function() return true end,
+    }
+    function roomComp:RequestLeave() end
+    function roomComp:RequestRoundAction(action, generation) end
+    function roomComp:RequestDeployment(action, faction, monsterId, order, x, y)
+        if options.dropRequests then
+            self.DeploymentFeedback = options.dropFeedback or "DROPPED"
+            return
+        end
+        if action == "START" then
+            if battleSession.PlayerAlive == 0 or battleSession.EnemyAlive == 0 then
+                self.DeploymentFeedback = "EMPTY_TEAM"
+                return
+            end
+            battleSession.Phase = "BATTLE"
+            self.DeploymentFeedback = "STARTED"
+            return
+        end
+        if action == "ADD" then
+            if (faction == "PLAYER" and battleSession.PlayerAlive >= battleSession.DeploymentMaxUnits)
+                or (faction == "ENEMY" and battleSession.EnemyAlive >= battleSession.DeploymentMaxUnits) then
+                self.DeploymentFeedback = "TEAM_FULL"
+                return
+            end
+            if (faction == "PLAYER" and x >= 0.5) or (faction == "ENEMY" and x <= 0.5) then
+                self.DeploymentFeedback = "NOT_DEPLOYABLE"
+                return
+            end
+            nextOrder = nextOrder + 1
+            local unitEnt = mapEntity:AddChild(makeEntity("Unit_" .. tostring(nextOrder), {
+                enable = true,
+                transform = { WorldPosition = Vector3(x, y, 0) },
+            }))
+            local unitComp = {
+                Entity = unitEnt,
+                Faction = faction,
+                MonsterId = monsterId,
+                DeploymentOrder = nextOrder,
+                Level = 1,
+                MaxHp = monsterId == "monster_tank" and 400 or (monsterId == "monster_warrior" and 220 or 120),
+                Hp = monsterId == "monster_tank" and 400 or (monsterId == "monster_warrior" and 220 or 120),
+                IsAlive = function(u) return u.Hp > 0 and not u.Entity.__destroyed end,
+            }
+            spawnedUnits[#spawnedUnits + 1] = unitComp
+            if faction == "PLAYER" then battleSession.PlayerAlive = battleSession.PlayerAlive + 1
+            else battleSession.EnemyAlive = battleSession.EnemyAlive + 1 end
+            self.DeploymentFeedback = "ADDED"
+            return
+        end
+        if action == "MOVE" then
+            for _, unit in ipairs(spawnedUnits) do
+                if unit.DeploymentOrder == order and unit.Faction == faction and unit:IsAlive() then
+                    if (faction == "PLAYER" and x >= 0.5) or (faction == "ENEMY" and x <= 0.5) then
+                        self.DeploymentFeedback = "NOT_DEPLOYABLE"
+                        return
+                    end
+                    unit.Entity.TransformComponent.WorldPosition = Vector3(x, y, 0)
+                    self.DeploymentFeedback = "MOVED"
+                    return
+                end
+            end
+            self.DeploymentFeedback = "NO_UNIT"
+            return
+        end
+        if action == "REMOVE" then
+            for idx, unit in ipairs(spawnedUnits) do
+                if unit.DeploymentOrder == order and unit.Faction == faction and unit:IsAlive() then
+                    unit.Hp = 0
+                    unit.Entity:Destroy()
+                    table.remove(spawnedUnits, idx)
+                    if faction == "PLAYER" then battleSession.PlayerAlive = battleSession.PlayerAlive - 1
+                    else battleSession.EnemyAlive = battleSession.EnemyAlive - 1 end
+                    self.DeploymentFeedback = "REMOVED"
+                    return
+                end
+            end
+            self.DeploymentFeedback = "NO_UNIT"
+        end
+    end
+
+    function mapEntity:GetComponent(typeName)
+        if typeName == "script.BattleSession" then return battleSession end
+        if typeName == "script.TestBattleRoom" then return roomComp end
+        return nil
+    end
+    function mapEntity:GetChildComponentsByTypeName(typeName)
+        if typeName == "script.BattleUnit" then
+            local active = {}
+            for _, u in ipairs(spawnedUnits) do
+                if u:IsAlive() then active[#active + 1] = u end
+            end
+            return active
+        end
+        return {}
+    end
+
+    local player = {
+        CurrentMapName = "testbattle",
+        CurrentMap = mapEntity,
+        PlayerComponent = { UserId = "gm1", ProfileCode = "6Y9NGB" },
+    }
+    _UserService = { LocalPlayer = player }
+    _EntityService = {
+        GetEntityByPath = function(_, targetPath)
+            if targetPath == "/ui/TestBattleGroup/Deployment" then return deployment end
+            return nil
+        end,
+    }
+    _InputService = {
+        IsPointerOverUI = function() return false end,
+        GetCursorPosition = function() return Vector2(0, 0) end,
+    }
+    _UILogic = {
+        ScreenToUIPosition = function(_, p) return p end,
+        ScreenToWorldPosition = function(_, p) return p end,
+        WorldToScreenPosition = function(_, p) return p end,
+    }
+
+    _TestBattleUI._T = {}
+    _TestBattleUI.hud = hud
+    _TestBattleUI.leaveButton = { Entity = leaveEnt, Enable = true }
+    _TestBattleUI.statusText = statusEnt.TextGUIRendererComponent
+    _TestBattleUI.deployment = deployment
+    _TestBattleUI.cursorPreview = cursorPreview
+    _TestBattleUI.stopButton = { Entity = stopEnt, Enable = true }
+    _TestBattleUI.replayButton = { Entity = replayEnt, Enable = true }
+    _TestBattleUI.editButton = { Entity = editEnt, Enable = true }
+    _TestBattleUI:OnBeginPlay()
+
+    wait = function()
+        _TestBattleUI:OnUpdate(0.05)
+    end
+    -- Initial frame builds cards and renders summary.
+    _TestBattleUI:OnUpdate(0.05)
+
+    return {
+        map = mapEntity,
+        battle = battleSession,
+        room = roomComp,
+        deployment = deployment,
+        cards = cards,
+        template = template,
+        units = spawnedUnits,
+    }
+end
+
+-- Slice 3a: Load helper and test card selection, dual-side placement, multiple same-monster placements, and diagnostic timeout.
+do
+    local h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+    local deploy = _TestBattleUI._T._probeDeployHelper
+    assertTrue(deploy ~= nil, "helper registered on _TestBattleUI._T._probeDeployHelper")
+
+    local ctx = deploy.connect()
+    assertEqual(h.battle.PlayerAlive, 0, "starts empty left")
+    assertEqual(h.battle.EnemyAlive, 0, "starts empty right")
+
+    -- Story 1: selecting a card highlights only that card and never spawns any unit
+    deploy.selectCard(ctx, "monster_shooter")
+    assertEqual(h.battle.PlayerAlive, 0, "selecting card does not spawn PLAYER")
+    assertEqual(h.battle.EnemyAlive, 0, "selecting card does not spawn ENEMY")
+
+    -- Story 2 & 3: configure left and right teams with repeated same-monster spots
+    deploy.configureTeams(ctx, {
+        left = {
+            { monster = "monster_shooter", x = -7, y = 0 },
+            { monster = "monster_shooter", x = -5, y = 2 },
+        },
+        right = {
+            { monster = "monster_tank", x = 7, y = 0 },
+            { monster = "monster_tank", x = 7, y = 4 },
+        },
+    })
+    assertEqual(h.battle.PlayerAlive, 2, "two left shooters deployed")
+    assertEqual(h.battle.EnemyAlive, 2, "two right tanks deployed")
+    assertTrue(h.deployment:GetChildByName("Start").ButtonComponent.Enable, "Start enabled when both teams ready")
+end
+
+-- Slice 3b: cancelPreview preserves deployed monsters; moveUnit/removeUnitAt target only the specified spot among same-kind units.
+do
+    local h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+    local deploy = _TestBattleUI._T._probeDeployHelper
+    local ctx = deploy.connect()
+
+    deploy.configureTeams(ctx, {
+        left = {
+            { monster = "monster_shooter", x = -3, y = 0 },
+            { monster = "monster_shooter", x = -5, y = 0 },
+        },
+        right = {
+            { monster = "monster_tank", x = 7, y = 0 },
+            { monster = "monster_tank", x = 7, y = 4 },
+        },
+    })
+
+    -- Story 4: select another card then cancel; all 4 deployed units stay untouched
+    deploy.selectCard(ctx, "monster_warrior")
+    assertTrue(deploy.selectedCard(ctx) ~= nil, "card highlighted before cancel")
+    deploy.cancelPreview(ctx, 0, 0)
+    assertEqual(deploy.selectedCard(ctx), nil, "card highlight cleared on cancel")
+    assertTrue(string.find(deploy.summaryText(ctx), "左鍵選取移位", 1, true) ~= nil, "unarmed summary restored")
+    assertTrue(deploy.verifyRoster(ctx, "PLAYER", {
+        { monster = "monster_shooter", x = -3, y = 0 },
+        { monster = "monster_shooter", x = -5, y = 0 },
+    }), "left roster preserved after cancel")
+    assertTrue(deploy.verifyRoster(ctx, "ENEMY", {
+        { monster = "monster_tank", x = 7, y = 0 },
+        { monster = "monster_tank", x = 7, y = 4 },
+    }), "right roster preserved after cancel")
+
+    -- Story 5: move one shooter without moving the other shooter
+    deploy.moveUnit(ctx, "PLAYER", "monster_shooter", -3, 0, -1, 0)
+    assertTrue(deploy.verifyRoster(ctx, "PLAYER", {
+        { monster = "monster_shooter", x = -1, y = 0 },
+        { monster = "monster_shooter", x = -5, y = 0 },
+    }), "only targeted shooter moved; sibling untouched")
+
+    -- Story 5: remove one tank without removing the other tank
+    deploy.removeUnitAt(ctx, "ENEMY", "monster_tank", 7, 0)
+    assertTrue(deploy.verifyRoster(ctx, "ENEMY", {
+        { monster = "monster_tank", x = 7, y = 4 },
+    }), "only targeted tank removed; sibling untouched")
+
+    -- Story 7: explicit Start click triggers combat transition
+    deploy.clickStart(ctx)
+    assertEqual(h.battle.Phase, "BATTLE", "clickStart enters BATTLE")
+end
+
+-- Story 9: move and remove timeouts identify faction, monster, and spot
+do
+    local h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+    local deploy = _TestBattleUI._T._probeDeployHelper
+    local ctx = deploy.connect({ timeoutSeconds = 0.15 })
+    deploy.placeUnit(ctx, "PLAYER", "monster_shooter", -3, 0)
+    deploy.cancelPreview(ctx, 0, 0)
+
+    local origReq = h.room.RequestDeployment
+    h.room.RequestDeployment = function(self) self.DeploymentFeedback = "DROPPED" end
+    local okMove, errMove = pcall(function()
+        deploy.moveUnit(ctx, "PLAYER", "monster_shooter", -3, 0, -1, 0)
+    end)
+    assertTrue(not okMove, "move timeout raises error")
+    assertTrue(tostring(errMove):find("PLAYER", 1, true) ~= nil
+        and tostring(errMove):find("monster_shooter", 1, true) ~= nil
+        and tostring(errMove):find("-1.00", 1, true) ~= nil, "move timeout diagnostic: " .. tostring(errMove))
+
+    deploy.cancelPreview(ctx, 0, 0)
+    local okRemove, errRemove = pcall(function()
+        deploy.removeUnitAt(ctx, "PLAYER", "monster_shooter", -3, 0)
+    end)
+    assertTrue(not okRemove, "remove timeout raises error")
+    assertTrue(tostring(errRemove):find("PLAYER", 1, true) ~= nil
+        and tostring(errRemove):find("monster_shooter", 1, true) ~= nil
+        and tostring(errRemove):find("-3.00", 1, true) ~= nil, "remove timeout diagnostic: " .. tostring(errRemove))
+    h.room.RequestDeployment = origReq
+end
+
+-- Story 9: bounded wait timeout names faction, monsterId, and target spot
+do
+    makeHarness({ dropRequests = true, dropFeedback = "STILL_WAITING" })
+    _LOAD_DEPLOYMENT_HELPER()
+    local deploy = _TestBattleUI._T._probeDeployHelper
+    local ctx = deploy.connect({ timeoutSeconds = 0.15 })
+    local ok, err = pcall(function()
+        deploy.placeUnit(ctx, "ENEMY", "monster_tank", 7, 4)
+    end)
+    assertTrue(not ok, "timeout must raise error")
+    local text = tostring(err)
+    assertTrue(text:find("ENEMY", 1, true) ~= nil, "timeout identifies faction: " .. text)
+    assertTrue(text:find("monster_tank", 1, true) ~= nil, "timeout identifies monster: " .. text)
+    assertTrue(text:find("7.00", 1, true) ~= nil and text:find("4.00", 1, true) ~= nil, "timeout identifies spot: " .. text)
+end
+
+-- Spec #9: configureTeams / expectFeedback diagnostics expose both sides & attempted spot, and selectUnitAt rejects wrong spot.
+do
+    local h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+    local deploy = _TestBattleUI._T._probeDeployHelper
+    local ctx = deploy.connect({ timeoutSeconds = 0.1 })
+    deploy.placeUnit(ctx, "PLAYER", "monster_shooter", -4, 0)
+    local diag = deploy.formatDiagnostic(ctx, "timeout waiting for configured teams readiness", "PLAYER/ENEMY", "", nil, nil, "")
+    assertTrue(diag:find("left=monster_shooter@(-4.00, 0.00)", 1, true) ~= nil, "PLAYER/ENEMY diagnostic shows left units: " .. diag)
+    assertTrue(diag:find("right=none", 1, true) ~= nil, "PLAYER/ENEMY diagnostic shows right units: " .. diag)
+
+    local okFb, errFb = pcall(function()
+        deploy.expectFeedback(ctx, "IMPOSSIBLE_STATUS", 0.1, { faction = "ENEMY", monster = "monster_tank", x = 6, y = 2 })
+    end)
+    assertTrue(not okFb, "expectFeedback timeout fails")
+    local errFbText = tostring(errFb)
+    assertTrue(errFbText:find("faction=ENEMY", 1, true) ~= nil and errFbText:find("monster=monster_tank", 1, true) ~= nil
+        and errFbText:find("spot=(6.00, 2.00)", 1, true) ~= nil, "expectFeedback diagnostic carries attempted side/monster/spot: " .. errFbText)
+
+    local okSel, errSel = pcall(function()
+        deploy.selectUnitAt(ctx, "PLAYER", "monster_tank", -4, 0)
+    end)
+    assertTrue(not okSel and tostring(errSel):find("target unit not found at spot", 1, true) ~= nil,
+        "selectUnitAt validates target monsterId at spot")
+end
+
+-- Client replication teardown guard: half-destroyed BattleUnit (nil DeploymentOrder/Entity) is ignored.
+do
+    local h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+    local deploy = _TestBattleUI._T._probeDeployHelper
+    local ctx = deploy.connect()
+    deploy.placeUnit(ctx, "PLAYER", "monster_shooter", -4, 0)
+    local origList = h.map.GetChildComponentsByTypeName
+    function h.map:GetChildComponentsByTypeName(typeName, recursive)
+        local list = origList(self, typeName, recursive)
+        if typeName == "script.BattleUnit" then
+            table.insert(list, { Entity = nil })
+            table.insert(list, { Entity = makeEntity("DyingUnit", { enable = true }), DeploymentOrder = nil })
+            table.insert(list, {
+                Entity = makeEntity("TeardownIsAlive", { enable = true, transform = { WorldPosition = Vector3(0, 0, 0) } }),
+                DeploymentOrder = 99,
+                MonsterId = "monster_shooter",
+                Faction = "PLAYER",
+                Level = 1,
+                Hp = 120,
+                MaxHp = 120,
+                IsAlive = function() error("attempt to compare number with nil") end,
+            })
+        end
+        return list
+    end
+    local units = deploy.units(ctx, "PLAYER")
+    assertEqual(#units, 1, "teardown units without numeric DeploymentOrder are ignored cleanly")
+end
+
+print("DEPLOYMENT_HELPER_SLICE_A_PASS")
+
+-- Slice 3c: execute the actual skills and rounds probes against the lowered TestBattleUI + harness.
+local function hasLog(needle)
+    for _, line in ipairs(_TEST_LOGS) do
+        if string.find(line, needle, 1, true) ~= nil then return true end
+    end
+    return false
+end
+
+do
+    _TEST_LOGS = {}
+    local h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+
+    local bar = makeEntity("SkillBar", { enable = false })
+    bar:AddChild(makeEntity("Aim4", { enable = false }))
+    local slot1Btn = bar:AddChild(makeEntity("Slot1", { enable = true, button = { Enable = true } }))
+    local slot4Btn = bar:AddChild(makeEntity("Slot4", { enable = true, button = { Enable = true } }))
+    local skillClicks = { slot1 = 0, slot4 = 0, confirmed = 0 }
+    slot1Btn:ConnectEvent(ButtonClickEvent, function() skillClicks.slot1 = skillClicks.slot1 + 1 end)
+    slot4Btn:ConnectEvent(ButtonClickEvent, function() skillClicks.slot4 = skillClicks.slot4 + 1 end)
+    _PlayerSkillInput = {
+        skillBar = bar,
+        ConfirmWorldPoint = function() skillClicks.confirmed = skillClicks.confirmed + 1 end,
+    }
+    _UtilLogic = { ServerElapsedSeconds = 100, ElapsedSeconds = 10 }
+    local slotStates = {
+        [1] = { status = "READY", count = "2", cooldownSource = "" },
+        [4] = { status = "READY", count = "3", cooldownSource = "" },
+    }
+    _PlayerSkillBarState = {
+        Decode = function() return slotStates end,
+        SlotView = function(_, _, slot) return slotStates[slot] end,
+    }
+    h.battle.SkillBarDefinition = "DEF"
+    h.battle.SkillBarDetails = "DET"
+    h.battle.HomeSkillState = "H"
+    h.battle.AwaySkillState = ""
+    function h.battle:SkillStateForProfile() return self.HomeSkillState end
+    function h.battle:ParticipantSide() return "" end
+
+    h.leaveCalled = false
+    function h.room:RequestLeave() h.leaveCalled = true end
+
+    local origGetChild = h.map.GetChildByName
+    function h.map:GetChildByName(targetName, recursive)
+        if targetName == "ViewAvatar_1" and h.battle.Phase == "BATTLE" then
+            return { EnabledInHierarchy = true }
+        end
+        return origGetChild(self, targetName, recursive)
+    end
+
+    local origReq = h.room.RequestDeployment
+    local startFrame = 0
+    function h.room:RequestDeployment(action, faction, monsterId, order, x, y)
+        origReq(self, action, faction, monsterId, order, x, y)
+        if action == "START" and h.battle.Phase == "BATTLE" then
+            bar:SetEnable(true)
+            startFrame = 0
+        end
+    end
+
+    wait = function()
+        _TestBattleUI:OnUpdate(0.05)
+        if h.battle.Phase == "BATTLE" then
+            startFrame = startFrame + 1
+            if startFrame == 1 then
+                -- Simulate field cast (slot 1)
+                slotStates[1] = { status = "COOLDOWN", count = "1", cooldownSource = "SKILL" }
+                slotStates[4] = { status = "COOLDOWN", count = "3", cooldownSource = "SHARED" }
+                for _, u in ipairs(h.units) do
+                    if u.Faction == "ENEMY" then u.Hp = 380 end
+                end
+            elseif startFrame == 2 then
+                slotStates[4] = { status = "READY", count = "3", cooldownSource = "" }
+                bar:GetChildByName("Aim4"):SetEnable(true)
+            elseif startFrame == 3 then
+                bar:GetChildByName("Aim4"):SetEnable(false)
+                slotStates[4] = { status = "COOLDOWN", count = "2", cooldownSource = "SKILL" }
+                for _, u in ipairs(h.units) do
+                    if u.Faction == "ENEMY" and u.Entity.TransformComponent.WorldPosition.y < 2 then
+                        u.Hp = 370
+                        u.SlowActive = true
+                    end
+                end
+            elseif startFrame == 4 then
+                slotStates[1] = { status = "READY", count = "1", cooldownSource = "" }
+            elseif startFrame == 5 then
+                slotStates[1] = { status = "EXHAUSTED", count = "0", cooldownSource = "SKILL" }
+            elseif startFrame == 6 then
+                h.battle.Phase = "RESULT"
+                h.battle.Result = "WIN"
+                h.battle.HomeSkillState = ""
+                bar:SetEnable(false)
+            end
+        end
+    end
+
+    _RUN_SKILLS_PROBE()
+    assertTrue(not hasLog("ERROR:"), "skills probe emitted no errors: " .. table.concat(_TEST_LOGS, " | "))
+    assertTrue(hasLog("[VRF][TestBattleSkillsProbe] FIELD_PASS"), "skills probe passed field cast")
+    assertTrue(hasLog("[VRF][TestBattleSkillsProbe] POINT_PASS"), "skills probe passed point slow")
+    assertTrue(hasLog("[VRF][TestBattleSkillsProbe] EXHAUSTED_PASS"), "skills probe passed exhausted cap")
+    assertTrue(hasLog("[VRF][TestBattleSkillsProbe] RESULT_PASS result=WIN"), "skills probe passed natural result")
+    assertTrue(h.leaveCalled, "skills probe clicked leave at end")
+    assertEqual(skillClicks.slot1, 2, "skills probe clicked Slot1 twice")
+    assertEqual(skillClicks.slot4, 1, "skills probe clicked Slot4 once")
+    assertEqual(skillClicks.confirmed, 1, "skills probe confirmed world point once")
+end
+
+do
+    local function runRoundsScenario(dropTankOnReplay)
+        _TEST_LOGS = {}
+        local h = makeHarness()
+        _LOAD_DEPLOYMENT_HELPER()
+
+        local bar = makeEntity("SkillBar", { enable = false })
+        bar:AddChild(makeEntity("Aim2", { enable = false }))
+        local slotStates = {
+            [1] = { status = "READY", count = "2" },
+            [2] = { status = "READY", count = "2" },
+        }
+        _UtilLogic = { ServerElapsedSeconds = 100, ElapsedSeconds = 10 }
+        _PlayerSkillBarState = {
+            Decode = function() return slotStates end,
+            SlotView = function(_, _, slot) return slotStates[slot] end,
+        }
+        _PlayerSkillInput = {
+            skillBar = bar,
+            Cast = function(_, slot)
+                if slot == 2 then bar:GetChildByName("Aim2"):SetEnable(true)
+                elseif slot == 1 then slotStates[1].count = "1" end
+            end,
+            ConfirmWorldPoint = function()
+                bar:GetChildByName("Aim2"):SetEnable(false)
+                slotStates[2].count = "1"
+                h.battle.HomeSkillState = "PENDING"
+            end,
+        }
+        h.battle.SkillBarDefinition = "DEF"
+        h.battle.SkillBarDetails = "DET"
+        h.battle.HomeSkillState = ""
+        function h.battle:SkillStateForProfile() return self.HomeSkillState end
+
+        local roundTick = 0
+        local battleRound = 0
+        local savedRoster = {}
+        local deployRpcCount = 0
+        local origReq = h.room.RequestDeployment
+        function h.room:RequestDeployment(action, faction, monsterId, order, x, y)
+            if action == "ADD" then deployRpcCount = deployRpcCount + 1 end
+            origReq(self, action, faction, monsterId, order, x, y)
+            if action == "START" and h.battle.Phase == "BATTLE" then
+                if #savedRoster == 0 then
+                    for _, u in ipairs(h.units) do
+                        local p = u.Entity.TransformComponent.WorldPosition
+                        savedRoster[#savedRoster + 1] = { faction = u.Faction, id = u.MonsterId, x = p.x, y = p.y, hp = u.MaxHp }
+                    end
+                end
+                bar:SetEnable(true)
+                battleRound = battleRound + 1
+                roundTick = 0
+            end
+        end
+
+        function h.room:RequestRoundAction(action, generation)
+            assertEqual(generation, h.battle.SessionGeneration, "round action uses current generation")
+            for _, u in ipairs(h.units) do u.Entity:Destroy() end
+            while #h.units > 0 do table.remove(h.units) end
+            h.battle.PlayerAlive = 0
+            h.battle.EnemyAlive = 0
+            for idx, entry in ipairs(savedRoster) do
+                if not (dropTankOnReplay and action == "REPLAY" and idx == #savedRoster) then
+                    origReq(self, "ADD", entry.faction, entry.id, 0, entry.x, entry.y)
+                end
+            end
+            slotStates[1] = { status = "READY", count = "2" }
+            slotStates[2] = { status = "READY", count = "2" }
+            h.battle.HomeSkillState = ""
+            h.battle.Result = ""
+            _BattleUIController.OwnResult = ""
+            h.battle.SessionGeneration = h.battle.SessionGeneration + 1
+            if action == "REPLAY" then
+                h.battle.Phase = "BATTLE"
+                bar:SetEnable(true)
+                roundTick = 0
+                battleRound = battleRound + 1
+            else
+                h.battle.Phase = "DEPLOYMENT"
+                bar:SetEnable(false)
+            end
+        end
+
+        wait = function(dt)
+            _UtilLogic.ElapsedSeconds = _UtilLogic.ElapsedSeconds + (dt or 0.05)
+            _TestBattleUI:OnUpdate(0.05)
+            if h.battle.Phase == "BATTLE" then
+                roundTick = roundTick + 1
+                if battleRound == 2 and roundTick >= 370 then
+                    for _, u in ipairs(h.units) do
+                        if u.Faction == "PLAYER" then u.Hp = 20 end
+                    end
+                    if roundTick >= 374 then
+                        h.battle.Phase = "RESULT"
+                        h.battle.Result = "LOSE"
+                        _BattleUIController.OwnResult = "LOSE"
+                        bar:SetEnable(false)
+                    end
+                elseif battleRound == 3 and roundTick >= 372 then
+                    h.battle.Phase = "RESULT"
+                    h.battle.Result = "LOSE"
+                    _BattleUIController.OwnResult = "LOSE"
+                    bar:SetEnable(false)
+                end
+            end
+        end
+
+        _RUN_ROUNDS_PROBE()
+        return deployRpcCount
+    end
+
+    local deployCalls = runRoundsScenario(false)
+    assertEqual(deployCalls, 3, "rounds probe deployed only the 3 initial actors once before round 1")
+    assertTrue(not hasLog("ERROR:"), "rounds probe emitted no errors: " .. table.concat(_TEST_LOGS, " | "))
+    assertTrue(hasLog("[VRF][TestBattleRoundsProbe] STOP_PASS"), "rounds probe passed STOP restore")
+    assertTrue(hasLog("[VRF][TestBattleRoundsProbe] PAST_STOP_DEADLINE"), "rounds probe passed stop deadline")
+    assertTrue(hasLog("[VRF][TestBattleRoundsProbe] PAST_RESULT_DEADLINE"), "rounds probe passed replay deadline")
+    assertTrue(hasLog("[VRF][TestBattleRoundsProbe] REPLAY_AND_EDIT_PASS"), "rounds probe passed replay and edit")
+
+    -- Story 8 negative check: if game fails to restore a unit on REPLAY, rounds probe fails instead of re-deploying.
+    runRoundsScenario(true)
+    assertTrue(hasLog("ERROR:[VRF][TestBattleRoundsProbe] FAIL"), "rounds probe detects broken replay restoration: " .. table.concat(_TEST_LOGS, " | "))
+end
+
+-- Execute actual test_battle_deployment_client_runtime_probe.lua (ENTER, INPUT, and BATTLE steps).
+do
+    _TEST_LOGS = {}
+    local h = makeHarness()
+    local lobbyClicked, testBattleClicked = false, false
+    local lobbyBtn = makeEntity("LobbyBtn", { enable = true, button = { Enable = true } })
+    local testBtn = makeEntity("TestBattleBtn", { enable = false, button = { Enable = true } })
+    lobbyBtn:ConnectEvent(ButtonClickEvent, function()
+        lobbyClicked = true
+        testBtn:SetEnable(true)
+    end)
+    testBtn:ConnectEvent(ButtonClickEvent, function()
+        testBattleClicked = true
+    end)
+    _GMPanel = {
+        lobbyButton = { Entity = lobbyBtn, Enable = true },
+        testBattleButton = { Entity = testBtn, Enable = true },
+    }
+    wait = function() _TestBattleUI:OnUpdate(0.05) end
+    _RUN_DEPLOYMENT_ENTER_PROBE()
+    assertTrue(lobbyClicked and testBattleClicked and hasLog("[VRF][TestBattleDeploymentProbe] ENTRY_REQUEST"),
+        "deployment ENTER clicks GM panel entry")
+
+    _TEST_LOGS = {}
+    h = makeHarness()
+    _LOAD_DEPLOYMENT_HELPER()
+    _AbsentResultUI = { Ui = function() return { EnabledInHierarchy = false } end }
+    local resultCaption = makeEntity("Caption", { enable = true, text = { Text = "測試結果" } })
+    local resultWin = makeEntity("ResultWindow", { enable = false })
+    resultWin:AddChild(resultCaption)
+    _BattleUIController.warResult = makeEntity("WarResult", { enable = false })
+    _BattleUIController.resultWindow = resultWin
+    local skillBar = makeEntity("SkillBar", { enable = false })
+    _PlayerSkillInput = { skillBar = skillBar }
+    h.leaveCalled = false
+    function h.room:RequestLeave() h.leaveCalled = true end
+
+    function h.battle:GetRectTileMapComponent()
+        return {
+            ToCellPosition = function(_, pos) return { x = math.floor(pos.x), y = math.floor(pos.y) } end,
+            GetTile = function(_, cell) return { IsCollidable = (cell.x == -15 or cell.y == -8) } end,
+        }
+    end
+    local origReq = h.room.RequestDeployment
+    function h.room:RequestDeployment(action, faction, monsterId, order, x, y)
+        if h.battle.Phase ~= "DEPLOYMENT" then return end
+        if action == "ADD" then
+            if monsterId == "not_a_monster" then self.DeploymentFeedback = "NO_MONSTER"; return end
+            if x < -14.75 or x > 14.75 or y < -7.75 or y > 7.75 then self.DeploymentFeedback = "OUT_OF_BOUNDS"; return end
+            if x == -15 or y <= -7.5 then self.DeploymentFeedback = "BLOCKED"; return end
+            for _, u in ipairs(h.units) do
+                local p = u.Entity.TransformComponent.WorldPosition
+                local dx, dy = p.x - x, p.y - y
+                if u.Faction == faction and dx * dx + dy * dy < 0.09 then
+                    self.DeploymentFeedback = "TOO_CLOSE"; return
+                end
+            end
+        elseif action == "MOVE" then
+            for _, u in ipairs(h.units) do
+                if u.DeploymentOrder ~= order and u.Faction == faction then
+                    local p = u.Entity.TransformComponent.WorldPosition
+                    local dx, dy = p.x - x, p.y - y
+                    if dx * dx + dy * dy < 0.09 then
+                        self.DeploymentFeedback = "TOO_CLOSE"; return
+                    end
+                end
+            end
+        end
+        origReq(self, action, faction, monsterId, order, x, y)
+    end
+
+    _RUN_DEPLOYMENT_INPUT_PROBE()
+    assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] INPUT_POINT"), "deployment INPUT emits screen target")
+    local preCtx = _TestBattleUI._T._probeDeployHelper.connect()
+    _TestBattleUI._T._probeDeployHelper.placeUnit(preCtx, "PLAYER", "monster_shooter", -3, 0)
+
+    local combatTick = 0
+    wait = function()
+        _TestBattleUI:OnUpdate(0.05)
+        if h.battle.Phase == "BATTLE" then
+            combatTick = combatTick + 1
+            for _, u in ipairs(h.units) do
+                if u.Faction == "PLAYER" then
+                    u.Entity.TransformComponent.WorldPosition.x = u.Entity.TransformComponent.WorldPosition.x + 0.15
+                    u.CurrentTargetName = "Unit_enemy"
+                    u.AttackSerial = (u.AttackSerial or 0) + 1
+                end
+            end
+            if combatTick >= 3 then
+                h.battle.Phase = "RESULT"
+                h.battle.Result = "WIN"
+                _BattleUIController.OwnResult = "WIN"
+            end
+        end
+    end
+    _RUN_DEPLOYMENT_BATTLE_PROBE()
+    assertTrue(not hasLog("ERROR:"), "deployment BATTLE probe emitted no errors: " .. table.concat(_TEST_LOGS, " | "))
+    assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] INPUT_PASS"), "deployment probe passed INPUT cleanup")
+    assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] EMPTY_PASS"), "deployment probe passed empty guards")
+    assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] EDIT_PASS"), "deployment probe passed card/move/remove edits")
+    assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] NATURAL_PASS result=WIN"), "deployment probe passed natural result")
+    assertTrue(h.leaveCalled, "deployment probe clicked leave at end")
+end
+
+print("ALL_TEST_BATTLE_PROBE_RULES_PASSED")
