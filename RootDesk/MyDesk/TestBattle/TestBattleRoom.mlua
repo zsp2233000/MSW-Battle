@@ -58,7 +58,9 @@ script TestBattleRoom extends Component
         if options == nil then return false end
         local catalog = {}
         for _, option in ipairs(options) do
-            table.insert(catalog, { id = option.monsterId, label = option.monsterName, portrait = option.standRuid })
+            table.insert(catalog, { id = option.monsterId, label = option.monsterName, portrait = option.standRuid,
+                attackRange = option.attackRange, attackRangeY = option.attackRangeY,
+                bodyOffsetX = option.bodyOffsetX, bodyOffsetY = option.bodyOffsetY })
         end
         self.DeploymentCatalog = _HttpService:JSONEncode(catalog)
         self._T.battleReady = true
@@ -209,9 +211,8 @@ script TestBattleRoom extends Component
             .. " phase=" .. battle.Phase .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
     end
 
-    @ExecSpace("ServerOnly")
     method string CheckDeploymentPoint(any battle, string faction, number x, number y, table others)
-        -- Check world coordinates against the actual tiles and the same mirrored zones as matched formations.
+        -- Predict on the client and validate again on the server against the room's actual tiles and mirrored zones.
         local tiles = battle:GetRectTileMapComponent()
         if not isvalid(tiles) then return "BLOCKED" end
         local check = _FormationMapLayout:CheckPlacement(x, y, others, "ARENA", tiles)

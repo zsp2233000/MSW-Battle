@@ -1,0 +1,123 @@
+@Logic
+script TestBattlePlacementPreview extends Logic
+
+    @ExecSpace("ClientOnly")
+    method void Hide()
+        -- Suppress visual-only previews over HUD and when no placement or move is armed.
+        if isvalid(self._T.ghost) and self._T.ghost.Enable then self._T.ghost:SetEnable(false) end
+        self:HideRange()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HideRange()
+        -- Hide stale range bars if a monster has no valid geometry to draw.
+        for _, bar in ipairs(self._T.bars or {}) do
+            if isvalid(bar) and bar.Enable then bar:SetEnable(false) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Clear()
+        -- Never carry previews across rooms, or keep them alive during combat.
+        if isvalid(self._T.ghost) then self._T.ghost:Destroy() end
+        for _, bar in ipairs(self._T.bars or {}) do
+            if isvalid(bar) then bar:Destroy() end
+        end
+        self._T.ghost = nil
+        self._T.bars = nil
+        self._T.map = nil
+        self._T.look = nil
+        self._T.spawnFailed = false
+        self._T.rangeFailed = false
+    end
+
+    @ExecSpace("ClientOnly")
+    method table DashPixels(number length, Color color)
+        -- Match the player editor's dashed outline: two opaque pixels, then one clear pixel.
+        local count = math.max(1, math.floor(length / 0.2 + 0.5)) * 3 + 2
+        local pixels = {}
+        local clear = Color(color.r, color.g, color.b, 0)
+        for index = 1, count do pixels[index] = index % 3 == 0 and clear or color end
+        return pixels
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Show(Entity map, table option, Vector3 position, boolean legal, boolean away)
+        -- Use the formation editor's local models, never a combat unit or an editable roster entry.
+        if self._T.map ~= map then
+            self:Clear()
+            self._T.map = map
+        end
+        if self._T.spawnFailed then return end
+        local ghost = self._T.ghost
+        if not isvalid(ghost) then
+            ghost = _SpawnService:SpawnByModelId("formationpreview", "TestBattlePlacementGhost", position, map)
+            if not isvalid(ghost) then
+                self._T.spawnFailed = true
+                return
+            end
+            self._T.ghost = ghost
+            ghost.SpriteRendererComponent.OrderInLayer = 18
+            log("[VRF][TestBattleDeploymentUI] field ghost created")
+        end
+        local sprite = ghost.SpriteRendererComponent
+        if sprite.SpriteRUID ~= option.portrait then sprite.SpriteRUID = option.portrait end
+        sprite.FlipX = away
+        sprite.Color = legal and Color(1, 1, 1, 0.55) or Color(1, 0.25, 0.25, 0.55)
+        ghost.TransformComponent.Position = position
+        if not ghost.Enable then ghost:SetEnable(true) end
+        self:ShowRange(map, option, position, away and -1 or 1)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ShowRange(Entity map, table option, Vector3 position, number facing)
+        -- Draw the same attack outline on valid and invalid ground; only the monster changes colour.
+        if self._T.rangeFailed then return end
+        if not option.attackRange or not option.attackRangeY or not option.bodyOffsetX or not option.bodyOffsetY
+            or option.attackRange <= 0 or option.attackRangeY <= 0 then
+            self:HideRange()
+            return
+        end
+        local rect = _AttackGeometry:Rectangle(position.x, position.y, option.bodyOffsetX, option.bodyOffsetY, facing, option.attackRange, option.attackRangeY)
+        local w, h = rect.w, rect.h
+        local bars = self._T.bars
+        if bars == nil then
+            bars = {}
+            self._T.bars = bars
+            for index = 1, 4 do
+                local bar = _SpawnService:SpawnByModelId("formationrangepreview", "TestBattleRangeGhost" .. tostring(index), position, map)
+                if not isvalid(bar) then
+                    for _, made in ipairs(bars) do if isvalid(made) then made:Destroy() end end
+                    self._T.bars = nil
+                    self._T.rangeFailed = true
+                    return
+                end
+                bars[index] = bar
+            end
+            log("[VRF][TestBattleDeploymentUI] field range created bars=" .. tostring(#bars))
+        end
+        local t = math.min(0.04, w / 4, h / 4)
+        local look = table.concat({ w, h }, ":")
+        if self._T.look ~= look then
+            self._T.look = look
+            local color = Color(0.35, 0.75, 1, 0.85)
+            local across, down = self:DashPixels(w, color), self:DashPixels(h - 2 * t, color)
+            for index, bar in ipairs(bars) do
+                if index <= 2 then
+                    bar.PixelRendererComponent:ResetWithColors(#across, 1, across)
+                    bar.TransformComponent.Scale = Vector3(w * 100 / #across, t * 100, 1)
+                else
+                    bar.PixelRendererComponent:ResetWithColors(1, #down, down)
+                    bar.TransformComponent.Scale = Vector3(t * 100, (h - 2 * t) / #down * 100, 1)
+                end
+            end
+        end
+        local px, py = rect.x, rect.y
+        local spots = { Vector3(px, py + (h - t) / 2, 0), Vector3(px, py - (h - t) / 2, 0),
+            Vector3(px - (w - t) / 2, py, 0), Vector3(px + (w - t) / 2, py, 0) }
+        for index, bar in ipairs(bars) do
+            bar.TransformComponent.Position = spots[index]
+            if not bar.Enable then bar:SetEnable(true) end
+        end
+    end
+end
