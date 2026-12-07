@@ -160,12 +160,17 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
   const catalog = require('./fixtures/zuoying_sprites.json');
   const verified = new Map(catalog.map(asset => [asset.id, asset]));
   const background = core(map, 'Background', 'BackgroundComponent');
-  assert.equal(background.Type, 1, 'the map uses a Maker background template');
-  assert.match(background.TemplateRUID, /^[a-f0-9]{32}$/);
-  assert.equal(background.ScrollRate, 0, 'the template does not scroll');
+  const lakeRuid = '907f0f4d150844769ef01d4a868e03e1';
+  assert.equal(background.Enable, false, 'disable the camera-fixed background');
   const sky = core(map, 'NativeDuskSky', 'SpriteRendererComponent');
-  assert.equal(verified.get(sky.SpriteRUID)?.category, 'background');
-  assert.equal(verified.get(sky.SpriteRUID)?.type, 'sprite');
+  assert.equal(sky.Enable, true);
+  assert.equal(sky.SpriteRUID, lakeRuid);
+  assert.ok(sky.OrderInLayer < core(map, 'BridgePlaza', 'SpriteRendererComponent').OrderInLayer);
+  const lakeTransform = core(map, 'NativeDuskSky', 'TransformComponent');
+  assert.equal(lakeTransform.Scale.x, lakeTransform.Scale.y, 'preserve the panorama aspect ratio');
+  for (const name of ['DuskCloudEast', 'DuskCloudHigh', 'DuskCloudWest', 'BanpingRidgeEast', 'BanpingRidgeWest', 'LakeColour']) {
+    assert.equal(core(map, name, 'SpriteRendererComponent').Enable, false, `${name} no longer overlays the panorama`);
+  }
   const byModelId = new Map([...categoryModels('MapObjects'), ...categoryModels('Terrain')]);
   const firstByRuid = new Map();
   const verifiedModels = new Set();
@@ -176,10 +181,11 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
   for (const entity of scenery) {
     const { SpriteRUID, SortingLayer } = core(map, entity.path, 'SpriteRendererComponent');
     assert.match(SpriteRUID, /^[a-f0-9]{32}$/, entity.path);
-    assert.equal(verified.get(SpriteRUID)?.type, 'sprite', `${entity.path} has an official static sprite`);
-    assert.match(verified.get(SpriteRUID).category, /^(background|foothold|object)$/);
     assert.match(entity.path, /^\/maps\/zuoying\/[^/]+$/, 'scenery is not nested in the tile container');
     assert.equal(SortingLayer, 'MapLayer0', entity.name);
+    if (entity.name === 'NativeDuskSky') continue; // Creator-uploaded panorama, not in the official asset catalog.
+    assert.equal(verified.get(SpriteRUID)?.type, 'sprite', `${entity.path} has an official static sprite`);
+    assert.match(verified.get(SpriteRUID).category, /^(background|foothold|object)$/);
     const first = firstByRuid.get(SpriteRUID);
     if (!first) firstByRuid.set(SpriteRUID, entity);
     else {
