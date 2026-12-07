@@ -237,7 +237,7 @@ script FactionWar extends Logic
                     log("[VRF][FactionWar] gate denied " .. origin .. " -> " .. destination)
                     -- A refusal inside a town the player no longer owns is also the moment to send them home.
                     _FactionWarLanding:Judge(userId, { kind = "CHECK", town = origin, board = towns })
-                elseif self:Move(player, destination) then
+                elseif self:MoveFrom(player, destination, origin) then
                     log("[VRF][FactionWar] gate " .. origin .. " -> " .. destination)
                 else
                     self:ReceiveTownNotice(origin, "暫時無法進入這座城鎮，請再試一次。", userId)
@@ -248,10 +248,19 @@ script FactionWar extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean Move(Entity player, string destination)
+        -- Non-gate transfers use the town's ordinary arrival point.
+        return self:MoveFrom(player, destination, "")
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean MoveFrom(Entity player, string destination, string origin)
+        -- A gate transfer arrives at the gate leading back to its origin.
         local map = _EntityService:GetEntityByPath("/maps/" .. destination)
         if not isvalid(map) then return false end
-        local arrival = map:GetChildByName("TownArrival")
+        local arrival = self:FindGate(destination, origin)
+        if not isvalid(arrival) then arrival = map:GetChildByName("TownArrival") end
         if not isvalid(arrival) then return false end
+        log("[VRF][FactionWar] arrival=" .. destination .. "/" .. arrival.Name)
         local movement = player.MovementComponent
         if isvalid(movement) then movement:Stop() end
         _TeleportService:TeleportToMapPosition(player, arrival.TransformComponent.WorldPosition, destination)
