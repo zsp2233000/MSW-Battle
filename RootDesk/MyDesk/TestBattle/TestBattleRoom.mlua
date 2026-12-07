@@ -1,0 +1,443 @@
+@Component
+script TestBattleRoom extends Component
+
+    property string SharedMemoryName = "TestBattle"
+    property integer MaxSessionReadAttempts = 5
+    @Sync property string OwnerUserId = ""
+    @Sync property string OwnerProfile = ""
+    @Sync property string SessionState = ""
+    @Sync property string OriginMap = ""
+    @Sync property string DeploymentCatalog = ""
+    @Sync property string DeploymentFeedback = ""
+
+    @ExecSpace("ServerOnly")
+    method void OnBeginPlay()
+        -- Bind this instance room exclusively to the authorized GM session metadata and prepare an empty BattleSession.
+        self._T.session = nil
+        self._T.leaving = false
+        self._T.reclaimed = false
+        self._T.sessionLoaded = false
+        self._T.loadingSession = false
+        self._T.battleReady = false
+        self._T.initialRoster = nil
+        self._T.ejectTimers = {}
+        self.OwnerUserId = ""
+        self.OwnerProfile = ""
+        self.OriginMap = ""
+        self.SessionState = ""
+        self.DeploymentCatalog = ""
+        self.DeploymentFeedback = ""
+        log("[VRF][TestBattleRoom] ready")
+        self:EnsureSessionLoaded()
+    end
+
+    @ExecSpace("ServerOnly")
+    method any SharedMemory()
+        -- Return the room-shared memory handle when available for cross-room session metadata.
+        local code, mem = _RoomService:GetSharedMemory(self.SharedMemoryName)
+        if code ~= SharedMemoryResultCode.OK then return nil end
+        return mem
+    end
+
+    @ExecSpace("ServerOnly")
+    method any GetBattleSession()
+        -- Locate this room's BattleSession component on the map root.
+        return self.Entity:GetComponent("script.BattleSession")
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean EnsureBattleReady()
+        -- Retry BattleSession initialization once both BattleSession and TestBattleRoom finish OnBeginPlay.
+        if self._T.battleReady == true then return true end
+        if self._T.session == nil or self._T.reclaimed == true then return false end
+        local battle = self:GetBattleSession()
+        if not isvalid(battle) then return false end
+        if battle.Phase == "CONFIG_ERROR" then return false end
+        if battle.SessionGeneration == 0 and not battle:InitializeTestBattle() then return false end
+        local options = battle:GetDeploymentOptions()
+        if options == nil then return false end
+        local catalog = {}
+        for _, option in ipairs(options) do
+            table.insert(catalog, { id = option.monsterId, label = option.monsterName, portrait = option.standRuid,
+                attackRange = option.attackRange, attackRangeY = option.attackRangeY,
+                bodyOffsetX = option.bodyOffsetX, bodyOffsetY = option.bodyOffsetY })
+        end
+        self.DeploymentCatalog = _HttpService:JSONEncode(catalog)
+        self._T.battleReady = true
+        log("[VRF][TestBattleDeployment] ready rows=" .. tostring(#catalog)
+            .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void EnsureSessionLoaded()
+        -- Guard HandleUserEnterEvent and RequestLeave against the GetVariableAndWait suspension window in OnBeginPlay.
+        if self._T.sessionLoaded == true then return end
+        if self._T.loadingSession == true then
+            for _ = 1, 200 do
+                wait(0.05)
+                if not self._T.loadingSession or self._T.sessionLoaded == true then return end
+            end
+            return
+        end
+        self._T.loadingSession = true
+        self._T.session = nil
+
+        if not _RoomService:IsInstanceRoom() then
+            self.SessionState = "UNAUTHORIZED"
+            self._T.sessionLoaded = true
+            self._T.loadingSession = false
+            return
+        end
+
+        local roomKey = _RoomService.RoomKey or ""
+        if roomKey == "" then
+            self.SessionState = "UNAUTHORIZED"
+            self._T.sessionLoaded = true
+            self._T.loadingSession = false
+            return
+        end
+
+        local session = self:LoadSession(roomKey)
+        if session == nil then
+            self.SessionState = "UNAUTHORIZED"
+            self._T.sessionLoaded = true
+            self._T.loadingSession = false
+            log("[VRF][TestBattleRoom] unauthorized room=" .. roomKey)
+            return
+        end
+
+        self._T.session = session
+        self.OwnerUserId = session.ownerUserId
+        self.OwnerProfile = session.ownerProfile
+        self.OriginMap = session.originMap
+        self:EnsureBattleReady()
+        self.SessionState = "READY"
+        self._T.sessionLoaded = true
+        self._T.loadingSession = false
+        log("[VRF][TestBattleRoom] ready room=" .. roomKey .. " session=" .. session.sessionId .. " owner=" .. session.ownerUserId .. " origin=" .. session.originMap)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnUpdate(number delta)
+        -- Finish BattleSession initialization on subsequent ticks if BattleSession was still starting during OnBeginPlay.
+        if self._T.battleReady == true or self._T.session == nil or self._T.reclaimed == true then return end
+        self:EnsureBattleReady()
+    end
+
+    @ExecSpace("ServerOnly")
+    method any LoadSession(string roomKey)
+        -- Read and validate room ownership metadata stored by TestBattleService in room-scoped shared memory.
+        local key = _TestBattleService:SessionKey(roomKey)
+        for attempt = 1, self.MaxSessionReadAttempts do
+            local mem = self:SharedMemory()
+            if mem ~= nil then
+                local result = mem:GetVariableAndWait(key)
+                if result ~= nil and result.Code == SharedMemoryResultCode.OK and result.Info ~= nil and result.Info.Value ~= "" then
+                    local data = _HttpService:JSONDecode(result.Info.Value)
+                    if type(data) == "table"
+                        and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
+                        and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
+                        and type(data.originMap) == "string" and data.originMap ~= "" then
+                        return {
+                            sessionId = data.sessionId or "",
+                            roomKey = data.roomKey or roomKey,
+                            ownerUserId = data.ownerUserId,
+                            ownerProfile = data.ownerProfile,
+                            originMap = data.originMap,
+                            originRoomKey = data.originRoomKey or "",
+                        }
+                    end
+                end
+            end
+            if attempt < self.MaxSessionReadAttempts then wait(0.05) end
+        end
+        return nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsAuthorizedUser(string userId)
+        -- Require the active instance room owner to match both recorded ownerUserId and live GM identity.
+        if self._T.session == nil or self._T.reclaimed == true then return false end
+        if userId ~= self._T.session.ownerUserId then return false end
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return false end
+        local profile = player.PlayerComponent.ProfileCode or ""
+        return _GMCommandService:IsGM(profile)
+    end
+
+    method boolean AllowsOwnerSkillAccess(Entity player)
+        -- The HUD uses replicated ownership; the server additionally requires this live instance's GM assignment.
+        if self.SessionState ~= "READY" and self.SessionState ~= "LEAVE_FAILED" then return false end
+        if not isvalid(player) or player.CurrentMap ~= self.Entity or not isvalid(player.PlayerComponent) then return false end
+        local identity = player.PlayerComponent
+        if self.OwnerUserId == "" or identity.UserId ~= self.OwnerUserId or identity.ProfileCode ~= self.OwnerProfile then return false end
+        if not self:IsServer() then return true end
+        return _RoomService:IsInstanceRoom() and self._T.battleReady == true and not self._T.leaving
+            and self._T.session ~= nil and self._T.session.roomKey == _RoomService.RoomKey and self:IsAuthorizedUser(identity.UserId)
+    end
+
+    @ExecSpace("Server")
+    method void RequestDeployment(string action, string faction, string monsterId, integer order, number x, number y)
+        -- Commands are scoped to the owning GM, this exact room and its deployment phase.
+        if action ~= "START" and action ~= "ADD" and action ~= "MOVE" and action ~= "REMOVE" then return end
+        local battle = self:BattleForOwner(senderUserId)
+        if not isvalid(battle) or not battle:IsDeploymentOpen() then return end
+
+        local status = self:ApplyDeployment(battle, action, faction, monsterId, order, x, y)
+        self.DeploymentFeedback = status
+        log("[VRF][TestBattleDeployment] action=" .. action .. " status=" .. status
+            .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
+    end
+
+    @ExecSpace("ServerOnly")
+    method any BattleForOwner(string userId)
+        -- Only the live GM owner, present in this exact room, can change the round or its configuration.
+        if not self._T.battleReady or not _RoomService:IsInstanceRoom() or self._T.leaving
+            or not self:IsAuthorizedUser(userId) or self._T.session.roomKey ~= _RoomService.RoomKey then return nil end
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.CurrentMap ~= self.Entity then return nil end
+        return self:GetBattleSession()
+    end
+
+    @ExecSpace("Server")
+    method void RequestRoundAction(string action, integer generation)
+        -- Apply only to the round shown when the GM clicked; never turn a stopped round into a result.
+        local battle = self:BattleForOwner(senderUserId)
+        if not isvalid(battle) or battle.SessionGeneration ~= generation or self._T.initialRoster == nil then return end
+        if not battle:RestoreTestRoster(self._T.initialRoster, action) then return end
+        self.DeploymentFeedback = action == "STOP" and "STOPPED" or ""
+        log("[VRF][TestBattleRound] action=" .. action .. " generation=" .. tostring(battle.SessionGeneration)
+            .. " phase=" .. battle.Phase .. " left=" .. tostring(battle.PlayerAlive) .. " right=" .. tostring(battle.EnemyAlive))
+    end
+
+    method string CheckDeploymentPoint(any battle, string faction, number x, number y, table others)
+        -- Predict on the client and validate again on the server against the room's actual tiles and mirrored zones.
+        local tiles = battle:GetRectTileMapComponent()
+        if not isvalid(tiles) then return "BLOCKED" end
+        local check = _FormationMapLayout:CheckPlacement(x, y, others, "ARENA", tiles)
+        if check.reason ~= "" then return check.reason end
+        local away = faction == "ENEMY"
+        local canonicalX = away and _FormationMapLayout:MirrorX(x) or x
+        if _FormationMapLayout:BattlePosition(canonicalX, y, away) == nil then return "NOT_DEPLOYABLE" end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string StartConfiguredBattle(any battle)
+        -- Freeze the validated identities and starting positions before combat moves or kills any unit.
+        local initial = {}
+        for _, faction in ipairs({ "PLAYER", "ENEMY" }) do
+            local entities = battle:GetLivingUnits(faction)
+            if #entities == 0 then return "EMPTY_TEAM" end
+            if #entities > battle.DeploymentMaxUnits then return "TEAM_FULL" end
+            local points = {}
+            for _, entity in ipairs(entities) do
+                local position = entity.TransformComponent.WorldPosition
+                local reason = self:CheckDeploymentPoint(battle, faction, position.x, position.y, points)
+                if reason ~= "" then return reason end
+                local unit = entity:GetComponent("script.BattleUnit")
+                local profile = isvalid(unit) and battle:GetMonsterProfile(unit.MonsterId) or nil
+                if profile == nil then return "NOT_READY" end
+                profile.Level = _MonsterProgression.DefaultLevel
+                table.insert(initial, { faction = faction, profile = profile, position = Vector3(position.x, position.y, position.z) })
+                table.insert(points, position)
+            end
+        end
+        if not battle:TryStartBattle() then return "NOT_READY" end
+        self._T.initialRoster = initial
+        return "STARTED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method string ApplyDeployment(any battle, string action, string faction, string monsterId, integer order, number x, number y)
+        -- Edit the real idle units; all stats come from the room's validated catalog, never the client.
+        if action == "START" then return self:StartConfiguredBattle(battle) end
+        if faction ~= "PLAYER" and faction ~= "ENEMY" then return "NOT_DEPLOYABLE" end
+        local entities = battle:GetLivingUnits(faction)
+        local selected = nil
+        local points = {}
+        for _, entity in ipairs(entities) do
+            ---@type BattleUnit
+            local unit = entity:GetComponent("script.BattleUnit")
+            if action ~= "ADD" and unit.DeploymentOrder == order then
+                selected = entity
+            else
+                table.insert(points, entity.TransformComponent.WorldPosition)
+            end
+        end
+        if action ~= "ADD" and not isvalid(selected) then return "NO_UNIT" end
+        if action == "REMOVE" then
+            return battle:RemoveDeploymentUnit(selected, faction) and "REMOVED" or "NO_UNIT"
+        end
+        if action == "ADD" and #entities >= battle.DeploymentMaxUnits then return "TEAM_FULL" end
+        -- Validate the native Float32 position that the unit will actually occupy.
+        if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
+        local destination = Vector3(x, y, 0)
+        local reason = self:CheckDeploymentPoint(battle, faction, destination.x, destination.y, points)
+        if reason ~= "" then return reason end
+        if action == "MOVE" then
+            local body = selected.KinematicbodyComponent
+            if not isvalid(body) then return "NOT_READY" end
+            body:SetWorldPosition(Vector2(destination.x, destination.y))
+            return "MOVED"
+        end
+        local profile = battle:GetMonsterProfile(monsterId)
+        if profile == nil then return "NO_MONSTER" end
+        profile.Level = _MonsterProgression.DefaultLevel
+        self._T.unitSerial = (self._T.unitSerial or 0) + 1
+        local entity = battle:SpawnConfiguredUnit(profile.ModelId, "TestUnit_" .. tostring(self._T.unitSerial),
+            faction, profile, destination)
+        if not isvalid(entity) then return "NOT_READY" end
+        return "ADDED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method void EjectUser(string userId)
+        -- Immediately remove unauthorized users or intruders from another GM's test room without touching room state.
+        self:ClearEjectTimer(userId)
+        local moved = _MatchTransfer:MoveToLobby(userId)
+        if moved then return end
+        self._T.ejectTimers[userId] = _TimerService:SetTimerOnce(function()
+            self._T.ejectTimers[userId] = nil
+            if isvalid(_UserService:GetUserEntityByUserId(userId)) then
+                _MatchTransfer:MoveToLobby(userId)
+            end
+        end, 0.25)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ClearEjectTimer(string userId)
+        -- Cancel pending ejection retries once an intruder leaves or disconnects.
+        if self._T.ejectTimers == nil then return end
+        local timerId = self._T.ejectTimers[userId]
+        if timerId ~= nil then
+            _TimerService:ClearTimer(timerId)
+            self._T.ejectTimers[userId] = nil
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserEnterEvent(UserEnterEvent event)
+        -- Admit only the owning GM of this test room; eject any intruder or non-GM immediately.
+        if not _RoomService:IsInstanceRoom() then return end
+        self:EnsureSessionLoaded()
+        if not self:IsAuthorizedUser(event.UserId) then
+            log("[VRF][TestBattleRoom] eject intruder user=" .. event.UserId)
+            self:EjectUser(event.UserId)
+            return
+        end
+        self:ClearEjectTimer(event.UserId)
+        self:EnsureBattleReady()
+        if not self._T.leaving then
+            self.SessionState = "READY"
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserLeaveEvent(UserLeaveEvent event)
+        -- Clean up intruder retry timers only; session reclaim waits for RequestLeave or room shutdown OnEndPlay.
+        self:ClearEjectTimer(event.UserId)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void WriteLobbyReturn(boolean active)
+        -- Mark or clear the one-shot lobby return exemption on both shared memory and the origin static room.
+        local session = self._T.session
+        if session == nil then return end
+        if active then self._T.lobbyReturnToken = _TestBattleService:LobbyReturnToken(session.sessionId) end
+        local token = self._T.lobbyReturnToken
+        local key = _TestBattleService:LobbyReturnKey(session.ownerUserId)
+        if key ~= "" then
+            if active then
+                _TestBattleService:WriteSharedVariable(key, token)
+            else
+                _TestBattleService:DeleteSharedVariable(key)
+            end
+        end
+        local originRoom = session.originRoomKey ~= "" and session.originRoomKey or (_RoomService.StaticRoomKey or "")
+        if originRoom ~= "" then
+            local evt = TestBattleReturnEvent()
+            evt.UserId = session.ownerUserId
+            evt.Token = token
+            evt.Action = active and "MARK" or "CLEAR"
+            _RoomService:RequestSendEventToRoomAndWait(evt, originRoom)
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReclaimSession()
+        -- Release shared-memory room ownership and reset transient BattleSession state once leaving finishes or room ends.
+        if self._T.reclaimed == true then return end
+        self._T.reclaimed = true
+        self._T.initialRoster = nil
+        local battle = self:GetBattleSession()
+        if isvalid(battle) then
+            if battle:IsBattleActive() then battle:AbortBattle("test room closed") end
+            battle:ResetRosterState()
+        end
+        local roomKey = (self._T.session ~= nil and self._T.session.roomKey) or (_RoomService.RoomKey or "")
+        if roomKey ~= "" then
+            local mem = self:SharedMemory()
+            if mem ~= nil then
+                mem:DeleteVariableAndWait(_TestBattleService:SessionKey(roomKey))
+            end
+        end
+        self.SessionState = "RECLAIMED"
+        log("[VRF][TestBattleRoom] reclaimed room=" .. roomKey)
+    end
+
+    @ExecSpace("Server")
+    method void RequestLeave()
+        -- Return the owning GM to formationlobby or their faction town/capital without modifying war or player saves.
+        local userId = senderUserId
+        if not _RoomService:IsInstanceRoom() or self._T.leaving == true or self._T.reclaimed == true then return end
+        self:EnsureSessionLoaded()
+        if self._T.leaving == true or not self:IsAuthorizedUser(userId) then return end
+
+        local session = self._T.session
+        local origin = session.originMap or "formationlobby"
+        self._T.leaving = true
+        self.SessionState = "LEAVING"
+
+        local moved = false
+        local destination = origin
+        if origin == "formationlobby" or not _FactionWar:IsTown(origin) then
+            destination = "formationlobby"
+            self:WriteLobbyReturn(true)
+            moved = _MatchTransfer:MoveToLobby(userId)
+            if not moved then
+                self:WriteLobbyReturn(false)
+            end
+        else
+            local landing = _FactionWarLanding:ResolveTownReturn(userId, session.ownerProfile, origin)
+            if landing ~= nil and landing.reliable and _FactionWar:IsTown(landing.destination) then
+                destination = landing.destination
+                moved = _MatchTransfer:MoveToTown(userId, destination)
+            end
+        end
+
+        if not moved then
+            self._T.leaving = false
+            self.SessionState = "LEAVE_FAILED"
+            log("[VRF][TestBattleRoom] leave failed user=" .. userId .. " destination=" .. destination)
+            return
+        end
+
+        log("[VRF][TestBattleRoom] leave user=" .. userId .. " origin=" .. origin .. " destination=" .. destination)
+        self:ReclaimSession()
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnEndPlay()
+        -- Clear all timers and ensure room metadata is reclaimed when the instance room shuts down.
+        for userId, timerId in pairs(self._T.ejectTimers or {}) do
+            _TimerService:ClearTimer(timerId)
+        end
+        self._T.ejectTimers = {}
+        self:ReclaimSession()
+    end
+
+end

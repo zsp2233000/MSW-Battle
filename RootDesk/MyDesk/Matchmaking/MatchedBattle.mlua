@@ -9,6 +9,7 @@ script MatchedBattle extends Component
     -- How long the settlement of a war result may take before the absent sides are told without it (#122).
     property number SettlementWatchSeconds = 30
     property table WarResultReceipt = {}
+    property table ExperienceResult = {}
 
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
@@ -20,6 +21,9 @@ script MatchedBattle extends Component
         self._T.interval = 0
         self._T.started = false
         self._T.published = false
+        self._T.settlements = {}
+        self._T.experienceSent = {}
+        self._T.experienceReport = nil
         self._T.seen = {}
         -- Per profile: WRITING while its absent result is being saved, WRITTEN once it stands (and was announced).
         self._T.absentWritten = {}
@@ -33,7 +37,10 @@ script MatchedBattle extends Component
     method void OnUpdate(number delta)
         -- Await both durable admissions, then let BattleSession own every combat step and outcome.
         local users = _UserService.UserEntities.Values
-        if #users == 0 then return end
+        if #users == 0 then
+            self:AbortIfRoomEmpty("")
+            if not self._T.started then return end
+        end
         self._T.elapsed = self._T.elapsed + delta
         self._T.interval = self._T.interval + delta
         if self._T.interval < 0.25 then return end
@@ -62,6 +69,7 @@ script MatchedBattle extends Component
         if battle.Phase == "RESULT" and battle.MatchKey == self._T.matchKey then self:TrackResultViewers(battle, users) end
         if battle.Phase == "RESULT" and battle.MatchKey == self._T.matchKey and not self._T.published then
             self._T.published = true
+            self:SettleExperience(battle)
             for _, user in ipairs(users) do
                 local profile = user.PlayerComponent.ProfileCode
                 local result = battle:ResultForProfile(profile)
@@ -77,7 +85,7 @@ script MatchedBattle extends Component
                     -- Do not show a pre-settlement return preview for a result that may have flipped a town.
                     war.towns = nil
                     self:RefreshWarResultBoard()
-                    self:PublishWarReceipts()
+                    self:PublishReceipts()
                     -- A side that never saw the result page is told about this settled result (#122).
                     self:WriteAbsentResults(battle, war)
                 end, self._T.epochs)
@@ -87,7 +95,7 @@ script MatchedBattle extends Component
                 self:WriteAbsentResults(battle, nil)
             end
         end
-        self:PublishWarReceipts()
+        self:PublishReceipts()
     end
 
     @ExecSpace("ServerOnly")
@@ -166,7 +174,10 @@ script MatchedBattle extends Component
         local homeUnits = admission.absent == "home" and absentUnits or _FormationHandoff:Roster(admission.homeTicket)
         local awayUnits = admission.absent == "away" and absentUnits
             or (admission.guard and _FactionWarGuard:Roster(admission.awayTown) or _FormationHandoff:Roster(admission.awayTicket))
-        self._T.started = homeUnits ~= nil and awayUnits ~= nil and battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
+        local guardAway = _FactionWarGuard:IsGuardProfile(admission.away)
+        self._T.started = homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
+            and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil)
+            and battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
         -- A war match carries the two towns it was queued for; a lobby match leaves them empty.
         self._T.homeTown = admission.homeTown
         self._T.awayTown = admission.awayTown
@@ -174,6 +185,9 @@ script MatchedBattle extends Component
         -- The stamp says how often each town had changed hands when this match was paired (nil: the match was not stamped).
         self._T.epochs = admission.epochs
         if admission.epochs ~= nil then log("[VRF][MatchedBattle] stamp home=" .. tostring(admission.epochs.home) .. " away=" .. tostring(admission.epochs.away)) end
+        if self._T.started then
+            battle:SetMatchHooks(function(userId) return _MatchFlow:IsOffline(userId) end, function() self:SettleExperience(battle) end)
+        end
         if admission.absent ~= nil then log("[VRF][MatchedBattle] absent side fielded side=" .. admission.absent .. " profile=" .. tostring(admission.absentProfile) .. " started=" .. tostring(self._T.started)) end
         if not self._T.started then self.AdmissionFailed = true end
     end
@@ -214,7 +228,7 @@ script MatchedBattle extends Component
         end
         self._T.war = war
         -- Deliver pending independently of storage or the combat/XP displays.
-        self:PublishWarReceipts()
+        self:PublishReceipts()
         for profile, side in pairs(war.profiles) do
             _FactionWar:ReadFaction(profile, function(faction)
                 if self._T.war == war then side.faction = faction end
@@ -224,15 +238,91 @@ script MatchedBattle extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void PublishWarReceipts()
+    method table GetExperienceResults()
+        -- Return detached settlement status and level changes, including departed participants.
+        local results = {}
+        for profile, operation in pairs(self._T.settlements or {}) do
+            local monsters = {}
+            for id, change in pairs(operation.monsters) do
+                monsters[id] = { gained = change.gained,
+                    before = { level = change.before.level, experience = change.before.experience },
+                    after = { level = change.after.level, experience = change.after.experience } }
+            end
+            results[profile] = { status = operation.status, matchId = operation.matchId, monsters = monsters }
+        end
+        return results
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SettleExperience(any battle)
+        if self._T.experienceReport ~= nil or battle.MatchKey == "" or battle.HomeProfile == "" or battle.AwayProfile == "" then return end
+        local report = battle:ResultReport()
+        if report == nil then return end
+        self._T.experienceReport = report
+        self._T.experienceSides = { [battle.HomeProfile] = "PLAYER", [battle.AwayProfile] = "ENEMY" }
+        local settlements = self._T.settlements
+        settlements[battle.HomeProfile] = _MonsterLevelStorage:Settle(battle.HomeProfile, battle.MatchKey, report.deaths.PLAYER)
+        if not _FactionWarGuard:IsGuardProfile(battle.AwayProfile) then
+            settlements[battle.AwayProfile] = _MonsterLevelStorage:Settle(battle.AwayProfile, battle.MatchKey, report.deaths.ENEMY)
+        else
+            log("[VRF][ResultExperience] guard profile skipped match=" .. battle.MatchKey)
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ExperienceReceipt(string profile, table operation)
+        local receipt = { matchId = operation.matchId, profile = profile, status = operation.status, monsters = {} }
+        if operation.status ~= "SAVED" then return receipt end
+        for _, row in ipairs(self._T.experienceReport.roster[self._T.experienceSides[profile]]) do
+            local change = operation.monsters[row.monsterId]
+            local beforeLevel = change ~= nil and change.before.level or row.level
+            local progress = change ~= nil and change.after or operation.levels[row.monsterId]
+                or { level = row.level, experience = 0 }
+            local entry = { monsterId = row.monsterId, name = row.name, ruid = row.ruid, level = progress.level,
+                experience = progress.experience, required = _MonsterProgression:RequiredExperience(progress.level),
+                gained = _MonsterProgression:RequiredExperience(beforeLevel) == 0 and 0 or (operation.deaths[row.monsterId] or 0) }
+            if row.base ~= nil then
+                entry.stats = _MonsterProgression:CalculateStats(row.base, progress.level)
+                if change ~= nil and change.after.level > change.before.level then
+                    entry.before = _MonsterProgression:CalculateStats(row.base, change.before.level)
+                    entry.before.level = change.before.level
+                    entry.after = _MonsterProgression:CalculateStats(row.base, change.after.level)
+                    entry.after.level = change.after.level
+                end
+            end
+            table.insert(receipt.monsters, entry)
+        end
+        return receipt
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveExperienceResult(table receipt)
+        -- Retain early targeted receipts until player/map synchronization catches up.
+        local player = _UserService.LocalPlayer
+        if isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode ~= "" and receipt.profile ~= player.PlayerComponent.ProfileCode then return end
+        local map = self.Entity.CurrentMap
+        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if isvalid(battle) and battle.MatchKey ~= "" and receipt.matchId ~= battle.MatchKey then return end
+        self.ExperienceResult = receipt
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PublishReceipts()
         -- New entities and explicitly re-armed retained entities get the current snapshot; unchanged receipts are not sent again.
         local war = self._T.war
-        if war == nil then return end
+        if war == nil and self._T.experienceReport == nil then return end
         local map = self.Entity.CurrentMap
         for _, user in ipairs(_UserService.UserEntities.Values) do
             if isvalid(user) and user.CurrentMap == map and isvalid(user.PlayerComponent) then
                 local profile, userId = user.PlayerComponent.ProfileCode, user.PlayerComponent.UserId
-                local side = war.profiles[profile]
+                local operation, prior = self._T.settlements[profile], self._T.experienceSent[profile]
+                if operation ~= nil and (prior == nil or prior.entity ~= user or prior.status ~= operation.status) then
+                    local receipt = self:ExperienceReceipt(profile, operation)
+                    self._T.experienceSent[profile] = { entity = user, status = operation.status }
+                    self:ReceiveExperienceResult(receipt, userId)
+                    log("[VRF][ResultExperience] sent profile=" .. profile .. " status=" .. receipt.status .. " count=" .. tostring(#receipt.monsters))
+                end
+                local side = war ~= nil and war.profiles[profile] or nil
                 if side ~= nil and _MatchFlow:Player(userId) == user then
                     local receipt = _FactionWarTownDocument:Summarize(side.origin, side.target, side.faction or "", war.outcome, war.towns)
                     if side.entity ~= user or side.status ~= receipt.status or side.destination ~= receipt.destination or side.originLost ~= receipt.originLost then
@@ -262,7 +352,7 @@ script MatchedBattle extends Component
                 self:RefreshWarResultBoard()
             elseif towns ~= nil then
                 war.towns = towns
-                self:PublishWarReceipts()
+                self:PublishReceipts()
             end
         end)
     end
@@ -281,16 +371,44 @@ script MatchedBattle extends Component
 
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
-    handler HandleWarResultReconnect(UserReconnectEvent event)
+    handler HandleResultReconnect(UserReconnectEvent event)
         local war = self._T.war
         local user = _UserService:GetUserEntityByUserId(event.UserId)
-        if war == nil or not isvalid(user) or not isvalid(user.PlayerComponent) then return end
-        local side = war.profiles[user.PlayerComponent.ProfileCode]
+        if not isvalid(user) or not isvalid(user.PlayerComponent) then return end
+        local profile = user.PlayerComponent.ProfileCode
+        if self._T.experienceSent[profile] ~= nil then
+            self._T.experienceSent[profile] = nil
+            log("[VRF][MatchedBattle] experience receipt re-armed user=" .. event.UserId)
+        end
+        local side = war ~= nil and war.profiles[profile] or nil
         if side ~= nil then side.entity = nil end
     end
 
     @ExecSpace("ServerOnly")
+    method void AbortIfRoomEmpty(string leavingUserId)
+        if not self._T.started then return end
+        local users = _UserService.UserEntities
+        local count = users.Count
+        if count > 0 and (count ~= 1 or leavingUserId == "" or not users:ContainsKey(leavingUserId)) then return end
+        local battle = self.Entity.CurrentMap:GetComponent("script.BattleSession")
+        if isvalid(battle) then battle:AbortBattle("ROOM_EMPTY") end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleMatchUserLeave(UserLeaveEvent event)
+        if event.UserId ~= nil then self:AbortIfRoomEmpty(event.UserId) end
+    end
+
+    @ExecSpace("ServerOnly")
     method void OnEndPlay()
+        local map = self.Entity.CurrentMap
+        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if isvalid(battle) then
+            battle:SetMatchHooks(nil, nil)
+            if self._T.started then battle:AbortBattle("ROOM_RECLAIMED") end
+        end
+        for _, operation in pairs(self._T.settlements or {}) do _MonsterLevelStorage:Finish(operation, "FAILED") end
         if self._T.watchdog ~= nil then _TimerService:ClearTimer(self._T.watchdog) self._T.watchdog = nil end
         if self._T.war ~= nil and not self._T.absentDone then
             log_error("[VRF][MatchedBattle] the room closed before the settlement of match=" .. tostring(self._T.matchKey) .. " answered; no absent result was written")

@@ -58,9 +58,9 @@ test('settlement passes the pairing stamp into the document and announces only a
 
 test('experience and the match result never wait for the town settlement', () => {
   const session = source('RootDesk/MyDesk/Combat/BattleSession.mlua');
-  assert.doesNotMatch(session, /_FactionWarAttack/, 'the battle session never asks the towns anything');
-  assert.match(session, /_MonsterLevelStorage:Settle\(self\.HomeProfile, self\.MatchKey, self\._T\.deaths\.PLAYER\)/, 'the dead units of the home side are credited when the result is produced');
-  assert.match(session, /_MonsterLevelStorage:Settle\(self\.AwayProfile, self\.MatchKey, self\._T\.deaths\.ENEMY\)/, 'and those of the away side');
+  assert.doesNotMatch(session, /_FactionWarAttack|_MonsterLevelStorage/, 'the battle session never asks the towns anything');
+  assert.match(body(battle(), 'SettleExperience'), /_MonsterLevelStorage:Settle\(battle\.HomeProfile, battle\.MatchKey, report\.deaths\.PLAYER\)/, 'the dead units of the home side are credited when the result is produced');
+  assert.match(body(battle(), 'SettleExperience'), /_MonsterLevelStorage:Settle\(battle\.AwayProfile, battle\.MatchKey, report\.deaths\.ENEMY\)/, 'and those of the away side');
   const update = body(battle(), 'OnUpdate');
   assert.ok(update.indexOf('PublishState(user.PlayerComponent.UserId, "RESULT_"') > -1 && update.indexOf('PublishState(user.PlayerComponent.UserId, "RESULT_"') < update.indexOf('_FactionWarAttack:Settle('),
     'every player is shown their win, loss or draw before the towns are touched');

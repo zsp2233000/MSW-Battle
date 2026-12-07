@@ -118,7 +118,7 @@ test('the result controller binds the window and the war rows by UUID, resizes t
   assert.match(layout, /anchoredPosition = Vector2\(base\.x, base\.y \+ extra \/ 2\)/, 'and moves up so the bottom edge stays');
   const update = /method void OnUpdate\(number delta\)([^]*?)\n\tend/.exec(script)?.[1] ?? '';
   const result = update.indexOf('self:SetResult(viewerResult)');
-  const hud = update.indexOf('self:SetEnabled(self.hud, phase ~= "CONFIG_ERROR" and self.OwnResult == "")');
+  const hud = update.indexOf('self:SetEnabled(self.hud, phase ~= "CONFIG_ERROR" and self.OwnResult == ""');
   assert.ok(result > -1 && hud > result, 'the HUD is decided after the result, and only without a result window');
   const warUI = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');
   assert.match(warUI, /property string TownNameHighlightHex = "#4DFEE7"/);

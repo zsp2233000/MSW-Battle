@@ -12,10 +12,10 @@ const INPUT = 'RootDesk/MyDesk/Combat/PlayerSkillInput.mlua';
 
 test('the two RPCs authorize only the sender and delegate to one server-only cast entry', () => {
   const session = source(SESSION);
-  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot\)/);
+  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot, integer generation\)/);
   const fieldRequest = body(session, 'RequestCastPlayerSkill');
   assert.match(fieldRequest, /self:TryCastPlayerSkillForUser\(senderUserId, slot\)/);
-  assert.match(fieldRequest, /if result ~= nil and result\.accepted == false then\s+self:ReceiveCastReply\(self\.MatchKey, 0, false, result\.reason, senderUserId\)/);
+  assert.match(fieldRequest, /if result ~= nil and result\.accepted == false then\s+self:ReceiveCastReply\(self:SkillRequestKey\(\), 0, false, result\.reason, senderUserId\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillForUser\(string userId, integer slot\)/);
   const sharedEntry = name => body(session, name).match(/return self:(\w+)\(userId, slot, /)?.[1];
   const common = sharedEntry('TryCastPlayerSkillForUser');
@@ -41,11 +41,12 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
   assert.match(body(source(SESSION), 'GetLivingUnits'), /record\.dead ~= true[^\n]*record\.unit:IsAlive\(\)/, 'only units that are alive when the skill hits');
 });
 
-test('skills load for matched battles only, a bad table stops the match like MonsterData does, and every end of a match drops the state', () => {
+test('matches and dedicated test battles load the same skill table, and ending combat drops skill state', () => {
   const session = source(SESSION);
-  const load = body(session, 'LoadRosterFromMap');
-  assert.match(load, /self\.RequireMatchedFormations and self:LoadPlayerSkills\(\) == false/);
+  const load = body(session, 'InitializeBattle');
+  assert.match(load, /if self\.RequireMatchedFormations then\s+if self:LoadPlayerSkills\(\) then/);
   assert.ok(load.indexOf('LoadMonsterData') < load.indexOf('LoadPlayerSkills'), 'after the monster table, whose effect offsets the skills use');
+  assert.match(body(session, 'InitializeTestBattle'), /self:LoadPlayerSkills\(\)/);
   const loader = body(session, 'LoadPlayerSkills');
   assert.match(loader, /catalog:Load\(self\.PlayerSkillDataSetName\) == false then return self:FailConfiguration\(catalog\.ErrorMessage\)/);
   assert.match(loader, /catalog:ResolveEffectOffsets\(self\._T\.monsterCatalog\)/);
@@ -84,18 +85,18 @@ test('the slot buttons and the number keys are one operation, and the bar shows 
     assert.match(keys, new RegExp(`KeyboardKey\\.Alpha${slot}[^\\n]*KeyboardKey\\.Keypad${slot}[^\\n]*self:Cast\\(${slot}\\)`), `the ${slot} key and its keypad key cast slot ${slot}`);
   }
   const cast = body(input, 'Cast');
-  assert.match(cast, /self:GetCastableSession\(\)/);
-  // Slot eligibility and the number of requests are exercised through PlayerSkillInput in player_skill_rules.lua.
+  assert.match(body(input, 'SendIntent'), /self:GetCastableSession\(\)/);
+  // Slot eligibility and the number of requests are exercised through PlayerSkillBarState in player_skill_rules.lua.
   assert.doesNotMatch(cast, /usesLeft|UsesLeft/, 'the press deducts nothing: the bar changes only when the server publishes');
   const gate = body(input, 'GetCastableSession');
-  for (const term of ['RequireMatchedFormations', 'session.Phase ~= "BATTLE"', 'session.Result ~= ""', 'ParticipantSide(player.PlayerComponent.ProfileCode) == ""']) {
+  for (const term of ['player.CurrentMap', 'session:IsBattleActive()', 'session:SkillSideForPlayer(player) == ""']) {
     assert.ok(gate.includes(term), `the client gate checks ${term}`);
   }
   assert.match(input, /ConnectEvent\(KeyDownEvent, self\.HandleKey\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(KeyDownEvent/, 'the key is released with the session');
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ButtonClickEvent/, 'and the buttons too');
   assert.match(body(input, 'OnUpdate'), /SetBarEnabled\(session ~= nil\)/);
-  assert.match(body(input, 'OnUpdate'), /self:Refresh\(session\)/);
+  assert.match(body(input, 'OnUpdate'), /self:Refresh\(session,/);
 });
 
 test('the authored bar is four equal touch-sized nested slots at the bottom with tray, aim banner and tooltip, only buttons take clicks, and the script points at the bar', () => {
@@ -141,14 +142,14 @@ test('the authored bar is four equal touch-sized nested slots at the bottom with
 
 test('the cast effect plays on the caster avatar of each viewer, and a missing effect changes nothing', () => {
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
-  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayCastEffect\(string profile, string effectRUID, number offsetX, number offsetY\)/);
+  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayCastEffect\(string profile, string effectRUID, number offsetX, number offsetY, integer generation\)/);
   const play = body(view, 'PlayCastEffect');
   assert.match(play, /effectRUID == ""[^\n]*then return end/, 'a blank RUID is skipped');
-  assert.match(play, /session:ParticipantSide\(profile\)/, 'the one side rule, never a comparison with the two profiles');
+  assert.match(play, /session:SkillSideForProfile\(profile\)/, 'cast effects follow the authorized caster side');
   assert.match(play, /self\._T\.avatars/, 'the avatar of this viewer, not the authoritative player');
   assert.match(play, /mine == "ENEMY" then screenX = -screenX/, 'the mirrored viewer sees the offset mirrored');
   assert.match(play, /_EffectService:PlayEffect\(effectRUID, record\.entity, Vector3\(origin\.x \+ screenX.*Vector3\(1, 1, 1\)/, 'upright and at full size where the avatar stands, not attached to a mirrored parent');
-  assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY\)/);
+  assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY, self\.SessionGeneration\)/);
 });
 
 test('the catalog recognizes every column of the skill table, including the optional pre-hit start', () => {
@@ -166,7 +167,7 @@ test('the existing Maker sync fields carry the skill bar snapshot and only the s
     assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
   }
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PublishSkillState\(/);
-  assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method void Refresh\(/);
+  assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method table Refresh\(/);
   // Side routing, resync, and HUD behavior are covered through the real Lua modules in player_skill_session_rules.lua.
 });
 
@@ -177,27 +178,26 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
     assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: aim glow behind button, icon, cover, then badges/labels, the countdown last`);
   }
   const input = source(INPUT);
-  const hide = body(input, 'SetBarEnabled');
-  assert.match(hide, /if not enabled then[^]*self\._T\.views = \{\}/, 'a press cannot use a hidden bar’s previous views');
+  // Match changes and hidden-bar input are covered through the public rules interface.
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
   const session = source(SESSION);
-  assert.match(body(session, 'PublishSkillState'), /ParticipantSide\(profile\)/, 'the side comes from the one place that knows it');
+  assert.match(body(session, 'PublishSkillState'), /SkillSideForProfile\(profile\)/, 'the snapshot goes to the caster side, not necessarily a match participant');
 });
 
 test('the point skill: the click belongs to the client, the judgement to the server, and both ask the one rule of the field', () => {
   const session = source(SESSION);
-  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial\)/);
+  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial, integer generation\)/);
   const request = body(session, 'RequestCastPlayerSkillAt');
   assert.match(request, /self:TryCastPlayerSkillAtForUser\(senderUserId, slot, x, y\)/, 'who casts is the sender, never an argument');
-  assert.match(request, /self:ReceiveCastReply\(self\.MatchKey, serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
+  assert.match(request, /self:ReceiveCastReply\(self:SkillRequestKey\(\), serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
   assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
   assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
   assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PlaySkillPointEffect/);
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
-  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY\)/);
+  assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY, integer generation\)/);
   assert.match(body(view, 'PlayPointEffect'), /_FormationMapLayout:MirrorX\(x\)/, 'the away viewer sees the point mirrored');
 
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
@@ -206,14 +206,14 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.doesNotMatch(body(caster, 'IsInsideCircle'), /Size|Bound|Collider|Sprite/, 'the picture never decides a hit');
 
   const input = source(INPUT);
-  const aim = source('RootDesk/MyDesk/Combat/PlayerSkillAim.mlua');
-  assert.match(body(aim, 'Preview'), /session:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
+  const rules = source('RootDesk/MyDesk/Combat/PlayerSkillBarState.mlua');
+  assert.match(body(rules, 'JudgePoint'), /battle\.session:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
   // Request count, timeout and stale replies are exercised through the Lua interfaces, not by pinning assignment order.
   const touch = body(input, 'HandleScreenTouch');
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
   assert.match(touch, /self:ConfirmWorldPoint\(world,/);
-  assert.match(body(input, 'ConfirmWorldPoint'), /session:RequestCastPlayerSkillAt\(action\.slot, action\.x, action\.y, action\.serial\)/);
+  assert.match(body(input, 'PresentResult'), /session:RequestCastPlayerSkillAt\(request\.slot, request\.x, request\.y, request\.serial, session\.SessionGeneration\)/);
   assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');
   const keys = body(input, 'HandleKey');

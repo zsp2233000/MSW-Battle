@@ -598,10 +598,9 @@ do
     check(#world.published == 0, "nothing is published before a cast")
     check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == true, "cast")
     check(#world.published == 1 and world.published[1].profile == "home", "an accepted cast publishes the caster's state once")
-    local snapshot = _PlayerSkillSlotSnapshot:Decode(definition, "", world.published[1].text)
-    local view = _PlayerSkillSlotSnapshot:SlotView(snapshot, 1, 1000.5)
+    local view = projectSkillBar(definition, "", world.published[1].text, 1000.5)[1]
     check(view.count == "1" and view.cooldownText == "14" and view.cooldownSource == "SKILL", "one use gone, ready after the individual 14 s")
-    check(_PlayerSkillSlotSnapshot:SlotView(snapshot, 1, 1014).status == "READY", "the wait ends at the published deadline")
+    check(projectSkillBar(definition, "", world.published[1].text, 1014)[1].status == "READY", "the wait ends at the published deadline")
     caster:Advance(0.5)
     _UtilLogic.ServerElapsedSeconds = 1000.5
     check(caster:CastForParticipant(homeParticipant, 1, nil).accepted == false, "the shared second refuses an immediate second press")
@@ -628,9 +627,9 @@ do
     end
     check(#world.published == 2 and world.published[2].profile == "home", "a drift of seconds publishes the corrected state once")
     local definition = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition
-    local updated = _PlayerSkillSlotSnapshot:Decode(definition, "", world.published[2].text)
-    check(_PlayerSkillSlotSnapshot:SlotView(updated, 1, 1015).status == "COOLDOWN"
-        and _PlayerSkillSlotSnapshot:SlotView(updated, 1, 1016).status == "READY", "resync moves the deadline by two seconds")
+    local text = world.published[2].text
+    check(projectSkillBar(definition, "", text, 1015)[1].status == "COOLDOWN"
+        and projectSkillBar(definition, "", text, 1016)[1].status == "READY", "resync moves the deadline by two seconds")
     for _ = 1, 180 do
         _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
         caster:Advance(1 / 60)
@@ -700,9 +699,8 @@ end
 
 -- BAR VIEW: one slot as the client shows it, from the published texts and the server clock.
 do
-    local module = _PlayerSkillSlotSnapshot
     local def = "1\t天怒\ticonA\t2\t1\n3\t\t\t1\t1\n4\t點選技\t\t2\t0"
-    local function view(slot, stateText, now) return module:SlotView(module:Decode(def, "", stateText), slot, now) end
+    local function view(slot, stateText, now) return projectSkillBar(def, "", stateText, now)[slot] end
     local ready = view(1, "", 100)
     check(ready.hasSkill and ready.key == "1" and ready.name == "天怒" and ready.icon == "iconA", "a ready slot shows key, name and icon")
     check(ready.status == "READY" and ready.count == "2" and ready.cooldownText == "", "full uses and no wait when nothing was cast")
@@ -716,226 +714,125 @@ do
     check(individual.cooldownSource == "SKILL" and individual.maskFill == 0.5, "an explicit short individual cooldown stays individual even before its state row")
     local spent = view(1, "1\t0\t114", 100)
     check(spent.status == "EXHAUSTED" and spent.count == "0" and spent.cooldownText == "" and spent.exhaustedText == "用完", "no uses: marked as used up with no countdown")
-    check(spent.canRequest == false and cooling.canRequest == true and ready.canRequest == true, "a used-up slot cannot send; a cooling one is left to the server")
     local blank = view(3, "", 100)
-    check(blank.name == "技能 3" and blank.icon == "" and blank.key == "3" and blank.status == "READY" and blank.canRequest == true, "an empty name and icon keep the key and show the fallback name")
+    check(blank.name == "技能 3" and blank.icon == "" and blank.key == "3" and blank.status == "READY", "an empty name and icon keep the key and show the fallback name")
     local none = view(2, "", 100)
-    check(none.hasSkill == false and none.canRequest == false, "a slot with no skill is empty and casts nothing")
+    check(none.hasSkill == false and none.status == "EMPTY", "a slot with no skill is empty and casts nothing")
     check(view(1, "garbage", 100).status == "READY", "an unreadable state falls back to the full definition")
     check(ready.mask == "" and cooling.mask == "DARK" and spent.mask == "GRAY" and none.mask == "", "a cooling slot is covered dark, a used-up one grey, a ready or empty one not at all")
     local locked = view(4, "", 100)
-    check(locked.hasSkill and locked.name == "點選技" and locked.status == "UNAVAILABLE" and locked.canRequest == false and locked.mask == "GRAY" and locked.cooldownText == "", "a skill that is not built shows but sends nothing")
+    check(locked.hasSkill and locked.name == "點選技" and locked.status == "UNAVAILABLE" and locked.mask == "GRAY" and locked.cooldownText == "", "a skill that is not built shows but sends nothing")
 end
 
--- AIM (#137): the point skill's aiming as the client keeps it. The server is the one that decides; this is only the state of the pointing and what the cursor shows.
+-- Exercise the HUD's three entry points, with no fake UI or access to private state.
 do
-    local aimFlow = instance(_PlayerSkillAim)
-    local def = "1\t天怒\ticonA\t2\t1\tFIELD\t0\n4\t高空箭\t\t3\t1\tPOINT\t1.6\n2\t舊技\t\t2\t1"
-    local function views(stateText, now)
-        local snapshot = _PlayerSkillSlotSnapshot:Decode(def, "", stateText)
-        local shown = {}
-        for slot = 1, 4 do shown[slot] = _PlayerSkillSlotSnapshot:SlotView(snapshot, slot, now) end
-        return shown
-    end
-    check(not views("", 100)[2].aims and views("", 100)[2].radius == 0, "a legacy definition defaults to a field skill with no radius")
-    check(views("", 100)[4].aims == true and views("", 100)[1].aims == false, "a point skill is a slot that aims")
-    check(views("", 100)[4].radius == 1.6, "and its slot carries the radius the ring is drawn with")
-
-    -- What the cursor shows: nothing over the HUD, the ring over the field, red where the field's rule refuses the centre.
-    local calls = {}
-    local session = { MatchKey = "match-1", CheckSkillPoint = function(_, x, y)
-        table.insert(calls, { x = x, y = y })
+    local model = newSkillBarState()
+    local calls = 0
+    local session = { CheckSkillPoint = function(_, x, y)
+        calls = calls + 1
         if x < 0 then return "OUT_OF_BOUNDS" end
         if x == 2.5 then return "BLOCKED" end
         return ""
     end }
-    local over = aimFlow:Preview(session, "PLAYER", Vector2(3, 1), true)
-    check(over.shown == false and over.valid == false and #calls == 0, "over the HUD the ring is hidden and the field is not asked")
-    local good = aimFlow:Preview(session, "PLAYER", Vector2(3, 1), false)
-    check(good.shown and good.valid and good.x == 3 and good.y == 1 and good.shownX == 3 and good.shownY == 1, "over legal ground the ring shows, legal")
-    local outside = aimFlow:Preview(session, "PLAYER", Vector2(-1, 0), false)
-    check(outside.shown and outside.valid == false and outside.reason == "OUT_OF_BOUNDS", "outside the field the ring shows, red")
-    check(aimFlow:Preview(session, "PLAYER", Vector2(2.5, 1), false).valid == false, "an obstacle is red as well")
-    local mirrored = aimFlow:Preview(session, "ENEMY", Vector2(-2, 1), false)
-    check(calls[#calls].x == 3 and calls[#calls].y == 1, "the away viewer's cursor is asked of the field at the turned-back point")
-    check(mirrored.shown and mirrored.valid and mirrored.x == 3 and mirrored.shownX == -2, "and the ring stays where the viewer sees the cursor")
-
-    -- The pointing: a slot that aims starts it, any other available slot sends at once, and nothing is sent until the field is clicked.
-    local bar = views("", 100)
-    local function aim() return aimFlow:View() end
-    local function press(slot)
-        local view = bar[slot]
-        return aimFlow:PressSlot(session, slot, view, view.status == "READY", 0)
+    local key, faction, state, now, serverNow = "first", "PLAYER", "", 0, 100
+    local function battle()
+        return { session = session, matchKey = key, faction = faction, state = state,
+            definition = "1\tField\t\t2\t1\tFIELD\t0\n2\tLegacy\t\t2\t1\n4\tPoint\t\t3\t1\tPOINT\t1.6",
+            details = "4\t15\t14\tKNOCKBACK\t0.8\t0" }
     end
-    check(aim().mode == "NONE", "nothing is being aimed at the start")
-    local pressed = press(4)
-    check(pressed.kind == "AIM" and aim().mode == "AIMING" and aim().slot == 4, "pressing the point skill starts aiming at it")
-    check(press(4).kind == "IGNORE" and aim().mode == "AIMING", "pressing it again changes nothing")
-    check(aimFlow:Cancel(session, 10.1) == true and aim().mode == "NONE", "Esc or the right button cancels the aiming")
-    check(aimFlow:Cancel(session, 10.1) == false, "and has nothing to cancel the second time")
+    local function frame(pointer)
+        return model:Sync(battle(), now, serverNow, 4, pointer ~= nil and function() return pointer end or nil)
+    end
+    local function press(slot) return model:Intent(battle(), { kind = "PRESS", slot = slot }, now, serverNow) end
+    local function cancel() return model:Intent(battle(), { kind = "CANCEL" }, now, serverNow) end
+    local function confirm(x, overUi)
+        return model:Intent(battle(), { kind = "CONFIRM", x = x, y = 1, overUi = overUi }, now, serverNow).request
+    end
+    local function reply(serial, reason, matchKey, origin)
+        return model:Reply(battle(), { origin = origin or session, matchKey = matchKey or key,
+            serial = serial, accepted = reason == "", reason = reason }, now)
+    end
+
+    check(not press(4).playClick, "an undrawn slot does not respond")
+    local initial = frame()
+    check(initial.aim.mode == "NONE" and not initial.bar.slots[2].aims, "a legacy slot defaults to field")
+    local area = initial.bar.slots[4]
+    check(area.aims and area.radius == 1.6 and area.detail.primary == 0.8, "point preview and tooltip have their published facts")
+    area.detail.primary = 99
+    check(frame().bar.slots[4].detail.primary == 0.8, "a caller cannot change the decoded facts")
+    check(press(4).playClick and frame().aim.slot == 4 and frame().aim.mode == "AIMING", "a point slot enters aim")
+    check(not press(4).playClick and not press(3).request, "reselecting or pressing an empty slot has no effect")
+    local overUi = frame({ x = 3, y = 1, overUi = true }).aim.point
+    check(not overUi.shown and calls == 0, "the ring is hidden over the HUD and the field is not checked")
+    check(not confirm(3, true) and not confirm(-1) and not confirm(2.5), "HUD, out-of-bounds and blocked points do not send")
+    local blockedPoint = frame({ x = 2.5, y = 1 }).aim.point
+    check(blockedPoint.shown and not blockedPoint.valid and blockedPoint.reason == "BLOCKED", "the blocked centre still previews")
+    faction = "ENEMY"
+    local mirrored = frame({ x = -2, y = 1 }).aim.point
+    check(mirrored.shown and mirrored.valid and mirrored.shownX == -2 and mirrored.x == 3, "away preview renders at the cursor but validates the unmirrored point")
+    local first = confirm(-2)
+    check(first.slot == 4 and first.x == 3 and first.y == 1 and first.serial == 1, "confirmation sends the same point exactly once")
+    check(not confirm(-2) and not press(1).request and not cancel().playClick, "a pending confirmation blocks another click, cast, or cancel")
+    check(not reply(first.serial, "BAD_POINT", "old").rejection and not reply(first.serial, "BAD_POINT", nil, {}).rejection
+        and not reply(first.serial + 1, "BAD_POINT").rejection and frame().aim.mode == "CONFIRMING",
+        "wrong match, origin or serial cannot close or flash the selection")
+    local refusal = reply(first.serial, "BAD_POINT").rejection
+    check(refusal.slot == 4 and refusal.reason == "BAD_POINT" and frame().aim.mode == "NONE", "matching refusal closes and flashes the confirmed slot")
     press(4)
-    local cast = press(1)
-    check(cast.kind == "CAST_FIELD" and cast.slot == 1 and aim().mode == "NONE", "the field skill's key closes the aiming and sends at once")
-    check(press(1).kind == "CAST_FIELD" and aim().mode == "NONE", "and sends at once when nothing was being aimed at")
-    check(press(3).kind == "IGNORE", "an empty slot does nothing")
-    bar = views("4\t0\t0", 100)
-    local emptyUses = press(4)
-    check(emptyUses.kind == "REJECT" and emptyUses.reason == "NO_USES" and aim().mode == "NONE", "a used-up point skill only shows refusal feedback")
-    -- Only an available field skill closes the aiming: one still cooling would only be refused, so it leaves the pointing alone; with nothing aimed it still goes to the server.
-    bar = views("1\t1\t114", 100)
+    check(not reply(first.serial, "BAD_POINT").rejection and frame().aim.mode == "AIMING", "an old reply does not touch a fresh selection")
+    local second = confirm(-2)
+    now = 2
+    check(frame().aim.mode == "CONFIRMING", "the timeout boundary still permits a reply")
+    now = 2.01
+    check(not reply(second.serial, "BAD_POINT").rejection and frame().aim.mode == "NONE", "late replies are ignored even before the next frame")
+    check(press(4).playClick and cancel().playClick and not cancel().playClick, "only an unsent selection can be cancelled")
+
+    faction = "PLAYER"
+    frame()
     press(4)
-    check(press(1).kind == "IGNORE" and aim().mode == "AIMING" and aim().slot == 4, "a field skill that is still cooling leaves the aiming alone")
-    aimFlow:Cancel(session, 10.1)
-    check(press(1).kind == "CAST_FIELD", "with nothing aimed, a press a hair early still goes to the server")
-    bar = views("", 100)
-
-    -- The click: only on legal ground and only off the HUD; the others change nothing and keep the aiming.
+    local cooling = "1\t1\t114\nD\t1\t14\tSKILL"
+    state = cooling
+    local blocked = press(1)
+    check(not blocked.request and blocked.bar.slots[1].status == "COOLDOWN", "a fresh cooldown keeps aim and immediately updates the ready-looking slot")
+    state = "1\t1\t0"
+    check(not press(1).request, "a clear before redraw cannot interrupt aim while the HUD still shows cooldown")
+    state, serverNow = cooling, 115
+    check(not press(1).request, "an elapsed deadline cannot override the drawn cooldown")
+    local syncing = frame().bar.slots[1]
+    check(syncing.status == "SYNCING" and syncing.displayCooldownText == "同步中" and not press(1).request,
+        "the elapsed deadline shows SYNCING while aiming and still blocks the field skill")
+    cancel()
+    local cancelled = frame().bar.slots[1]
+    check(cancelled.status == "READY" and not cancelled.flashReady, "cancel before authoritative clear does not flash")
     press(4)
-    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), true, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on the HUD sends nothing and keeps aiming")
-    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(-1, 0), false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click outside the field sends nothing and keeps aiming")
-    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(2.5, 1), false, 10).kind == "IGNORE" and aim().mode == "AIMING", "a click on an obstacle sends nothing and keeps aiming")
-    local sent = aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), false, 10)
-    check(sent.kind == "SEND" and sent.slot == 4 and sent.x == 3 and sent.y == 1 and sent.serial == 1, "a click on legal ground sends the field point with a serial")
-    check(aim().mode == "CONFIRMING", "and waits for the server's word")
-    check(aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), false, 10.1).kind == "IGNORE", "a second click while waiting sends nothing")
-    check(press(1).kind == "IGNORE" and aimFlow:Cancel(session, 10.1) == false and aim().mode == "CONFIRMING", "nor does a key, nor a cancel")
+    check(press(1).bar.slots[1].status == "SYNCING", "a ready-looking elapsed slot acknowledges the wait immediately")
+    state = "1\t1\t0"
+    check(not press(1).request, "the authoritative clear still needs to be drawn")
+    check(frame().bar.slots[1].flashReady and not frame().bar.slots[1].flashReady, "clearing SYNCING flashes for one projection")
+    check(press(1).request.slot == 1 and frame().aim.mode == "NONE", "a drawn and currently ready field slot replaces aim")
+    check(not reply(0, "SKILL_COOLDOWN", "old").rejection and reply(0, "SKILL_COOLDOWN").rejection.slot == 1,
+        "only the current field refusal routes to the last sent field slot")
+    state = "1\t1\t129\nD\t1\t14\tSKILL\n4\t0\t0"
+    check(press(1).request.slot == 1 and press(4).rejection.reason == "NO_USES",
+        "idle cooldown defers to the server, exhausted skills refuse locally")
 
-    -- The server's word: only the answer to the confirmation in flight, from the match it was sent in, counts.
-    aimFlow:Reply(session, "match-1", 7, false, "BAD_POINT", 10.2)
-    check(aim().mode == "CONFIRMING", "an answer to another confirmation is ignored")
-    aimFlow:Reply(session, "old-match", 1, false, "NOT_BATTLE", 10.2)
-    check(aim().mode == "CONFIRMING", "so is an answer from another match")
-    aimFlow:Reply(session, "match-1", 1, true, "", 10.2)
-    check(aim().mode == "NONE", "the accepted answer ends the pointing")
-    aimFlow:Reply(session, "match-1", 1, false, "NOT_BATTLE", 10.2)
-    check(aim().mode == "NONE", "an answer that arrives with nothing in flight never opens the pointing again")
+    state = ""
     press(4)
-    aimFlow:Reply(session, "match-1", 1, false, "BAD_POINT", 10.2)
-    check(aim().mode == "AIMING", "an old answer does not touch a new pointing either")
-    local second = aimFlow:ConfirmAt(session, "PLAYER", Vector2(3, 1), false, 20)
-    check(second.kind == "SEND" and second.serial == 2, "the next confirmation has the next serial")
-    local rejected = aimFlow:Reply(session, "match-1", second.serial, false, "BAD_POINT", 20.1)
-    check(rejected.kind == "REJECT" and rejected.slot == 4 and rejected.reason == "BAD_POINT" and aim().mode == "NONE",
-        "a refusal leaves aim, with slot and reason for the HUD")
-    check(press(4).kind == "AIM", "and it can")
-    check(aimFlow:ConfirmAt(session, "ENEMY", Vector2(-2, 1), false, 30).x == 3, "the away viewer's click is sent at the turned-back field point")
-
-    -- A word that never comes does not hold the pointing for ever.
-    aimFlow:Advance(session, 31.9)
-    check(aim().mode == "CONFIRMING", "inside the wait nothing changes")
-    aimFlow:Advance(session, 32.1)
-    check(aim().mode == "NONE", "after the wait the pointing is released")
-
-    -- Leaving the battle, or a new match, ends whatever was being pointed at.
+    local epoch = frame().bar.epoch
+    key = "second"
+    check(not confirm(3) and not press(1).request, "events before a new frame cannot use old match state")
+    local nextFrame = frame()
+    check(nextFrame.aim.mode == "NONE" and nextFrame.bar.epoch ~= epoch, "new match retires selection and drawn facts")
     press(4)
-    aimFlow:Advance(session, 33)
-    check(aim().mode == "AIMING", "the same match keeps it")
-    session.MatchKey = "match-2"
-    aimFlow:Advance(session, 34)
-    check(aim().mode == "NONE", "another match drops it")
+    local third = confirm(3)
+    check(third.serial > second.serial, "serials are unique across matches")
+    reply(third.serial, "")
+    check(frame().aim.mode == "NONE", "a matching acceptance releases confirmation")
     press(4)
-    aimFlow:Advance(nil, 35)
-    check(aim().mode == "NONE", "leaving the battle drops it")
-end
-
--- Drive the actual client inputs and observe requests at the BattleSession boundary, not at private aim fields.
-do
-    local input = instance(_PlayerSkillInput)
-    input._T.partsReady, input._T.parts, input._T.views, input._T.shown = true, {}, {}, {}
-    local requests = {}
-    local session = {
-        RequireMatchedFormations = true, Phase = "BATTLE", Result = "", MatchKey = "leaving",
-        SkillBarDefinition = "1\tField\t\t2\t1\tFIELD\t0\n4\tPoint\t\t3\t1\tPOINT\t1.6",
-        SkillStateForProfile = function(self) return self.SkillState or "" end,
-        ParticipantSide = function() return "PLAYER" end,
-        CheckSkillPoint = function() return "" end,
-        RequestCastPlayerSkillAt = function(self, slot, x, y, serial)
-            table.insert(requests, { match = self.MatchKey, slot = slot, x = x, y = y, serial = serial })
-        end,
-        RequestCastPlayerSkill = function(self, slot) table.insert(requests, { match = self.MatchKey, slot = slot }) end,
-    }
-    _UserService = { LocalPlayer = { PlayerComponent = { ProfileCode = "home" }, CurrentMap = { GetComponent = function() return session end } } }
-    _InputService = { IsPointerOverUI = function() return false end }
-    _UILogic = { ScreenToWorldPosition = function(_, screen) return screen end }
-    local touch = { TouchId = 1, TouchPoint = { x = 3, y = 1 } }
-
-    _PlayerSkillAim:Reset()
-    _UtilLogic.ElapsedSeconds = 100
-    input:Refresh(session)
-    input:Cast(4)
-    -- Sync can change the match before the frame loop. A click must not send the old selection to the new match.
-    session.MatchKey = "arriving"
-    input:HandleScreenTouch(touch)
-    check(#requests == 0, "a click before the next HUD frame cannot send the previous match's selection")
-    input:Cast(1)
-    check(#requests == 0, "a press before the new HUD frame cannot act on the previous match's slot")
-
-    local feedback = {}
-    input.TriggerRejectFeedback = function(_, slot, reason) table.insert(feedback, { slot = slot, reason = reason }) end
-    input:Refresh(session)
-    input:Cast(1)
-    check(#requests == 1 and requests[1].slot == 1 and requests[1].match == "arriving", "a drawn field slot sends to the current match")
-    input:OnCastReply(session, "leaving", 0, false, "NOT_BATTLE")
-    check(#feedback == 0, "a late field reply cannot flash the new match's slot")
-    input:OnCastReply(session, "arriving", 0, false, "SKILL_COOLDOWN")
-    check(#feedback == 1 and feedback[1].slot == 1 and feedback[1].reason == "SKILL_COOLDOWN", "the current field refusal still flashes")
-
-    input:Cast(4)
-    -- Replication can land after drawing the ready slot but before its button or key is pressed.
-    _UtilLogic.ServerElapsedSeconds = 1000
-    session.SkillState = "1\t1\t1014\nD\t1\t14\tSKILL"
-    input:Cast(1)
-    check(#requests == 1, "a freshly synced cooldown must suppress the field request even before redrawing")
-    input:Refresh(session)
-    -- Only the client's projected deadline has passed; the player still sees a cooling slot.
-    _UtilLogic.ServerElapsedSeconds = 1014.01
-    input:Cast(1)
-    check(#requests == 1, "a slot still drawn as cooling must not interrupt aim just because the projected deadline passed")
-    input:Refresh(session)
-    input:Cast(1)
-    check(#requests == 1, "even a redrawn countdown cannot interrupt aim until the server clears its cooldown")
-    input:HandleScreenTouch(touch)
-    input:HandleScreenTouch(touch)
-    check(#requests == 2 and requests[2].slot == 4 and requests[2].x == 3 and requests[2].y == 1,
-        "two ground clicks send only one request")
-    local previous = requests[2].serial
-
-    session.MatchKey = "next"
-    input:Refresh(session)
-    input:Cast(4)
-    input:HandleScreenTouch(touch)
-    check(#requests == 3 and requests[3].serial > previous and requests[3].match == "next", "a new match can confirm")
-    local current = requests[3].serial
-    input:OnCastReply(session, "arriving", current, false, "NOT_BATTLE")
-    input:OnCastReply(session, "next", previous, false, "NOT_BATTLE")
-    input:OnCastReply({ MatchKey = "next" }, "next", current, false, "NOT_BATTLE")
-    session.SkillState = ""
-    input:Cast(1)
-    check(#requests == 3 and #feedback == 1, "neither an old match nor an old serial closes or flashes the new confirmation")
-    input:OnCastReply(session, "next", current, false, "BAD_POINT")
-    check(#feedback == 2 and feedback[2].slot == 4, "the matching refusal is presented for the confirmed slot")
-    input:Cast(4)
-    input:HandleScreenTouch(touch)
-    check(#requests == 4, "after a refusal the skill can be aimed again")
-    _UtilLogic.ElapsedSeconds = 103
-    input:OnCastReply(session, "next", requests[4].serial, false, "BAD_POINT")
-    check(#feedback == 2, "a reply that arrives after the deadline is ignored even before the next frame")
-    input:Cast(4)
-    input:HandleScreenTouch(touch)
-    check(#requests == 5 and requests[5].serial > requests[4].serial, "a timed-out confirmation no longer blocks a new one")
-    input:OnCastReply(session, "next", requests[5].serial, true, "")
-    session.SkillState = "1\t1\t1014\nD\t1\t14\tSKILL"
-    _UtilLogic.ServerElapsedSeconds = 1000
-    input:Refresh(session)
-    input:Cast(4)
-    session.SkillState = "1\t1\t0"
-    input:Cast(1)
-    check(#requests == 5, "a server clear before redraw cannot interrupt the aim while the HUD still shows cooldown")
-    input:Refresh(session)
-    input:Cast(1)
-    check(#requests == 6 and requests[6].slot == 1, "a field slot drawn and currently ready still replaces aiming")
-    input:HandleScreenTouch(touch)
-    check(#requests == 6, "the ready field cast closed the old point selection")
+    session = { CheckSkillPoint = session.CheckSkillPoint }
+    check(not press(1).request and frame().aim.mode == "NONE", "another session with the same key also retires old state")
+    press(4)
+    check(model:Sync(nil, now, serverNow, 4, nil).aim.mode == "NONE", "leaving the battle clears aim")
 end
 
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

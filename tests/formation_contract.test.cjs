@@ -316,7 +316,7 @@ test('formation and battle maps preserve the template terrain and coordinate sys
       tileMap: [...map.getTiles()].sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y),
     };
   };
-  for (const file of ['template.map', 'formationlobby.map', 'formationsim.map', 'matchprobe.map']) {
+  for (const file of ['template.map', 'formationlobby.map', 'formationsim.map', 'matchprobe.map', 'testbattle.map']) {
     const map = MapBuilder.read(`map/${file}`);
     assert.equal(map.getTileMapMode(), reference.getTileMapMode(), file);
     assert.deepEqual(terrain(map), terrain(reference), `${file}: formation terrain differs from template`);
@@ -327,7 +327,7 @@ test('formation and battle maps preserve the template terrain and coordinate sys
 
 test('simulation and matched battlefield share the template camera and symmetric walkable area', () => {
   const reference = MapBuilder.read('map/template.map');
-  for (const name of ['formationsim', 'matchprobe']) {
+  for (const name of ['formationsim', 'matchprobe', 'testbattle']) {
     const map = MapBuilder.read(`map/${name}.map`);
     assert.equal(map.getTileMapMode(), 1);
     for (const component of ['MOD.Core.TransformComponent', 'MOD.Core.CameraComponent']) {

@@ -36,7 +36,7 @@ local function checkBar(slot, split, firstColor, secondColor)
     local firstSize, secondSize = first.UITransformComponent.RectSize, second.UITransformComponent.RectSize
     assert(size.x > 0 and math.abs(firstSize.x / size.x - split) < 0.01, "link " .. slot .. " first share")
     assert(math.abs((firstSize.x + secondSize.x) / size.x - 1) < 0.01, "link " .. slot .. " segments cover the full bar")
-    assert(math.abs(firstSize.y * ui._T.zoom - 8) < 0.1 and math.abs(secondSize.y - firstSize.y) < 0.01, "link " .. slot .. " zoom-independent thickness")
+    assert(math.abs(firstSize.y * _FactionWarMapSession:View().zoom - 8) < 0.1 and math.abs(secondSize.y - firstSize.y) < 0.01, "link " .. slot .. " zoom-independent thickness")
     assert(colorMatches(first.SpriteGUIRendererComponent.Color, firstColor), "link " .. slot .. " first color")
     if split < 1 then assert(colorMatches(second.SpriteGUIRendererComponent.Color, secondColor), "link " .. slot .. " second color") end
 end
@@ -49,7 +49,7 @@ local ok, reason = pcall(function()
 
     -- 1. The button opens the map and the server answers with the board.
     ui:Ui("OpenButton"):SendEvent(ButtonClickEvent(ui:Ui("OpenButton")))
-    assert(ui:Ui("Overlay").Enable and ui._T.open, "button opened the map")
+    assert(ui:Ui("Overlay").Enable and _FactionWarMapSession:View().open, "button opened the map")
     assert(await(function() return strengthOf("gushan") == 80 end, 10), "first board arrived")
     assert(text("Overlay/Window/Side/Rows/gushan/Value") == "80/100", "side row value")
     assert(text("Overlay/Window/Side/Rows/nanzih/Owner") == "A 方・主城", "capital row owner: " .. text("Overlay/Window/Side/Rows/nanzih/Owner"))
@@ -72,7 +72,7 @@ local ok, reason = pcall(function()
     if CAPTURE then
         local north = ui:Ui(mapPath .. "/Towns/nanzih").UITransformComponent.anchoredPosition
         local south = ui:Ui(mapPath .. "/Towns/yancheng").UITransformComponent.anchoredPosition
-        ui:SetMapView(8, ui:CenterOffset(Vector2((north.x + south.x) / 2, (north.y + south.y) / 2), 8))
+        ui:SetMapView(8, Vector2(-(north.x + south.x) * 4, -(north.y + south.y) * 4))
     end
     checkBar(1, 1, a)
     checkBar(2, aligned and 0.5 or 1, a, b)
@@ -115,16 +115,16 @@ local ok, reason = pcall(function()
     -- 3. M closes it; nothing is pushed while closed.
     if CAPTURE then wait(8) end
     ui:HandleKey(KeyDownEvent(KeyboardKey.M))
-    assert(not ui:Ui("Overlay").Enable and not ui._T.open, "M closed the map")
+    assert(not ui:Ui("Overlay").Enable and not _FactionWarMapSession:View().open, "M closed the map")
     wait(4)
     assert(strengthOf("gushan") == 20, "no board pushed to a closed map")
 
     -- 4. M opens it again with a fresh read; leaving the town closes it and hides the button.
     ui:HandleKey(KeyDownEvent(KeyboardKey.M))
-    assert(ui._T.open, "M reopened the map")
+    assert(_FactionWarMapSession:View().open, "M reopened the map")
     assert(await(function() return strengthOf("gushan") == 40 end, 10), "reopen reads the board fresh")
     assert(await(function() return player.CurrentMapName == "formationlobby" end, 25), "the server moved the player to the lobby")
-    assert(await(function() return not ui._T.open and not ui:Ui("Overlay").Enable and not ui:Ui("OpenButton").Enable end, 5), "leaving the town closed the map and hid the button")
+    assert(await(function() return not _FactionWarMapSession:View().open and not ui:Ui("Overlay").Enable and not ui:Ui("OpenButton").Enable end, 5), "leaving the town closed the map and hid the button")
     log("[VRF][MapProbe] CLIENT PASS")
 end)
 if not ok then log_error("[VRF][MapProbe] CLIENT FAIL " .. tostring(reason)) end

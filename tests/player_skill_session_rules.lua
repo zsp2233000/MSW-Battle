@@ -2,7 +2,8 @@
 -- are handed, the storage that would settle monster experience. StepSimulation, the damage batch, the death count, the result and the cast entry are the shipped ones.
 Environment = { IsMakerPlay = function() return true end }
 local offlineUserId = nil
-_MatchFlow = { IsOffline = function(_, userId) return userId == offlineUserId end }
+_MatchFlow = { IsOffline = function(_, userId) return userId == offlineUserId end, PublishState = function() end }
+_RoomService = { RoomKey = "match-1" }
 -- Whatever RUIDs the designer has filled into the shipped table: effects are animation clips, the cast sound an audio clip.
 _SoundService = { PlaySoundAtPos = function() end }
 _EffectService = { PlayEffect = function() return 1 end }
@@ -109,10 +110,18 @@ local function newMatch(options)
     session.RequireMatchedFormations = options.matched ~= false
     session.MatchKey, session.HomeProfile, session.AwayProfile = "match-1", "home", options.away or "away"
     session._T.units, session._T.deaths = {}, { PLAYER = {}, ENEMY = {} }
-    session._T.settlements, session._T.pendingDamage, session._T.pendingKnockbacks, session._T.eventHistory = {}, {}, {}, {}
+    session._T.pendingDamage, session._T.pendingKnockbacks, session._T.eventHistory = {}, {}, {}
     session._T.initialized, session._T.dataReady, session._T.resultEntered = true, true, false
-    session._T.monsterCatalog = { GetEffectOffset = function() return { x = 0, y = 0 } end }
-    local match = { map = map, session = session, users = users }
+    session._T.monsterCatalog = { GetEffectOffset = function() return { x = 0, y = 0 } end, GetProfile = function() return nil end }
+    local coordinator = instance(_MatchedBattle, map)
+    coordinator:OnBeginPlay()
+    coordinator._T.started = session.RequireMatchedFormations
+    session:SetMatchHooks(function(userId) return _MatchFlow:IsOffline(userId) end, nil)
+    local published = {}
+    function coordinator:ReceiveExperienceResult(receipt, userId)
+        table.insert(published, { receipt = receipt, userId = userId })
+    end
+    local match = { map = map, session = session, users = users, coordinator = coordinator, published = published }
     function match:user(id, profile, here)
         local user = { CurrentMap = here == false and {} or map, PlayerComponent = { ProfileCode = profile, UserId = id } }
         table.insert(users, user)
@@ -121,7 +130,8 @@ local function newMatch(options)
     -- A fake battle unit. Its attack is scripted: at step N it queues a hit through the same QueueDamage the native HitEvent handler uses.
     function match:unit(name, faction, monsterId, hp, moveSpeed)
         local entity = { Name = name, Id = name }
-        local unit = { Hp = hp, MaxHp = hp, IsDead = false, Faction = faction, CombatState = "MOVE", CurrentTargetName = "", applied = {} }
+        local unit = { Hp = hp, MaxHp = hp, IsDead = false, Faction = faction, CombatState = "MOVE", CurrentTargetName = "", applied = {},
+            MonsterId = monsterId, MonsterName = name, StandAnimationRUID = "", Level = 1 }
         function unit:IsAlive() return self.IsDead == false and self.Hp > 0 end
         function unit:ApplyResolvedDamage(amount, attacker, allowHitStop, ruid)
             if amount == nil or amount <= 0 or not self:IsAlive() then return end
@@ -270,7 +280,11 @@ do
     check(lastAway.unit.applied[1].amount == 20 and lastAway.unit.applied[1].allowHitStop == true and lastAway.unit.applied[1].attacker == nil, "the skill's hit is the fixed 20, with no attacker, and it asks for the hit stop")
     check(lastHome.unit.applied[1].amount == 30 and lastHome.unit.applied[1].attacker == lastAway.entity, "the monster's hit keeps its attacker")
     check(session.ResultDeaths == '{"PLAYER":{"monster_home":1},"ENEMY":{"monster_away":1}}', "the result deaths of both sides: " .. session.ResultDeaths)
-    check(#settled == 2, "each human side is settled once")
+    check(#settled == 0, "combat itself makes no storage calls")
+    local report = session:ResultReport()
+    report.deaths.PLAYER.monster_home = 999
+    match.coordinator:OnUpdate(0.25)
+    check(#settled == 2, "each human side is settled once by the coordinator")
     local byProfile = {}
     for _, record in ipairs(settled) do byProfile[record.profile] = record end
     check(byProfile.home.deaths.monster_home == 1 and byProfile.home.deaths.monster_away == nil, "home earns experience for its own fallen monster only")
@@ -278,7 +292,7 @@ do
     check(byProfile.home.matchKey == "match-1" and byProfile.away.matchKey == "match-1", "under the match key")
     -- The formal receipts, as the session publishes them: each human side's own fallen monster earns one experience point once (Lv1 needs one point for Lv2),
     -- and neither side is credited with the monster it killed (ADR 0005).
-    local receipts = session:GetExperienceResults()
+    local receipts = match.coordinator:GetExperienceResults()
     check(receipts.home.status == "SAVED" and receipts.away.status == "SAVED", "both receipts are saved")
     local homeGain, awayGain = receipts.home.monsters.monster_home, receipts.away.monsters.monster_away
     check(homeGain ~= nil and homeGain.gained == 1 and homeGain.before.level == 1 and homeGain.after.level == 2 and homeGain.after.experience == 0, "home: its fallen monster counted once")
@@ -286,8 +300,14 @@ do
     check(receipts.home.monsters.monster_away == nil and receipts.away.monsters.monster_home == nil, "neither receipt carries the monster its side killed")
     check(receipts.home.matchId == "match-1" and receipts.away.matchId == "match-1", "both under the match key")
     match:steps(20)
+    match.coordinator:OnUpdate(0.25)
+    check(#match.published == 2, "unchanged receipts are not sent twice")
+    match.coordinator:HandleResultReconnect({ UserId = "u-home" })
+    match.coordinator:OnUpdate(0.25)
+    check(#match.published == 3 and match.published[3].userId == "u-home" and match.published[3].receipt.status == "SAVED",
+        "a reconnect rearms only the retained participant's receipt")
     check(#settled == 2 and session.Result == "DRAW", "later steps change nothing: one result, no second settlement")
-    local again = session:GetExperienceResults()
+    local again = match.coordinator:GetExperienceResults()
     check(again.home.monsters.monster_home.gained == 1 and again.away.monsters.monster_away.gained == 1, "and no experience is counted twice")
     check(session._T.skillCaster:GetPendingCount() == 0, "nothing is left waiting")
 end
@@ -304,10 +324,26 @@ do
     check(session:TryCastPlayerSkillForUser("u-home", 1).accepted == true, "the skill is cast")
     match:steps(15)
     check(awayLast.unit.IsDead and session.Phase == "RESULT" and session.Result == "WIN", "the skill's hit takes the last enemy and the home side wins: " .. session.Result)
-    local receipts = session:GetExperienceResults()
+    match.coordinator:OnUpdate(0.25)
+    local receipts = match.coordinator:GetExperienceResults()
     check(receipts.away.monsters.monster_away ~= nil and receipts.away.monsters.monster_away.gained == 1, "the fallen monster's own side earns its experience, once")
     check(next(receipts.home.monsters) == nil, "the side that cast the killing skill earns nothing for it")
     check(#settled == 2, "both human sides were settled once")
+end
+
+-- A guard's falling roster ends the battle but earns no player storage record.
+do
+    local match = newMatch({ away = "guard:gushan" })
+    match:user("u-home", "home")
+    match:unit("home_a", "PLAYER", "monster_home", 400)
+    match:unit("guard_a", "ENEMY", "monster_guard", 15)
+    match:begin()
+    match.session:SetMatchHooks(nil, function() match.coordinator:SettleExperience(match.session) end)
+    check(match.session:TryCastPlayerSkillForUser("u-home", 1).accepted, "home can fight the guard")
+    match:steps(15)
+    check(match.session.Result == "WIN" and #settled == 1 and settled[1].profile == "home", "the result hook settles only the human")
+    match.coordinator:OnUpdate(0.25)
+    check(#settled == 1 and #match.published == 1 and match.published[1].userId == "u-home", "coordinator neither credits nor publishes to a guard")
 end
 
 -- CAST EFFECT: the effect plays where the caster's avatar stands in each viewer's own view, once per accepted cast, mirrored for the viewer on the other side.
@@ -496,13 +532,182 @@ do
     refusedPair("u-home-again", 1, 4, "SHARED_COOLDOWN")
     match:steps(120)
     refusedPair("u-home-again", 1, 4, "SKILL_COOLDOWN")
-    local slots = _PlayerSkillSlotSnapshot:Decode(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"))
-    check(_PlayerSkillSlotSnapshot:SlotView(slots, 1, _UtilLogic.ServerElapsedSeconds).count == "1"
-        and _PlayerSkillSlotSnapshot:SlotView(slots, 4, _UtilLogic.ServerElapsedSeconds).count == "2", "reconnected profile still has exactly one spent use on each slot")
+    local slots = projectSkillBar(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"), _UtilLogic.ServerElapsedSeconds)
+    check(slots[1].count == "1" and slots[4].count == "2", "reconnected profile still has exactly one spent use on each slot")
     offlineUserId, senderUserId = nil, nil
 end
 
--- NOT MATCHED, NO TABLE: a room that is not a matched battle has no skills; a broken or missing table stops a matched one like MonsterData does.
+-- #148: enter via the test room's authorized ownership and deployment boundary, then use the same two RPCs as a matched player.
+do
+    local match = newMatch({ matched = false })
+    local battle, map = match.session, match.map
+    local owner = match:user('gm-user', 'gm-profile')
+    match:user('other-user', 'other-gm')
+    match:user('ordinary-user', 'ordinary')
+    for _, user in ipairs(match.users) do
+        user.GetComponent = function() return nil end
+        user.GetChildComponentsByTypeName = function() return {} end
+    end
+    local room = instance(_TestBattleRoom, map)
+    map.components['script.TestBattleRoom'] = room
+    function room:IsServer() return true end
+    local oldRoom, oldGM, oldEntities = _RoomService, _GMCommandService, _EntityService
+    _EntityService = { GetEntityByPath = function(_, path)
+        if path == '/maps/testbattle' then
+            return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end }
+        end
+    end }
+    _RoomService = { RoomKey = 'test-one', IsInstanceRoom = function() return true end }
+    _GMCommandService = { IsGM = function(_, profile) return profile == 'gm-profile' or profile == 'other-gm' end }
+    -- Model the trusted room assignment, not a match ticket. Substitute only the trusted metadata source and native spawning.
+    function room:LoadSession(key)
+        return { roomKey = key, sessionId = 'one', ownerUserId = 'gm-user', ownerProfile = 'gm-profile', originMap = 'formationlobby' }
+    end
+    battle.SessionGeneration = 0
+    function battle:GetDeploymentOptions() return { { monsterId = 'tank', monsterName = 'Tank' } } end
+    function battle:GetMonsterProfile() return { ModelId = 'battleunit' } end
+    local roster = {}
+    function battle:SpawnConfiguredUnit(_, name, side, _, position)
+        local fighter = match:unit(name, side, 'tank', 400)
+        fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
+        fighter.entity.KinematicbodyComponent = { SetWorldPosition = function(_, point)
+            fighter.entity.TransformComponent.WorldPosition = Vector3(point.x, point.y, 0)
+        end }
+        table.insert(roster, fighter)
+        return fighter.entity
+    end
+    local reply
+    function battle:ReceiveCastReply(_, _, accepted, reason, userId)
+        reply = { accepted = accepted, reason = reason, userId = userId }
+    end
+    room:OnBeginPlay()
+    _UserService.LocalPlayer = owner
+    check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls while configuring teams')
+    local function field(userId, generation)
+        senderUserId, reply = userId, nil
+        battle:RequestCastPlayerSkill(1, generation or battle.SessionGeneration)
+    end
+    local function point(userId, x, y)
+        senderUserId, reply = userId, nil
+        battle:RequestCastPlayerSkillAt(4, x, y, 17, battle.SessionGeneration)
+    end
+    field('gm-user')
+    check(reply ~= nil and reply.reason == 'NOT_BATTLE', 'GM casts are refused during deployment')
+    senderUserId = 'gm-user'
+    room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0)
+    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 0)
+    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 2)
+    room:RequestDeployment('START', '', '', 0, 0, 0)
+    check(battle:IsBattleActive() and #roster == 3, 'the authorized GM started a valid test battle')
+    check(battle.MatchKey == '' and not battle.RequireMatchedFormations and battle:ParticipantSide('gm-profile') == '', 'the GM is not a sealed match participant')
+    check(_PlayerSkillInput:GetCastableSession() == battle, 'the owning GM sees the formal controls in battle')
+    _UserService.LocalPlayer = _UserService:GetUserEntityByUserId('other-user')
+    check(_PlayerSkillInput:GetCastableSession() == nil, 'another GM in the room sees no skill controls')
+    _UserService.LocalPlayer = owner
+    for _, userId in ipairs({ 'other-user', 'ordinary-user' }) do
+        point(userId, 6, 0)
+        check(reply ~= nil and not reply.accepted and reply.userId == userId, 'only this room owner may confirm a point')
+        field(userId)
+        check(reply ~= nil and not reply.accepted, 'only this room owner may cast a field skill')
+    end
+    owner.CurrentMap = { Name = 'testbattle' }
+    field('gm-user')
+    check(reply ~= nil and not reply.accepted, 'requests to the previous room fail even on another instance of the same map')
+    owner.CurrentMap = map
+    check(battle.HomeSkillState == '' and battle.AwaySkillState == '', 'refused inputs spend no uses')
+    field('gm-user')
+    check(reply == nil and battle.HomeSkillState:match('^1\t1\t') ~= nil, 'the formal field cast spends one of two uses for the left only')
+    point('gm-user', 6, 0)
+    check(reply.reason == 'SHARED_COOLDOWN', 'the field cast also cools the point slot')
+    match:steps(14)
+    check(roster[2].unit.Hp == 400 and roster[3].unit.Hp == 400, 'field damage waits for the shipped hit time')
+    match:steps(1)
+    check(roster[1].unit.Hp == 400 and roster[2].unit.Hp == 380 and roster[3].unit.Hp == 380, 'field damage hits both right-side units only')
+    match:stepsTo(61)
+    field('gm-user')
+    check(reply.reason == 'SKILL_COOLDOWN', 'the field slot still observes its individual cooldown')
+    point('gm-user', 6, 0)
+    check(reply.accepted, 'the same owner confirms a legal point after shared cooldown')
+    match:steps(80)
+    check(roster[1].unit.Hp == 400 and roster[2].unit.Hp == 370 and roster[3].unit.Hp == 380, 'the point hits only the right-side unit inside its circle')
+    match:stepsTo(841)
+    field('gm-user')
+    check(reply == nil and battle.HomeSkillState:match('^1\t0\t') ~= nil, 'the last field use is spent after its cooldown')
+    match:stepsTo(1682)
+    field('gm-user')
+    check(reply.reason == 'NO_USES', 'waiting does not replenish the formal use limit')
+    check(battle.AwaySkillState == '', 'the right side has no skill caster')
+    battle:QueueDamage(roster[1].entity, 400, roster[2].entity)
+    match:steps(1)
+    field('gm-user')
+    check(battle.Phase == 'RESULT' and reply.reason == 'NOT_BATTLE' and battle.HomeSkillState == '' and #settled == 0, 'the test result closes skills and never settles player experience')
+    check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls after the result')
+
+    -- #149: commands go through the owner RPC; the same session and production caster run every round.
+    local function command(action, generation, user)
+        senderUserId = user or 'gm-user'
+        room:RequestRoundAction(action, generation or battle.SessionGeneration)
+    end
+    local function checkFresh(leftX)
+        local left, right = battle:GetLivingUnits('PLAYER'), battle:GetLivingUnits('ENEMY')
+        check(#left == 1 and #right == 2, 'the original teams are restored, including duplicate monsters')
+        check(left[1].TransformComponent.WorldPosition.x == leftX
+            and right[1].TransformComponent.WorldPosition.x == 6
+            and right[1].TransformComponent.WorldPosition.y == 0
+            and right[2].TransformComponent.WorldPosition.y == 2, 'the starting positions are restored')
+        for _, entity in ipairs({left[1], right[1], right[2]}) do
+            local unit = entity:GetComponent('script.BattleUnit')
+            check(unit.MonsterId == 'tank' and unit.Level == 1 and unit.Hp == 400, 'the roster starts at full Lv1 health')
+        end
+        check(battle.Result == '' and battle:ResultReport() == nil and battle.HomeSkillState == '', 'no old verdict or skill spend survives')
+        return left[1], right[1]:GetComponent('script.BattleUnit')
+    end
+    local resultGeneration = battle.SessionGeneration
+    command('REPLAY', resultGeneration, 'other-user')
+    check(battle.Phase == 'RESULT', 'another GM cannot replay the result')
+    command('REPLAY')
+    check(battle:IsBattleActive() and battle.SessionGeneration > resultGeneration, 'replay starts a new round directly')
+    local left, right = checkFresh(-6)
+    field('gm-user', resultGeneration)
+    check(battle.HomeSkillState == '', 'an old cast request cannot spend a new round use')
+    field('gm-user')
+    check(reply == nil and battle.HomeSkillState:match('^1\t1\t') ~= nil, 'the fresh round can cast immediately with restored uses')
+    left.TransformComponent.WorldPosition.x = -2 -- native movement after the snapshot
+    command('STOP', resultGeneration)
+    check(battle:IsBattleActive(), 'an old stop command cannot stop the new round')
+    command('STOP')
+    check(battle:IsDeploymentOpen() and _PlayerSkillInput:GetCastableSession() == nil, 'stop restores editable deployment rather than a result')
+    local restoredLeft = checkFresh(-6)
+    senderUserId = 'gm-user'
+    room:RequestDeployment('MOVE', 'PLAYER', '', restoredLeft:GetComponent('script.BattleUnit').DeploymentOrder, -5, 0)
+    room:RequestDeployment('START', '', '', 0, 0, 0)
+    check(battle:IsBattleActive(), 'the restored deployment can be edited and started')
+    left, right = checkFresh(-5)
+    match:steps(16)
+    check(right.Hp == 400, 'the stopped round never lands its pending skill')
+
+    field('gm-user')
+    check(reply == nil, 'a second pending skill is accepted in the fresh round')
+    battle:QueueDamage(left, 400, battle:GetLivingUnits('ENEMY')[1])
+    match:steps(1)
+    check(battle.Phase == 'RESULT' and battle.Result == 'LOSE', 'the natural verdict beats the pending strike')
+    command('REPLAY')
+    left, right = checkFresh(-5)
+    match:steps(16)
+    check(right.Hp == 400, 'the finished round never lands its pending skill after replay')
+    field('gm-user')
+    match:steps(16)
+    check(reply == nil and right.Hp == 380, 'a new cast still lands after a replay')
+    battle:QueueDamage(left, 400, battle:GetLivingUnits('ENEMY')[1])
+    match:steps(1)
+    command('EDIT')
+    check(battle:IsDeploymentOpen() and #settled == 0 and next(documents) == nil, 'return to configuration without formal settlement')
+    checkFresh(-5)
+    senderUserId = nil
+    _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
+end
+
+-- NOT MATCHED, NO TABLE: an ordinary non-matched map has no skills; a broken or missing table stops a matched one like MonsterData does.
 do
     local plain = newMatch({ matched = false })
     local result = plain.session:TryCastPlayerSkillForUser("u-home", 1)
@@ -551,6 +756,7 @@ do
     aborted:begin()
     local caster = aborted.session._T.skillCaster
     check(aborted.session:TryCastPlayerSkillForUser("u-home", 1).accepted == true and caster:GetPendingCount() == 1, "a cast is waiting")
+    aborted.coordinator:OnEndPlay()
     aborted.session:OnEndPlay()
     check(aborted.session.Phase == "ABORTED" and caster:GetPendingCount() == 0, "an aborted room drops it")
     aborted:steps(30)
@@ -1188,9 +1394,9 @@ do
     input:OnUpdate(0)
     check(parts.Mask1.Enable == false and parts.Count1.TextGUIRendererComponent.Text == "x1",
         "the real caster publishes a cleared cooldown after advancing the battle clock")
-    local slot = _PlayerSkillSlotSnapshot:Decode(session.SkillBarDefinition, session.SkillBarDetails, session:SkillStateForProfile("home"))
-    check(_PlayerSkillSlotSnapshot:SlotView(slot, 1, _UtilLogic.ServerElapsedSeconds).cooldownCleared,
-        "the projected view also knows the cooldown is authoritatively cleared")
+    input:Cast(4)
+    input:Refresh(session)
+    check(parts.Cd1.Enable == false, "aiming after the authoritative clear does not restore the sync hint")
 end
 
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

@@ -1,0 +1,465 @@
+@Logic
+script TestBattleUI extends Logic
+
+    property Entity hud = "d80db52e-4188-49da-8c34-88230597b331"
+    property ButtonComponent leaveButton = "5a2c0e37-94bf-429f-8991-32d5cfa6bbb2"
+    property TextGUIRendererComponent statusText = "1c03c607-ac59-4473-886f-f8cdea2933ab"
+    property Entity deployment = "8945f6eb-301a-41b5-9a5e-f6dc3ec4c36a"
+    property Entity cursorPreview = "fc831eb4-3372-4fbe-99ce-71a585616dcd"
+    property ButtonComponent stopButton = "dbc1edfa-c7e4-4996-9361-4695a9d60ced"
+    property ButtonComponent replayButton = "62b25493-5c81-42e6-bbb8-8083443a1c83"
+    property ButtonComponent editButton = "8a445b16-5c98-4540-8d09-9b6607e67bc6"
+    property ButtonComponent toggleCatalogButton = "ab06c6fe-564f-49ff-9288-e244c7a0523f"
+    property any roundBindings = nil
+    property number DeploymentPickRadius = 0.5
+    property table DeploymentMessages = {
+        EMPTY_TEAM = "左右隊伍各需至少 1 隻怪物", TEAM_FULL = "這一方已達隊伍上限",
+        NOT_DEPLOYABLE = "請在所選隊伍的部署區內放置", OUT_OF_BOUNDS = "此位置超出戰場",
+        BLOCKED = "此位置不可行走", TOO_CLOSE = "距離同隊怪物太近",
+        NO_MONSTER = "請從怪物目錄選擇", NO_UNIT = "找不到所選怪物", NOT_READY = "操作未完成，請重試",
+        STOPPED = "已停止測試，原配置已保留"
+    }
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Keep the controls hidden until the local GM enters their own test room.
+        self._T.bound = false
+        self._T.clickHandler = nil
+        self._T.deployButtons = {}
+        self.roundBindings = {}
+        self._T.leaving = false
+        self._T.lastState = ""
+        if isvalid(self.hud) then self.hud:SetEnable(false) end
+        -- The legacy HUD node stays disabled; legality is shown on the world monster only.
+        if isvalid(self.cursorPreview) then self.cursorPreview:SetEnable(false) end
+        self:RenderDeployment(nil)
+        log("[VRF][TestBattleUI] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void EnsureBound()
+        -- Connect the leave button click handler once when the UI entity is available.
+        if self._T.bound or not isvalid(self.leaveButton) then return end
+        self._T.bound = true
+        self._T.clickHandler = self.leaveButton.Entity:ConnectEvent(ButtonClickEvent, function()
+            self:RequestLeave()
+        end)
+        local controls = {
+            Left = function() self:SelectSide("PLAYER") end,
+            Right = function() self:SelectSide("ENEMY") end,
+            Start = function()
+                local room = self:EditableRoom()
+                if isvalid(room) then room:RequestDeployment("START", "", "", 0, 0, 0) end
+            end
+        }
+        for key, action in pairs(controls) do
+            local button = isvalid(self.deployment) and self.deployment:GetChildByName(key) or nil
+            if isvalid(button) then
+                self._T.deployButtons[key] = { entity = button, callback = button:ConnectEvent(ButtonClickEvent, function()
+                    if button.EnabledInHierarchy and button.ButtonComponent.Enable then action() end
+                end) }
+            end
+        end
+        if isvalid(self.toggleCatalogButton) then
+            local toggle = self.toggleCatalogButton.Entity
+            self._T.deployButtons.Toggle = { entity = toggle, callback = toggle:ConnectEvent(ButtonClickEvent, function()
+                if not toggle.EnabledInHierarchy or not isvalid(self:EditableRoom()) then return end
+                self._T.catalogCollapsed = not self._T.catalogCollapsed
+                log("[VRF][TestBattleDeploymentUI] catalogCollapsed=" .. tostring(self._T.catalogCollapsed))
+            end) }
+        end
+        self:BindRoundAction(self.stopButton, "STOP")
+        self:BindRoundAction(self.replayButton, "REPLAY")
+        self:BindRoundAction(self.editButton, "EDIT")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BindRoundAction(ButtonComponent button, string action)
+        -- Keep the subscription alive and send the action for the currently displayed round only.
+        if not isvalid(button) then return end
+        local entity = button.Entity
+        self.roundBindings[action] = { entity = entity, callback = entity:ConnectEvent(ButtonClickEvent, function()
+            if not entity.EnabledInHierarchy or not button.Enable then return end
+            local room = self:CurrentRoom()
+            local battle = isvalid(room) and room.Entity:GetComponent("script.BattleSession") or nil
+            if not self._T.leaving and isvalid(battle) and room:AllowsOwnerSkillAccess(_UserService.LocalPlayer) then
+                room:RequestRoundAction(action, battle.SessionGeneration)
+            end
+        end) }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderRoundActions(any room)
+        -- Offer stop during combat and replay/edit only with the visible natural result.
+        local battle = not self._T.leaving and isvalid(room) and room.Entity:GetComponent("script.BattleSession") or nil
+        local inBattle = isvalid(battle) and battle:IsBattleActive()
+        local hasResult = isvalid(battle) and battle.Phase == "RESULT" and _BattleUIController.OwnResult ~= ""
+        for action, binding in pairs(self.roundBindings or {}) do
+            local enabled = (action == "STOP" and inBattle) or (action ~= "STOP" and hasResult)
+            if isvalid(binding.entity) and binding.entity.Enable ~= enabled then binding.entity:SetEnable(enabled) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method any CurrentRoom()
+        -- Return the local player's TestBattleRoom component only while inside testbattle.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) or player.CurrentMapName ~= "testbattle" or not isvalid(player.CurrentMap) then
+            return nil
+        end
+        ---@type TestBattleRoom
+        local room = player.CurrentMap:GetComponent("script.TestBattleRoom")
+        return room
+    end
+
+    @ExecSpace("ClientOnly")
+    method any EditableRoom()
+        -- Recheck room ownership and phase on each action rather than trusting the dock's visibility.
+        local room = self:CurrentRoom()
+        local player = _UserService.LocalPlayer
+        if self._T.leaving or not isvalid(room) or not isvalid(player.PlayerComponent)
+            or player.PlayerComponent.UserId ~= room.OwnerUserId or room.DeploymentCatalog == ""
+            or (room.SessionState ~= "READY" and room.SessionState ~= "LEAVE_FAILED") then return nil end
+        local battle = room.Entity:GetComponent("script.BattleSession")
+        if isvalid(battle) and battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then return room end
+        return nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SelectSide(string faction)
+        -- Change where new monsters deploy; cancel any outstanding move.
+        self._T.faction = faction
+        self:SetSelectedUnit(nil)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetSelectedUnit(any unit)
+        -- Use the team editor's selection effect on the original unit, not on the cursor preview.
+        local serial = self._T.selectionEffect
+        if serial ~= nil and serial > 0 then _EffectService:RemoveEffect(serial) end
+        self._T.selectionEffect = nil
+        self._T.selectedUnit = unit
+        if unit == nil then return end
+        self._T.monsterId = ""
+        self._T.selectionEffect = _EffectService:PlayEffectAttached("619f638cdb634056bfbecf71920b6482", unit.entity, Vector3.zero, 0, Vector3.one, true, { SortingLayer = "MapLayer0", OrderInLayer = 19 })
+        log("[VRF][TestBattleDeploymentUI] moveSelected=" .. unit.faction .. ":" .. tostring(unit.order) .. " marker=" .. tostring(self._T.selectionEffect))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ClearCards()
+        -- Disconnect and destroy the transient card views before leaving deployment.
+        for _, card in ipairs(self._T.cards or {}) do
+            if isvalid(card.entity) then
+                card.entity:DisconnectEvent(ButtonClickEvent, card.callback)
+                card.entity:Destroy()
+            end
+        end
+        self._T.cards = nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BuildCards(table options)
+        -- Render the entire room catalog; card clicks arm a monster without editing the roster.
+        self:ClearCards()
+        self._T.cards = {}
+        self._T.optionsById = {}
+        local list = self.deployment:GetChildByName("Cards")
+        local template = list:GetChildByName("Template")
+        for index, option in ipairs(options) do
+            local id = option.id
+            self._T.optionsById[id] = option
+            local card = template:Clone("Monster" .. tostring(index))
+            card.TextGUIRendererComponent.Text = option.label
+            local portrait = card:GetChildByName("Portrait").SpriteGUIRendererComponent
+            portrait.ImageRUID = DataRef("thumbnail://" .. option.portrait)
+            local callback = card:ConnectEvent(ButtonClickEvent, function()
+                if not card.EnabledInHierarchy or not isvalid(self:EditableRoom()) then return end
+                self:SetSelectedUnit(nil)
+                self._T.monsterId = id
+                log("[VRF][TestBattleDeploymentUI] selected=" .. id)
+            end)
+            table.insert(self._T.cards, { entity = card, callback = callback, id = id })
+            card:SetEnable(true)
+        end
+        list.ScrollLayoutGroupComponent:ResetScrollPosition(UITransformAxis.Vertical)
+        log("[VRF][TestBattleDeploymentUI] vertical catalog cards=" .. tostring(#self._T.cards))
+    end
+
+    @ExecSpace("ClientOnly")
+    method string PreviewReason(any room, any battle, string faction, any moving, Vector3 position)
+        -- Check the observed team as the server would, excluding the unit being moved.
+        local count = faction == "PLAYER" and battle.PlayerAlive or battle.EnemyAlive
+        if moving == nil and count >= battle.DeploymentMaxUnits then return "TEAM_FULL" end
+        local others = {}
+        for _, unit in ipairs(room.Entity:GetChildComponentsByTypeName("script.BattleUnit", false) or {}) do
+            if isvalid(unit) and unit.DeploymentOrder > 0 and unit.Faction == faction and unit:IsAlive()
+                and (moving == nil or moving.order ~= unit.DeploymentOrder) then
+                table.insert(others, unit.Entity.TransformComponent.WorldPosition)
+            end
+        end
+        return room:CheckDeploymentPoint(battle, faction, position.x, position.y, others)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderCursorPreview(any room, any battle)
+        -- Put the monster at the world position the click will use, not in a portrait above the pointer.
+        local moving = self._T.selectedUnit
+        local option = self._T.optionsById[moving ~= nil and moving.id or self._T.monsterId]
+        if option == nil or option.portrait == "" or _InputService:IsPointerOverUI() then
+            _TestBattlePlacementPreview:Hide()
+            self._T.previewState = nil
+            return
+        end
+        local world = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
+        local position = Vector3(world.x, world.y, 0)
+        local faction = moving ~= nil and moving.faction or self._T.faction
+        local reason = self:PreviewReason(room, battle, faction, moving, position)
+        _TestBattlePlacementPreview:Show(room.Entity, option, position, reason == "", faction == "ENEMY")
+        local state = faction .. ":" .. option.id .. ":" .. reason
+        if self._T.previewState ~= state then
+            self._T.previewState = state
+            log("[VRF][TestBattleDeploymentUI] placementPreview=" .. state)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderDeployment(any room)
+        -- Render counts and instructions from the authoritative room; editing state is UI-only.
+        if not isvalid(self.deployment) then return end
+        local enabled = isvalid(room)
+        local showCatalog = enabled and self._T.catalogCollapsed ~= true
+        if self.deployment.Enable ~= showCatalog then self.deployment:SetEnable(showCatalog) end
+        if isvalid(self.toggleCatalogButton) then
+            local toggle = self.toggleCatalogButton.Entity
+            if toggle.Enable ~= enabled then toggle:SetEnable(enabled) end
+            local label = showCatalog and "隱藏怪物目錄" or "顯示怪物目錄"
+            if enabled and toggle.TextGUIRendererComponent.Text ~= label then toggle.TextGUIRendererComponent.Text = label end
+        end
+        if not enabled then
+            if self._T.cards ~= nil then self:ClearCards() end
+            if self._T.catalog ~= nil then
+                self:SetSelectedUnit(nil)
+                _TestBattlePlacementPreview:Clear()
+            end
+            self._T.catalog = nil
+            self._T.catalogCollapsed = false
+            self._T.optionsById = nil
+            self._T.previewState = nil
+            self._T.deployKey = nil
+            return
+        end
+        if self._T.catalog ~= room.DeploymentCatalog then
+            self._T.catalog = room.DeploymentCatalog
+            local options = _HttpService:JSONDecode(room.DeploymentCatalog) or {}
+            self:SelectSide("PLAYER")
+            self._T.monsterId = options[1] and options[1].id or ""
+            self:BuildCards(options)
+        end
+        local battle = room.Entity:GetComponent("script.BattleSession")
+        local left, right, limit = battle.PlayerAlive, battle.EnemyAlive, battle.DeploymentMaxUnits
+        local id, faction, unit = self._T.monsterId, self._T.faction, self._T.selectedUnit
+        self:RenderCursorPreview(room, battle)
+        local feedback = self.DeploymentMessages[room.DeploymentFeedback] or ""
+        local key = table.concat({left, right, id, faction, unit and unit.order or 0, feedback}, ":")
+        if key == self._T.deployKey then return end
+        self._T.deployKey = key
+        for _, card in ipairs(self._T.cards) do
+            card.entity:GetChildByName("Selected"):SetEnable(card.id == id)
+        end
+        _BattleUIController:SetText(self.deployment:GetChildByName("Left"), faction == "PLAYER" and "左方（編輯中）" or "左方")
+        _BattleUIController:SetText(self.deployment:GetChildByName("Right"), faction == "ENEMY" and "右方（編輯中）" or "右方")
+        local side = faction == "PLAYER" and "左方" or "右方"
+        local hint = "左鍵選取移位 · 右鍵移除"
+        if id ~= "" then hint = side .. "部署 · 點空地放置 / 點怪物移位" end
+        if unit ~= nil then hint = "左鍵移到新站位 / 右鍵取消" end
+        _BattleUIController:SetText(self.deployment:GetChildByName("Summary"), "左方 " .. left .. "/" .. limit .. "     右方 " .. right .. "/" .. limit .. "   ·   " .. hint)
+        _BattleUIController:SetText(self.deployment:GetChildByName("Feedback"), feedback)
+        local start = self._T.deployButtons.Start
+        if start ~= nil then start.entity.ButtonComponent.Enable = left > 0 and right > 0 and left <= limit and right <= limit end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HandleBattlefieldClick(number x, number y)
+        -- While moving, the next click is the destination. Otherwise a direct body click picks up a deployed monster.
+        local room = self:EditableRoom()
+        if not isvalid(room) or self._T.optionsById == nil then return end
+        local unit = self._T.selectedUnit
+        if unit ~= nil then
+            room:RequestDeployment("MOVE", unit.faction, "", unit.order, x, y)
+            return
+        end
+        local placing = self._T.monsterId ~= ""
+        local picked = self:PickUnit(room, x, y, not placing)
+        if picked ~= nil then
+            self:SetSelectedUnit(picked)
+        elseif placing then
+            room:RequestDeployment("ADD", self._T.faction, self._T.monsterId, 0, x, y)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method any UnitAt(any room, number x, number y)
+        -- Without an armed card, the foot position is also a selection target.
+        return self:PickUnit(room, x, y, true)
+    end
+
+    @ExecSpace("ClientOnly")
+    method any PickUnit(any room, number x, number y, boolean includeGround)
+        -- Prefer the monster's body over nearby feet. Ground clicks still obey spacing while placing.
+        local body, foot = nil, nil
+        local bodyBest = math.huge
+        local footBest = self.DeploymentPickRadius * self.DeploymentPickRadius
+        for _, unit in ipairs(room.Entity:GetChildComponentsByTypeName("script.BattleUnit", false) or {}) do
+            if isvalid(unit) and unit.DeploymentOrder > 0 and unit:IsAlive() then
+                local entity = unit.Entity
+                local transform = entity.TransformComponent
+                local position = transform.WorldPosition
+                local dx, dy = x - position.x, y - position.y
+                local distance = dx * dx + dy * dy
+                local hit = entity.HitComponent
+                if dy > 0 and isvalid(hit) then
+                    local scale, offset = transform.Scale, hit.ColliderOffset
+                    local bx, by = dx - offset.x * scale.x, dy - offset.y * scale.y
+                    local bodyDistance = bx * bx + by * by
+                    if bodyDistance < bodyBest and math.abs(bx) < math.abs(hit.BoxSize.x * scale.x) / 2
+                        and math.abs(by) < math.abs(hit.BoxSize.y * scale.y) / 2 then
+                        body, bodyBest = unit, bodyDistance
+                    end
+                end
+                if includeGround and distance <= footBest then foot, footBest = unit, distance end
+            end
+        end
+        local picked = body or foot
+        if picked == nil then return nil end
+        return { order = picked.DeploymentOrder, faction = picked.Faction, id = picked.MonsterId, entity = picked.Entity }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RightClick(number x, number y)
+        -- Cancel a pending preview first; only an unarmed right-click removes a unit.
+        local room = self:EditableRoom()
+        if not isvalid(room) or self._T.optionsById == nil then return end
+        if self._T.selectedUnit ~= nil or self._T.monsterId ~= "" then
+            self:SetSelectedUnit(nil)
+            self._T.monsterId = ""
+            _TestBattlePlacementPreview:Hide()
+            log("[VRF][TestBattleDeploymentUI] preview cancelled")
+            return
+        end
+        local unit = self:UnitAt(room, x, y)
+        if unit ~= nil then room:RequestDeployment("REMOVE", unit.faction, "", unit.order, 0, 0) end
+    end
+
+    @ExecSpace("ClientOnly")
+    @EventSender("Service", "InputService")
+    handler HandleRightClick(KeyDownEvent event)
+        -- Use the same real PC right-click route as the formation editor.
+        if event.key ~= KeyboardKey.Mouse1 or _InputService:IsPointerOverUI() then return end
+        if not isvalid(self:EditableRoom()) then return end
+        local position = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
+        self:RightClick(position.x, position.y)
+    end
+
+    @ExecSpace("ClientOnly")
+    @EventSender("Service", "InputService")
+    handler HandleScreenTouch(ScreenTouchEvent event)
+        -- A UI click changes tools, not the battlefield underneath the dock.
+        if event.TouchId ~= 1 or not isvalid(self:EditableRoom()) or _InputService:IsPointerOverUI(event.TouchId) then return end
+        local position = _UILogic:ScreenToWorldPosition(event.TouchPoint)
+        self:HandleBattlefieldClick(position.x, position.y)
+    end
+
+    @ExecSpace("ClientOnly")
+    method string StatusLabel(any room)
+        -- Describe return status and origin destination in player-facing test battle wording.
+        if self._T.leaving or room.SessionState == "LEAVING" then
+            return "返回中…"
+        end
+        if room.SessionState == "LEAVE_FAILED" then
+            return "返回失敗，請重試"
+        end
+        if room.OriginMap == "formationlobby" then
+            return "測試戰場 · 返回大廳"
+        end
+        if _FactionWarTownDocument:IsTown(room.OriginMap) then
+            return "測試戰場 · 返回城鎮"
+        end
+        return "測試戰場"
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Sync leave HUD visibility and status with the owning GM's TestBattleRoom state.
+        self:EnsureBound()
+        ---@type TestBattleRoom
+        local room = self:CurrentRoom()
+        local player = _UserService.LocalPlayer
+        local userId = (isvalid(player) and isvalid(player.PlayerComponent)) and player.PlayerComponent.UserId or ""
+        local authorized = isvalid(room) and room.OwnerUserId ~= "" and room.OwnerUserId == userId
+            and room.SessionState ~= "UNAUTHORIZED" and room.SessionState ~= "RECLAIMED"
+        self:RenderDeployment(self:EditableRoom())
+        if not authorized then
+            self._T.leaving = false
+            self._T.lastState = ""
+            if isvalid(self.hud) and self.hud.Enable then self.hud:SetEnable(false) end
+            self:RenderRoundActions(nil)
+            return
+        end
+        if room.SessionState == "LEAVE_FAILED" then
+            self._T.leaving = false
+        elseif room.SessionState == "LEAVING" then
+            self._T.leaving = true
+        end
+        if isvalid(self.hud) and not self.hud.Enable then
+            self.hud:SetEnable(true)
+        end
+        if isvalid(self.leaveButton) then
+            self.leaveButton.Enable = not self._T.leaving
+        end
+        self:RenderRoundActions(room)
+        local label = self:StatusLabel(room)
+        if isvalid(self.statusText) and self.statusText.Text ~= label then
+            self.statusText.Text = label
+        end
+        local stateKey = room.SessionState .. ":" .. tostring(self._T.leaving)
+        if self._T.lastState ~= stateKey then
+            self._T.lastState = stateKey
+            log("[VRF][TestBattleUI] state=" .. room.SessionState .. " leaving=" .. tostring(self._T.leaving))
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RequestLeave()
+        -- Request clean session leave and room reclaim from the authoritative room component.
+        if self._T.leaving then return end
+        ---@type TestBattleRoom
+        local room = self:CurrentRoom()
+        local player = _UserService.LocalPlayer
+        local userId = (isvalid(player) and isvalid(player.PlayerComponent)) and player.PlayerComponent.UserId or ""
+        if not isvalid(room) or room.OwnerUserId == "" or room.OwnerUserId ~= userId then return end
+        self._T.leaving = true
+        if isvalid(self.leaveButton) then self.leaveButton.Enable = false end
+        if isvalid(self.statusText) then self.statusText.Text = "返回中…" end
+        room:RequestLeave()
+        log("[VRF][TestBattleUI] leave requested")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Disconnect bound controls and hide both panels on session shutdown.
+        self:RenderDeployment(nil)
+        for _, buttons in ipairs({ self._T.deployButtons or {}, self.roundBindings or {} }) do
+            for _, binding in pairs(buttons) do
+                if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end
+            end
+        end
+        self._T.deployButtons = {}
+        self.roundBindings = nil
+        if isvalid(self.leaveButton) and isvalid(self.leaveButton.Entity) and self._T.clickHandler ~= nil then
+            self.leaveButton.Entity:DisconnectEvent(ButtonClickEvent, self._T.clickHandler)
+        end
+        self._T.clickHandler = nil
+        if isvalid(self.hud) then self.hud:SetEnable(false) end
+    end
+
+end

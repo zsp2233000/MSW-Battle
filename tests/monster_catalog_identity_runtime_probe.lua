@@ -45,9 +45,9 @@ local runOk, runDetail = pcall(function()
         and optionsById.probe_tank_variant == "VariantTank",
         "official deployment options expose both names as separate catalog identities")
 
-    check(session:TryDeployMonster("monster_tank", Vector3(-4.4, 1, 0)),
+    check(session:GetDeployment():TryDeployMonster("monster_tank", Vector3(-4.4, 1, 0)),
         "original MonsterId deploys through TryDeployMonster")
-    check(session:TryDeployMonster("probe_tank_variant", Vector3(-3.4, 1, 0)),
+    check(session:GetDeployment():TryDeployMonster("probe_tank_variant", Vector3(-3.4, 1, 0)),
         "same-type variant MonsterId deploys independently through TryDeployMonster")
     local primaryEntity = _EntityService:GetEntityByPath("/maps/template/M1_Player_1")
     local variantEntity = _EntityService:GetEntityByPath("/maps/template/M1_Player_2")

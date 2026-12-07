@@ -47,7 +47,7 @@ Maker 實測兩種離線：
 
 ## 決定五：重連回同一場
 
-- **實體還在**（`UserReconnectEvent` 發生在比賽房）：以前這個處理器在比賽房直接 return，而 `Depart` 又丟掉了該玩家的票券紀錄，狀態會變成 `ENTRY_FAILED`、返回鈕回大廳。現在 `Recover`（`IN_ROOM` 且房間鍵相同就回報 `ARRIVED`）加 `PublishState`，並呼叫 `BattleSession:RearmExperienceReceipt`：怪物經驗收據每個實體只發一次，重連的 client 沒有舊收據，所以清掉那個實體的標記，下一次更新重發。這不是重新結算：不呼叫 `MonsterLevelStorage:Settle`，也沒有任何兵力或經驗被改。不重新入場：保留的實體本來就在房間裡。
+- **實體還在**（`UserReconnectEvent` 發生在比賽房）：以前這個處理器在比賽房直接 return，而 `Depart` 又丟掉了該玩家的票券紀錄，狀態會變成 `ENTRY_FAILED`、返回鈕回大廳。現在 `Recover`（`IN_ROOM` 且房間鍵相同就回報 `ARRIVED`）加 `PublishState`，；同一個事件另由 `MatchedBattle:HandleResultReconnect` 處理重發。清掉該玩家的投遞標記，下一次更新才重發怪物經驗及國戰收據。這不是重新結算：不呼叫 `MonsterLevelStorage:Settle`，也沒有任何兵力或經驗被改。不重新入場：保留的實體本來就在房間裡。
 - **實體已消失**（真的離開後重新登入）：票券仍是 `IN_ROOM`。房間裡還有別的玩家時房間還在（決定四），靜態房的 `Recover` 先 `Rejoin`：`TransferAdapter:FindRoom(matchKey)`（`_RoomService.InstanceRooms:TryGetValue`，且 `IsValid()`）找得到比賽房，就用和入場相同的 `MoveToMatch` 送回去，由房間自己的協調者接手（`UserEnterEvent` → `Recover` → `ARRIVED`）。靜態房讀不到別的房間的戰鬥階段，所以不判斷「戰鬥是否已到結果」：已到結果的房間也進去，玩家看到結果與經驗收據，按返回時仍先等該房間的結算，再依 ADR 0016 判斷出發城歸屬。找不到房間就和以前一樣：關閉票券（`STALE_ROOM_RECOVERY`），再走決定六的落點。`Admit` 在移動期間標記 `_T.moving`，`Rejoin` 看到就不與它搶。只限同一個 world instance 的房間；別的 instance 的房間在這裡看不到，留給 #110。
 - 房間查詢放在轉接 adapter（`MatchTransfer:FindRoom`），`MatchFaults:ConfigureRooms(true)` 可以在 Maker 裡讓所有房間「看起來已被回收」，不必等引擎回收就能走「房間已消失」那條路徑。
 

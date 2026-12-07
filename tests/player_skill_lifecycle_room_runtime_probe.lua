@@ -90,11 +90,11 @@ local function run()
         log(TAG .. "FRESH_MATCH match=" .. key .. " previous=" .. PREVIOUS_MATCH .. " side=" .. own)
         repeat
             -- Normal attacks can change HP. Player-skill damage is the DAMAGE event with no monster source.
-            assert(not battle.EventHistory:find("DAMAGE::", 1, true), "no damage from a player's skill in the new room")
+            assert(not battle:GetEventHistory():find("DAMAGE::", 1, true), "no damage from a player's skill in the new room")
             assert(battle:IsBattleActive(), "the new room survived across the old deadline")
             wait(0.05)
         until DateTime.UtcNow.Elapsed >= PREVIOUS_DEADLINE_MS + 1000
-        assert(not battle.EventHistory:find("DAMAGE::", 1, true), "still no skill damage after the old deadline")
+        assert(not battle:GetEventHistory():find("DAMAGE::", 1, true), "still no skill damage after the old deadline")
         assert(battle:SkillStateForProfile(CASTER) == "" and battle:SkillStateForProfile(peer) == "", "no old state appeared in the new room")
         assert(await(function() return battle.Phase == "RESULT" end, 140), "normal result in the fresh match")
         for _, user in ipairs(_UserService.UserEntities.Values) do _MatchFlow:ReturnForUser(id(user)) end

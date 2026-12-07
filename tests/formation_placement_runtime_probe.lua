@@ -62,13 +62,13 @@ local ok, detail = pcall(function()
 
     assert(session.Phase == 'DEPLOYMENT' and session.PlayerAlive == 0 and session.EnemyAlive == 6, 'template roster is ready')
     deployed = true
-    assert(session:TryDeployMonster('monster_tank', Vector3(-2, 0, 0)), 'first unit deploys')
-    assert(session:TryDeployMonster('monster_tank', Vector3(-2.3, 0, 0)), 'deployment accepts the same minimum-spacing formation as saving')
-    assert(not session:TryDeployMonster('monster_tank', Vector3(-2.15, 0, 0)), 'deployment rejects the same overlapping formation as saving')
+    assert(session:GetDeployment():TryDeployMonster('monster_tank', Vector3(-2, 0, 0)), 'first unit deploys')
+    assert(session:GetDeployment():TryDeployMonster('monster_tank', Vector3(-2.3, 0, 0)), 'deployment accepts the same minimum-spacing formation as saving')
+    assert(not session:GetDeployment():TryDeployMonster('monster_tank', Vector3(-2.15, 0, 0)), 'deployment rejects the same overlapping formation as saving')
     assert(session.PlayerAlive == 2 and session.EnemyAlive == 6, 'rejected deployment leaves the roster intact')
 end)
 if deployed then
-    session:TryRemoveDeployedUnitAt(Vector3(-2, 0, 0))
-    session:TryRemoveDeployedUnitAt(Vector3(-2.3, 0, 0))
+    session:GetDeployment():TryRemoveDeployedUnitAt(Vector3(-2, 0, 0))
+    session:GetDeployment():TryRemoveDeployedUnitAt(Vector3(-2.3, 0, 0))
 end
 log(ok and '[VRF][FormationPlacement] PASS' or '[VRF][FormationPlacement] FAIL ' .. tostring(detail))

@@ -121,7 +121,7 @@ local ok, failure = pcall(function()
         assert(not ui:Ui("Overlay").Enable, "the map starts closed")
         -- What the NPC's InteractionEvent handler sends: the real RPC and the real answer.
         _FactionWarAttack:RequestSelect()
-        assert(await(function() return ui._T.open and ui._T.mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
+        assert(await(function() return _FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
         assert(ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is open and no confirmation yet")
         assert(text("Overlay/Window/Side/Header") == "選擇要進攻的相鄰敵城", "the selection hint")
         assert(text("Overlay/Window/Side/Faction") == "A 方", "the player's faction: " .. text("Overlay/Window/Side/Faction"))
@@ -138,11 +138,11 @@ local ok, failure = pcall(function()
         log("[VRF][TargetSelect] SELECT_OPEN PASS target=" .. TARGET .. " value=" .. text(row(TARGET) .. "/Value"))
     elseif STEP == "SELECT_PUSHED" then
         assert(await(function() return text(row(PUSHED_TOWN) .. "/Value") == tostring(PUSHED) .. "/100" end, 100), "the open map followed the other match without a request")
-        assert(ui._T.mode == "select" and ui:Ui(row(TARGET) .. "/Pick").Enable, "still in selection mode, the target still pickable")
+        assert(_FactionWarMapSession:View().mode == "select" and ui:Ui(row(TARGET) .. "/Pick").Enable, "still in selection mode, the target still pickable")
         log("[VRF][TargetSelect] SELECT_PUSHED PASS " .. PUSHED_TOWN .. "=" .. text(row(PUSHED_TOWN) .. "/Value"))
     elseif STEP == "PICK" then
         click(row(TARGET) .. "/Pick")
-        assert(ui._T.selected == TARGET and ui:Ui("Confirm").Enable, "the pick opened the confirmation")
+        assert(_FactionWarMapSession:View().selected == TARGET and ui:Ui("Confirm").Enable, "the pick opened the confirmation")
         assert(text("Confirm/Window/Title") == "進攻 " .. name(TARGET) .. "？", "the title: " .. text("Confirm/Window/Title"))
         assert(text("Confirm/Window/Origin") == "出發城 " .. name(ORIGIN) .. "　" .. strengthText(CAPITAL and PUSHED or ORIGIN_START), "the departure line: " .. text("Confirm/Window/Origin"))
         assert(text("Confirm/Window/Target") == "目標城 " .. name(TARGET) .. "　" .. strengthText(CAPITAL and 100 or PUSHED), "the target line, live: " .. text("Confirm/Window/Target"))
@@ -152,18 +152,18 @@ local ok, failure = pcall(function()
         log("[VRF][TargetSelect] PICK PASS title=" .. text("Confirm/Window/Title") .. " target=" .. text("Confirm/Window/Target") .. " note=" .. text("Confirm/Window/Note"))
     elseif STEP == "DECLINE" then
         click("Confirm/Window/No")
-        assert(not ui:Ui("Confirm").Enable and ui._T.selected == nil, "No closed the window and cleared the pick")
-        assert(ui._T.open and ui:Ui("Overlay").Enable and ui._T.mode == "select", "the map stays open in selection mode")
+        assert(not ui:Ui("Confirm").Enable and _FactionWarMapSession:View().selected == nil, "No closed the window and cleared the pick")
+        assert(_FactionWarMapSession:View().open and ui:Ui("Overlay").Enable and _FactionWarMapSession:View().mode == "select", "the map stays open in selection mode")
         assert(ui:Ui(row(TARGET) .. "/Pick").Enable, "the town can be picked again")
         log("[VRF][TargetSelect] DECLINE PASS")
     elseif STEP == "CONFIRM" then
         click(row(TARGET) .. "/Pick")
-        assert(ui._T.selected == TARGET, "picked again")
+        assert(_FactionWarMapSession:View().selected == TARGET, "picked again")
         click("Confirm/Window/Yes")
         -- The click handler marks the window waiting before the server can answer.
-        assert(ui._T.pending and text("Confirm/Window/Status") == "正在加入配對…", "the window waits: " .. text("Confirm/Window/Status"))
-        assert(await(function() return not ui._T.open end, 100), "QUEUING closed the map")
-        assert(not ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable and ui._T.selected == nil and ui._T.mode == "view", "the map and the window are closed and the selection is gone")
+        assert(_FactionWarMapSession:View().pending and text("Confirm/Window/Status") == "正在加入配對…", "the window waits: " .. text("Confirm/Window/Status"))
+        assert(await(function() return not _FactionWarMapSession:View().open end, 100), "QUEUING closed the map")
+        assert(not ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable and _FactionWarMapSession:View().selected == nil and _FactionWarMapSession:View().mode == "view", "the map and the window are closed and the selection is gone")
         log("[VRF][TargetSelect] CONFIRM PASS queued " .. ORIGIN .. " -> " .. TARGET .. "; the server logs the queue and the map close")
     elseif STEP == "SIEGE_SHOWN" then
         local card = _FactionWarUI:Ui("SiegePanel")
@@ -181,16 +181,16 @@ local ok, failure = pcall(function()
     elseif STEP == "VIEW" then
         -- The view (M, or the entry button) is unchanged: read only, no pick buttons, nothing dimmed, one server request.
         ui:HandleKey(KeyDownEvent(KeyboardKey.M))
-        assert(ui._T.open and ui._T.mode == "view" and ui:Ui("Overlay").Enable, "M opened the view")
+        assert(_FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "view" and ui:Ui("Overlay").Enable, "M opened the view")
         assert(await(function() return text("Overlay/Window/Side/Faction") ~= "讀取中…" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server answered the view")
         assert(text("Overlay/Window/Side/Header") == "城鎮兵力（由北到南）", "the view's header")
         for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
             assert(not ui:Ui(row(id) .. "/Pick").Enable and not ui:Ui(row(id) .. "/Dim").Enable, id .. ": no pick button and no veil in the view")
         end
         ui:Ui(row(TARGET) .. "/Pick"):SendEvent(ButtonClickEvent(ui:Ui(row(TARGET) .. "/Pick")))
-        assert(ui._T.selected == nil and not ui:Ui("Confirm").Enable, "a view cannot pick")
+        assert(_FactionWarMapSession:View().selected == nil and not ui:Ui("Confirm").Enable, "a view cannot pick")
         click("Overlay/Window/Close")
-        assert(not ui._T.open and not ui:Ui("Overlay").Enable, "the close button closed the view")
+        assert(not _FactionWarMapSession:View().open and not ui:Ui("Overlay").Enable, "the close button closed the view")
         log("[VRF][TargetSelect] VIEW PASS")
     elseif STEP == "PENDING" then
         -- Synthetic, from any town: the waiting window without a server. Yes is never pressed, so no request is sent.
@@ -205,14 +205,14 @@ local ok, failure = pcall(function()
         ui:ShowSelect(here, "READY", { town = here, strength = 100, owner = "A", faction = "A" }, { { town = target, name = _FactionWarTownDocument.TownNames[target], capital = _FactionWarTownDocument:IsCapital(target), strength = 100, owner = "B" } },
             { towns = towns, links = { { a = "nanzih", b = "zuoying" }, { a = "zuoying", b = "gushan" }, { a = "gushan", b = "yancheng" } } })
         ui:Pick(target)
-        ui._T.pending = true
-        ui:RenderConfirm()
+        assert(_FactionWarMapSession:Confirm() == target, "synthetic confirmation is pending")
+        ui:RenderSelection()
         assert(text("Confirm/Window/Status") == "正在加入配對…" and not ui:Ui("Confirm/Window/Yes").ButtonComponent.Enable and not ui:Ui("Confirm/Window/No").ButtonComponent.Enable, "the window waits with both buttons disabled")
         log("[VRF][TargetSelect] PENDING PASS window waits; take the screenshot, then run PENDING_CLOSE")
     elseif STEP == "PENDING_CLOSE" then
-        ui._T.pending = false
+
         ui:Close()
-        assert(not ui._T.open and not ui:Ui("Confirm").Enable, "the synthetic selection is closed")
+        assert(not _FactionWarMapSession:View().open and not ui:Ui("Confirm").Enable, "the synthetic selection is closed")
         log("[VRF][TargetSelect] PENDING_CLOSE PASS")
     else
         error("unknown STEP: " .. STEP)

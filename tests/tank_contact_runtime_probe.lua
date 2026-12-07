@@ -71,7 +71,7 @@ local runOk, runDetail = pcall(function()
         "each hit knocks back without hit stop")
     check(a.HitEffectSerial == 1 and a.LastHitEffectRUID == effect,
         "configured tank hit effect reaches the defender")
-    check(not string.find(session.EventHistory, "TANK_CONTACT", 1, true), "only common attack semantics are published")
+    check(not string.find(session:GetEventHistory(), "TANK_CONTACT", 1, true), "only common attack semantics are published")
     place(outside, 0.6, 0.2)
     unit.Entity:GetComponent("script.BattleAttackComposition"):TryEngage(outside, true)
     session:AdvanceForTest(0.02)

@@ -54,7 +54,7 @@ end
 
 local function events()
     local result = {}
-    for event in string.gmatch(session.EventHistory or "", "[^;]+") do table.insert(result, event) end
+    for event in string.gmatch(session:GetEventHistory() or "", "[^;]+") do table.insert(result, event) end
     return result
 end
 
@@ -123,7 +123,7 @@ local function settleOneHit(outcome, side)
     check((deaths.PLAYER.monster_warrior or 0) == 1 - expectedPlayers
         and (deaths.ENEMY.monster_warrior or 0) == 1 - expectedEnemies,
         "result counts only the dead unit's faction and MonsterId")
-    check(next(session:GetExperienceResults()) == nil, "Maker test battle never settles experience")
+    check(not isvalid(session:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true)), "Maker test battle never settles experience")
 end
 
 local function settleDraw(playerFirst)
@@ -151,15 +151,15 @@ local function settleDraw(playerFirst)
     check(deaths.PLAYER.monster_warrior == 1 and deaths.ENEMY.monster_warrior == 1,
         "same-batch draw includes both factions' deaths")
     local beforeEventSerial = session.EventSerial
-    local beforeHistory = session.EventHistory
-    local deploymentAccepted = session:TryDeployMonster("monster_warrior", Vector3(-3, 0, 0))
+    local beforeHistory = session:GetEventHistory()
+    local deploymentAccepted = session:GetDeployment():TryDeployMonster("monster_warrior", Vector3(-3, 0, 0))
     local restartAccepted = session:TryStartBattle()
     player.Entity:GetComponent("script.BattleAttackComposition"):TryEngage(enemyEntity, true)
     session:AdvanceForTest(0.1)
     check(deploymentAccepted == false and restartAccepted == false
         and session.Phase == "RESULT" and session.Result == "DRAW"
         and session.PlayerAlive == 0 and session.EnemyAlive == 0
-        and session.EventSerial == beforeEventSerial and session.EventHistory == beforeHistory,
+        and session.EventSerial == beforeEventSerial and session:GetEventHistory() == beforeHistory,
         "DRAW rejects later battle commands and remains stable after a full step")
 end
 
@@ -217,9 +217,9 @@ local runOk, runDetail = pcall(function()
             x = playerPosition.x,
             y = playerPosition.y,
             eventSerial = session.EventSerial,
-            history = session.EventHistory,
+            history = session:GetEventHistory(),
         }
-        local deploymentAccepted = session:TryDeployMonster("monster_warrior", Vector3(-3, 0, 0))
+        local deploymentAccepted = session:GetDeployment():TryDeployMonster("monster_warrior", Vector3(-3, 0, 0))
         local restartAccepted = session:TryStartBattle()
         winPlayer.Entity:GetComponent("script.BattleAttackComposition"):TryEngage(winEnemyEntity, true)
         session:AdvanceForTest(0.1)
@@ -232,7 +232,7 @@ local runOk, runDetail = pcall(function()
             and winPlayer.CombatState == "RESULT_STOP" and winPlayer.KnockbackActive == false
             and math.abs(afterPosition.x - before.x) < 0.0001
             and math.abs(afterPosition.y - before.y) < 0.0001
-            and session.EventSerial == before.eventSerial and session.EventHistory == before.history,
+            and session.EventSerial == before.eventSerial and session:GetEventHistory() == before.history,
             "result rejects later battle commands and keeps the terminal state stable for a full step")
     end
 end)

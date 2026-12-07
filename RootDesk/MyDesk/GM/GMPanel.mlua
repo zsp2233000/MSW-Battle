@@ -37,6 +37,7 @@ script GMPanel extends Logic
     property ButtonComponent onlineBackButton = "d95419c4-94ad-4376-a6f5-2329b7bfb2ae"
     property ScrollLayoutGroupComponent onlineLayout = "43a49cb9-8a6b-4862-8679-e0a2b3b6cf21"
     property Entity playerTemplate = "6c42431f-3355-405e-95c2-d6fc28eab47a"
+    property ButtonComponent testBattleButton = "31767e36-d977-4fd9-a76e-ad2a29305b71"
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
@@ -44,6 +45,8 @@ script GMPanel extends Logic
         self._T.authorized = false
         self._T.open = false
         self._T.pending = false
+        self._T.enteringTestBattle = false
+        self._T.testBattleStartedAt = 0
         self._T.serial = 0
         self._T.identityRequest = 0
         self._T.activeRequest = 0
@@ -98,6 +101,11 @@ script GMPanel extends Logic
             self._T.status = "TIMEOUT"
             self:Render()
         end
+        if self._T.enteringTestBattle and _UtilLogic.ElapsedSeconds - (self._T.testBattleStartedAt or 0) > self.LoadTimeoutSeconds then
+            self._T.enteringTestBattle = false
+            self._T.testBattleStartedAt = 0
+            self:ShowTestBattleStatus("TIMEOUT")
+        end
     end
 
     @ExecSpace("ClientOnly")
@@ -124,6 +132,9 @@ script GMPanel extends Logic
         self:Bind(self.formationSaveButton.Entity, function() self:SaveFormation() end)
         self:Bind(self.onlineButton.Entity, function() self:ShowOnlinePlayers() end)
         self:Bind(self.onlineBackButton.Entity, function() self:Load(self:CurrentTarget()) end)
+        if isvalid(self.testBattleButton) then
+            self:Bind(self.testBattleButton.Entity, function() self:EnterTestBattle() end)
+        end
     end
 
     @ExecSpace("ClientOnly")
@@ -164,6 +175,8 @@ script GMPanel extends Logic
         -- Invalidate outstanding loads so a late reply cannot repopulate a closed panel.
         self._T.open = false
         self._T.pending = false
+        self._T.enteringTestBattle = false
+        self._T.testBattleStartedAt = 0
         self._T.loadRequest = 0
         self._T.activeRequest = 0
         self._T.expected = ""
@@ -598,6 +611,42 @@ script GMPanel extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void ShowTestBattleStatus(string status)
+        -- Show travel feedback without replacing the status used for save and audit actions.
+        local described = _GMPanelText:Describe({ status = status })
+        if isvalid(self.statusText) then self.statusText.Text = described.message end
+        self:StyleStatus(status)
+        if isvalid(self.testBattleButton) then
+            self.testBattleButton.Enable = not self._T.pending and not self._T.enteringTestBattle
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void EnterTestBattle()
+        -- Request an isolated GM test-battle room from the server without disturbing any ongoing flow.
+        if not self._T.open or not self:CanOpen() or self._T.pending or self._T.enteringTestBattle then return end
+        self._T.enteringTestBattle = true
+        self._T.testBattleStartedAt = _UtilLogic.ElapsedSeconds
+        self:ShowTestBattleStatus("TEST_BATTLE_ENTERING")
+        _TestBattleService:RequestEnterTestBattle()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ObserveTestBattle(string status)
+        -- Surface server test-battle entry rejections or transient failures on the GM panel banner.
+        self._T.enteringTestBattle = false
+        self._T.testBattleStartedAt = 0
+        if status == "NOT_GM" then
+            self._T.authorized = false
+            self:Close()
+            return
+        end
+        if not self._T.open then return end
+        self:ShowTestBattleStatus(status)
+        log("[VRF][GMPanel] test battle status=" .. tostring(status))
+    end
+
+    @ExecSpace("ClientOnly")
     method table Layout(string status)
         -- Decide which views and controls apply to the current item, mode and save state.
         local item = self._T.item
@@ -720,6 +769,9 @@ script GMPanel extends Logic
         self.reloadButton.Enable = conflicted and not busy
         self.historyButton.Entity:SetEnable(self._T.loaded ~= "" and not self._T.online)
         self.historyButton.Enable = self._T.loaded ~= "" and not busy and not self._T.online
+        if isvalid(self.testBattleButton) then
+            self.testBattleButton.Enable = not busy and not self._T.enteringTestBattle
+        end
     end
 
     @ExecSpace("ClientOnly")

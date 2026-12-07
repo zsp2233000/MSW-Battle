@@ -274,8 +274,8 @@ for _, kind in ipairs({ "monster_warrior", "monster_shooter", "monster_tank" }) 
             local decoyDamage = beforeDecoy - decoy.Hp
             check(damage >= 8 and damage <= 9 and damage % 1 == 0, kind .. " draws an integer in range")
             seen[damage] = true
-            check(contains(session.EventHistory, "HIT:" .. actor.Name .. ":RangeTarget:" .. tostring(damage))
-                and contains(session.EventHistory, "DAMAGE:" .. actor.Name .. ":RangeTarget:" .. tostring(damage))
+            check(contains(session:GetEventHistory(), "HIT:" .. actor.Name .. ":RangeTarget:" .. tostring(damage))
+                and contains(session:GetEventHistory(), "DAMAGE:" .. actor.Name .. ":RangeTarget:" .. tostring(damage))
                 and nativeDamage == damage, "native display damage, hit events and HP share the same draw")
             if kind ~= "monster_tank" then
                 check(decoyDamage == 0, kind .. " keeps its target lock")
@@ -313,16 +313,16 @@ for _, kind in ipairs({ "monster_warrior", "monster_shooter" }) do
         session:AdvanceForTest(0.05)
         check(target.Hp == 220 and target.DamageTakenSerial == 0,
             suffix .. " keeps target HP unchanged before impact")
-        check(contains(session.EventHistory, "ATTACK_START:" .. actorEntity.Name), suffix .. " publishes attack start")
+        check(contains(session:GetEventHistory(), "ATTACK_START:" .. actorEntity.Name), suffix .. " publishes attack start")
         session:AdvanceForTest(0.14)
         local expectedHp = kind == "monster_warrior" and 185 or 190
         check(target.Hp == expectedHp and target.DamageTakenSerial == 1,
             suffix .. " applies the configured native HitEvent damage")
         check(decoy.Hp == 220 and decoy.DamageTakenSerial == 0,
             suffix .. " hits only its locked target, not the enemy beside it")
-        local hitAt = string.find(session.EventHistory, "HIT:" .. actorEntity.Name .. ":" .. targetName, 1, true)
-        local targetHitAt = string.find(session.EventHistory, "TARGET_HIT:" .. actorEntity.Name .. ":" .. targetName, 1, true)
-        local damageAt = string.find(session.EventHistory, "DAMAGE:" .. actorEntity.Name .. ":" .. targetName, 1, true)
+        local hitAt = string.find(session:GetEventHistory(), "HIT:" .. actorEntity.Name .. ":" .. targetName, 1, true)
+        local targetHitAt = string.find(session:GetEventHistory(), "TARGET_HIT:" .. actorEntity.Name .. ":" .. targetName, 1, true)
+        local damageAt = string.find(session:GetEventHistory(), "DAMAGE:" .. actorEntity.Name .. ":" .. targetName, 1, true)
         check(hitAt ~= nil and targetHitAt ~= nil and damageAt ~= nil
             and hitAt < targetHitAt and targetHitAt < damageAt,
             suffix .. " preserves ordered native hit and damage events")
@@ -688,7 +688,7 @@ do
             and actor.DamageTakenSerial == 1,
             "lethal damage kills a unit during attack poise")
         check(not actor.AttackPoiseActive and not actor.KnockbackActive
-            and contains(session.EventHistory, "DEAD:" .. actorEntity.Name),
+            and contains(session:GetEventHistory(), "DEAD:" .. actorEntity.Name),
             "death clears attack poise and bypasses knockback")
         check(session.Phase == "BATTLE", "reserves keep the lethal case inside the active battle")
     end) then return end
@@ -718,8 +718,8 @@ do
             "already pending attack advances through hit stop and applies its HitEvent")
         check(actor.AttackSerial == 1,
             "the accepted attack remains singular through its pending strike")
-        check(contains(session.EventHistory, "DAMAGE:" .. hitterEntity.Name .. ":" .. actorEntity.Name)
-            and contains(session.EventHistory, "DAMAGE:" .. actorEntity.Name .. ":" .. targetEntity.Name),
+        check(contains(session:GetEventHistory(), "DAMAGE:" .. hitterEntity.Name .. ":" .. actorEntity.Name)
+            and contains(session:GetEventHistory(), "DAMAGE:" .. actorEntity.Name .. ":" .. targetEntity.Name),
             "both opposing and outgoing damage events remain observable")
     end) then return end
 end
@@ -762,16 +762,16 @@ do
         check(playerReserve:IsAlive() and enemyReserve:IsAlive()
             and session.Phase == "BATTLE" and session.Result == "",
             "live reserves keep the legitimate post-death battle observable")
-        local killerDamageAt = string.find(session.EventHistory,
+        local killerDamageAt = string.find(session:GetEventHistory(),
             "DAMAGE:" .. killerEntity.Name .. ":" .. actorEntity.Name, 1, true)
-        local attackerDeathAt = string.find(session.EventHistory, "DEAD:" .. actorEntity.Name, 1, true)
-        local outgoingHitAt = string.find(session.EventHistory,
+        local attackerDeathAt = string.find(session:GetEventHistory(), "DEAD:" .. actorEntity.Name, 1, true)
+        local outgoingHitAt = string.find(session:GetEventHistory(),
             "DAMAGE:" .. actorEntity.Name .. ":" .. targetName, 1, true)
         check(killerDamageAt ~= nil and attackerDeathAt ~= nil and outgoingHitAt ~= nil
             and killerDamageAt < attackerDeathAt and attackerDeathAt < outgoingHitAt
-            and contains(session.EventHistory, "DAMAGE:" .. actorEntity.Name .. ":" .. targetName)
-            and contains(session.EventHistory, "DEAD:" .. actorEntity.Name)
-            and contains(session.EventHistory, "DEAD:" .. targetName),
+            and contains(session:GetEventHistory(), "DAMAGE:" .. actorEntity.Name .. ":" .. targetName)
+            and contains(session:GetEventHistory(), "DEAD:" .. actorEntity.Name)
+            and contains(session:GetEventHistory(), "DEAD:" .. targetName),
             "the accepted outgoing damage event follows its attacker's same-batch death event")
     end) then return end
 end
@@ -803,8 +803,8 @@ do
         session:AdvanceForTest(0.25)
         check(target.Hp == 220 and target.DamageTakenSerial == 0 and actor.AttackSerial == 1,
             "dead attacker cannot resolve its unaccepted shot")
-        check(contains(session.EventHistory, "DAMAGE:" .. killerEntity.Name .. ":" .. actorEntity.Name)
-            and not contains(session.EventHistory, "RESULT"),
+        check(contains(session:GetEventHistory(), "DAMAGE:" .. killerEntity.Name .. ":" .. actorEntity.Name)
+            and not contains(session:GetEventHistory(), "RESULT"),
             "death is recorded without forcing a terminal result")
     end) then return end
 end
@@ -840,9 +840,9 @@ for _, kind in ipairs({ "monster_warrior", "monster_shooter" }) do
         check(target.DamageTakenSerial == 1 and actor.AttackSerial == 1,
             "actor does not deliver another native hit to the dead target")
         check(isvalid(actorEntity) and isvalid(killerEntity)
-            and contains(session.EventHistory, "DAMAGE:" .. killerEntity.Name .. ":" .. targetName),
+            and contains(session:GetEventHistory(), "DAMAGE:" .. killerEntity.Name .. ":" .. targetName),
             "target death retains its legitimate attack and semantic damage event")
-        local history = session.EventHistory
+        local history = session:GetEventHistory()
         local soundSerial = target.OnHitSoundSerial
         local effectSerial = target.HitEffectSerial
         local attackSerial = target.AttackSerial
@@ -861,7 +861,7 @@ for _, kind in ipairs({ "monster_warrior", "monster_shooter" }) do
             "post-death native event is tested with both factions still alive")
         check(target.IsDead and target.Hp == 0 and target.DamageTakenSerial == 1
             and target.OnHitSoundSerial == soundSerial and target.HitEffectSerial == effectSerial
-            and target.AttackSerial == attackSerial and session.EventHistory == history,
+            and target.AttackSerial == attackSerial and session:GetEventHistory() == history,
             "dead defender rejects a later native HitEvent without damage, sound, effect, or semantic events")
         local reserveEntity = _EntityService:GetEntityByPath("/maps/template/" .. reserveName)
         reserveEntity.KinematicbodyComponent:SetWorldPosition(Vector2(-0.5, 0))
@@ -958,8 +958,8 @@ do
             "legal native lethal damage produces the actual WIN result")
         check(target.Hp == 0 and target.IsDead and target.DamageTakenSerial == 1,
             "terminal target records the applied lethal HitEvent")
-        check(contains(session.EventHistory, "DAMAGE:" .. actorEntity.Name .. ":" .. targetName)
-            and contains(session.EventHistory, "DEAD:" .. targetName)
+        check(contains(session:GetEventHistory(), "DAMAGE:" .. actorEntity.Name .. ":" .. targetName)
+            and contains(session:GetEventHistory(), "DEAD:" .. targetName)
             and session.LastEvent == "RESULT",
             "terminal damage, death, and result semantic events are published")
 
@@ -967,7 +967,7 @@ do
         local targetHp = target.Hp
         local damageSerial = target.DamageTakenSerial
         local eventSerial = session.EventSerial
-        local eventHistory = session.EventHistory
+        local eventHistory = session:GetEventHistory()
         local actorPosition = actorEntity.TransformComponent.WorldPosition
         local targetPosition = targetEntity.TransformComponent.WorldPosition
         actor.Entity:GetComponent("script.BattleAttackComposition"):TryEngage(targetEntity, true)
@@ -977,7 +977,7 @@ do
         check(actor.AttackSerial == attackSerial and target.Hp == targetHp
             and target.DamageTakenSerial == damageSerial,
             "terminal WIN blocks later attack and damage changes")
-        check(session.EventSerial == eventSerial and session.EventHistory == eventHistory,
+        check(session.EventSerial == eventSerial and session:GetEventHistory() == eventHistory,
             "terminal WIN blocks later semantic combat events")
         check(samePosition(actorPosition, actorAfter) and samePosition(targetPosition, targetAfter)
             and samePosition(actorBefore, actorAfter),

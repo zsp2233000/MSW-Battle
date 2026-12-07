@@ -41,7 +41,7 @@ test('the town lobby panel opens over the town and has its own close button abov
   for (const name of ['Render', 'SelectLobbySlot']) assert.match(body(lobby, name), /OnLobbyScreen\(/, `${name} follows the lobby screen, not the map name`);
   assert.match(source('RootDesk/MyDesk/Formations/FormationLobbyIdentity.mlua'), /OnLobbyScreen\(/, 'the portrait follows the panel too');
   assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarUI.mlua'), 'OnUpdate'), /LobbyClose/, 'the close button is bound');
-  assert.match(source('RootDesk/MyDesk/Formations/FactionWarLobbyNpc.mlua'), /_FormationLobby:OpenTownPanel\(\)/);
+  assert.match(source('RootDesk/MyDesk/Formations/FactionWarLobbyNpc.mlua'), /_FactionWarMapUI:Interact\(event\.InteractionEntity, "LOBBY", ""\)/);
 });
 
 test('the GM and monster dex entries follow the lobby screen, so they appear on the town panel too', () => {

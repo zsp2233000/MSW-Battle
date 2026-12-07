@@ -301,6 +301,25 @@ script FactionWarLanding extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method table ResolveTownReturn(string userId, string profile, string origin)
+        -- Judge a standby town return from live faction and board ownership without touching war settlement or history.
+        local faction, board = nil, nil
+        for attempt = 1, self.LandingReadAttempts do
+            faction = self:Await(function(done) _FactionWar:ReadFaction(profile, done) end)
+            board = self:ReadBoard()
+            if faction ~= nil and board ~= nil then break end
+            log("[VRF][TestBattle] landing read missing user=" .. userId .. " attempt=" .. tostring(attempt))
+        end
+        if faction == nil or faction == "" or board == nil then
+            log("[VRF][TestBattle] landing unreadable user=" .. userId .. " origin=" .. origin .. "; return can retry")
+            return { destination = origin, reliable = false }
+        end
+        local destination = _FactionWarTownDocument:Landing(faction, origin, board)
+        log("[VRF][TestBattle] town return user=" .. userId .. " faction=" .. faction .. " origin=" .. origin .. " destination=" .. destination .. " originLost=" .. tostring(destination ~= origin))
+        return { destination = destination, reliable = true }
+    end
+
+    @ExecSpace("ServerOnly")
     method boolean PlaceAfterBattle(string userId, table slot, table trigger, any player)
         -- An unreadable board falls back to origin only for cross-room return. Static restore leaves a correctly placed player alone.
         local origin = trigger.origin

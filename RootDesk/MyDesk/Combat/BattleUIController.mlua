@@ -430,7 +430,7 @@ script BattleUIController extends Logic
 	end
 
 	@ExecSpace("ClientOnly")
-	method void RenderExperienceResult(any session, Entity map, string ownFaction)
+	method void RenderExperienceResult(any session, Entity map, string ownFaction, boolean testBattle)
 		-- One merged own list on the left (one row per monster kind); the right side is the opponent's only.
 		-- Reuse the result caption and row builder; never preview an unconfirmed upgrade.
 		-- The local session handle avoids a cross-script parameter type Maker cannot resolve here.
@@ -438,10 +438,11 @@ script BattleUIController extends Logic
 		self._T.ownMerged = false
 		if self.OwnResult == "" or not session.RequireMatchedFormations then
 			self:ClearExperienceCards()
-			self:SetText(caption, "戰鬥結果")
+			self:SetText(caption, testBattle and "測試結果 · 不計入正式結算" or "戰鬥結果")
 			return
 		end
-		local receipt = session.ExperienceResult
+		local matched = session:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true)
+		local receipt = isvalid(matched) and matched.ExperienceResult or {}
 		local player = _UserService.LocalPlayer
 		local status = receipt.matchId == session.MatchKey and receipt.profile == player.PlayerComponent.ProfileCode and receipt.status or "PENDING"
 		self:SetText(caption, status == "SAVED" and "本局怪物經驗" or (status == "FAILED" and "怪物經驗結算失敗" or "怪物經驗結算處理中…"))
@@ -540,8 +541,12 @@ script BattleUIController extends Logic
 		local player = _UserService.LocalPlayer
 		local map = isvalid(player) and player.CurrentMap or nil
 		local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
-		local presentation = isvalid(map) and map:GetComponent("script.BattlePresentation") or nil
-		local active = isvalid(session)
+		local deployment = isvalid(map) and map:GetComponent("script.LegacyBattleDeployment") or nil
+		local testRoom = isvalid(map) and map:GetComponent("script.TestBattleRoom") or nil
+		local testBattle = isvalid(testRoom)
+		local owner = isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.UserId or ""
+		local active = isvalid(session) and (not testBattle or (owner ~= "" and owner == testRoom.OwnerUserId
+			and testRoom.SessionState ~= "UNAUTHORIZED" and testRoom.SessionState ~= "RECLAIMED"))
 		if self._T.resultSession ~= session or (active and self._T.resultGeneration ~= session.SessionGeneration) then
 			self:SetResult("")
 			self._T.resultSession = session
@@ -558,10 +563,10 @@ script BattleUIController extends Logic
 		end
 		local phase = session.Phase
 		local matched = session.RequireMatchedFormations
-		local showDeployment = isvalid(presentation) and presentation.ShowDeploymentUI and phase == "DEPLOYMENT"
+		local showDeployment = isvalid(deployment) and phase == "DEPLOYMENT"
 		local poc = not matched and isvalid(map:GetComponent("script.BattleDeploymentInput"))
 		self:SetEnabled(self.deployment, showDeployment)
-		self:SetEnabled(self.configErrorGroup, poc and phase == "CONFIG_ERROR")
+		self:SetEnabled(self.configErrorGroup, (poc or testBattle) and phase == "CONFIG_ERROR")
 
 		local playerAlive, enemyAlive = session.PlayerAlive, session.EnemyAlive
 		local initialPlayer, initialEnemy = session.InitialPlayerAlive, session.InitialEnemyAlive
@@ -579,15 +584,15 @@ script BattleUIController extends Logic
 				ready = false
 			end
 			if profile ~= "" then viewerResult = session:ResultForProfile(profile) end
-		elseif poc and phase == "RESULT" then
+		elseif (poc or testBattle) and phase == "RESULT" then
 			viewerResult = session.Result
 		end
 		self:SetResult(viewerResult)
 		-- The result window carries the counts and the war rows, so the HUD steps aside while it shows.
-		self:SetEnabled(self.hud, phase ~= "CONFIG_ERROR" and self.OwnResult == "")
+		self:SetEnabled(self.hud, phase ~= "CONFIG_ERROR" and self.OwnResult == "" and (not testBattle or phase ~= "DEPLOYMENT"))
 		self:RenderWarResult(session, map, profile)
 		-- Experience first: once settled it absorbs the own survivor rows, so the order decides which list shows.
-		self:RenderExperienceResult(session, map, ownFaction)
+		self:RenderExperienceResult(session, map, ownFaction, testBattle)
 		self:RenderResultCards(map, ownFaction, self.OwnResult == "WIN" and playerAlive or enemyAlive)
 		local own = ready and tostring(playerAlive) or "—"
 		local opponent = ready and tostring(enemyAlive) or "—"
@@ -600,7 +605,7 @@ script BattleUIController extends Logic
 		elseif phase == "BATTLE" then
 			title, hint = "戰鬥進行中", "雙方隊伍自動交戰"
 		elseif phase == "RESULT" then
-			title, hint = "戰鬥結束", "本次對戰已結算"
+			title, hint = "戰鬥結束", testBattle and "測試結果 · 不計入正式結算" or "本次對戰已結算"
 		elseif phase == "ABORTED" then
 			title, hint = "對局已中止", "請返回大廳重新配對"
 		end
