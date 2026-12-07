@@ -62,9 +62,11 @@ test('growing the window by the war section keeps the stats put and fits the sec
   assert.ok(extra > 0, 'WarExtraHeight is declared on the controller');
   const fromTop = (path, h) => h / 2 - centreY(ui, path, h);
   const size = (path) => ui.getComponent(path, transform).RectSize;
-  const result = `${window}/ResultWin`;
-  const description = ui.getComponent(`${result}/Description`, transform);
-  const descriptionBottom = fromTop(result, BASE_HEIGHT) - description.anchoredPosition.y + description.RectSize.y / 2;
+  const resultBottom = Math.max(...['Win', 'Lose', 'Draw'].map(outcome => {
+    const result = `${window}/Result${outcome}`;
+    assert.equal(ui.find(`${result}/Description`), null);
+    return fromTop(result, BASE_HEIGHT) + size(result).y / 2;
+  }));
   const section = ui.getComponent(war, transform);
   assert.equal(section.AlignmentOption, TOP_CENTER, 'the section hangs from the window top like the other upper parts');
   assert.deepEqual(section.Pivot, { x: 0.5, y: 1 }, 'by its top edge, so shrinking it moves nothing above');
@@ -77,7 +79,7 @@ test('growing the window by the war section keeps the stats put and fits the sec
     return { top: -t.anchoredPosition.y, bottom: -t.anchoredPosition.y + t.RectSize.y };
   };
   const [rule, title, origin, target, conclusion] = ['Rule', 'Title', 'Origin', 'Target', 'Conclusion'].map(row);
-  assert.ok(top >= descriptionBottom, `the section starts below the result text (${top} >= ${descriptionBottom})`);
+  assert.ok(top >= resultBottom, `the section starts below the result title (${top} >= ${resultBottom})`);
   assert.ok(rule.top >= 0 && title.top >= rule.bottom && origin.top >= title.bottom && target.top >= origin.bottom && conclusion.top >= target.bottom, 'rows are stacked without overlap');
   assert.ok(conclusion.bottom <= section.RectSize.y, 'the last row stays inside the section');
   // Without strength rows (pending, failed, expired, capital) the conclusion takes the first row's place and the section is that much shorter.

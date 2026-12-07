@@ -131,7 +131,7 @@ local ok, failure = pcall(function()
         assert(side.left >= content.right + 8 * perCanvas, "at 1x it does not cover the map: it starts " .. f(side.left - content.right) .. " px after the map")
         assert(covers(window, side) and covers(view, side), "it floats inside the window and the viewport")
         assert(sibling(SIDE) > sibling(ui.ViewPath), "and over the map")
-        for _, name in ipairs({ "Title", "Close", "MapHint", "Hint" }) do
+        for _, name in ipairs({ "Title", "Close", "MapHint" }) do
             assert(sibling("Overlay/Window/" .. name) > sibling(SIDE), name .. " is drawn above the map and the list")
         end
         local close = frame("Overlay/Window/Close")
@@ -139,7 +139,7 @@ local ok, failure = pcall(function()
         local zoneLeft, zoneBottom = _UILogic.ScreenWidth - 220 * perCanvas, _UILogic.ScreenHeight - 130 * perCanvas
         assert(not (close.right > zoneLeft and close.top > zoneBottom), "and does not sit under the engine's buttons in the top-right corner")
         local ww, wh = middle(window)
-        for name, signs in pairs({ Title = { -1, 1 }, Close = { 1, 1 }, MapHint = { -1, -1 }, Hint = { 1, -1 } }) do
+        for name, signs in pairs({ Title = { -1, 1 }, Close = { 1, 1 }, MapHint = { -1, -1 } }) do
             local rect = frame("Overlay/Window/" .. name)
             local x, y = middle(rect)
             assert((x - ww) * signs[1] > 0 and (y - wh) * signs[2] > 0 and covers(window, rect), name .. " is in its own corner of the window")

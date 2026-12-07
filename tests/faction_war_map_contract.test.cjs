@@ -71,13 +71,13 @@ test('the map uses the painted terrain, one tinted mask per district, three link
   assert.ok(y('nanzih') > y('zuoying') && y('zuoying') > y('gushan') && y('gushan') > y('yancheng'));
 });
 
-test('the side panel explains the two-colour frontline without removing confirmation values', () => {
+test('the side panel keeps the frontline legend and confirmation values without the rules note', () => {
   const ui = UIBuilder.read('ui/WorldMapGroup.ui');
   const text = path => ui.getComponent(path, 'MOD.Core.TextGUIRendererComponent').Text;
   const side = 'Overlay/Window/Side';
   assert.equal(text(`${side}/Legend/Link/Label`), '拔河條');
   for (const part of ['First', 'Second']) assert.ok(ui.find(`${side}/Legend/Link/${part}`));
-  assert.match(text(`${side}/Note`), /傳送門相連.*兵力比例\n同立場為單色.*100/);
+  assert.equal(ui.find(`${side}/Note`), null);
   for (const end of ['Origin', 'Target']) assert.ok(ui.find(`Confirm/Window/${end}`));
 });
 

@@ -164,7 +164,6 @@ script MatchFlowInput extends Logic
         local view = self:View()
         local text, label = view.text, view.label
         local formation = _FormationEditSession.Snapshot
-        local mode = Environment:IsMakerPlay() and "本機配對" or "線上配對"
         local title = self._T.panel:GetChildByName("Title", false)
         if isvalid(title) then
             local active = formation.saved ~= nil and formation.saved.activeSlot or 0
@@ -172,11 +171,8 @@ script MatchFlowInput extends Logic
             local activeLabel = not ready and "出戰未確認" or (active > 0 and ("出戰第 " .. tostring(active) .. " 組") or "尚未設定出戰")
             title.TextGUIRendererComponent.Text = (self.Snapshot.state == "IDLE" and "對戰指令｜" or "配對狀態｜") .. activeLabel
         end
-        self.status.TextGUIRendererComponent.Text = self._T.screen == "BattleResult" and text or (mode .. "\n" .. text)
-        local summary = self._T.panel:GetChildByName("FixedSummary", false)
-        if isvalid(summary) then
-            summary.TextGUIRendererComponent.Text = self.Snapshot.summary ~= "" and ("本局隊伍：" .. self.Snapshot.summary .. "\n本局隊伍已固定。") or "本局隊伍：尚未開始"
-        end
+        self.status.TextGUIRendererComponent.Text = text
+        self.status:SetEnable(text ~= "")
         self.action:SetEnable(view.action ~= "")
         self.action.TextGUIRendererComponent.Text = label
         self.action.ButtonComponent.Enable = view.enabled

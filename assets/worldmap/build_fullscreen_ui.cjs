@@ -2,9 +2,7 @@
 'use strict';
 
 // Lays the existing WorldMapGroup UI file out near full screen (#132) with the msw-ui-system UIBuilder, and changes nothing else: the entities keep their ids, so Maker
-// reads it as an edit and not as a rebuilt tree (a rebuilt subtree is imported one level per refresh, tests/README.md #117). The one new entity is the closing hint
-// at the bottom right corner of the window (Overlay/Window/Hint, a leaf under a node that exists, so one refresh imports it); the old one in the town list and the
-// backdrop under the window are removed.
+// reads it as an edit and not as a rebuilt tree (a rebuilt subtree is imported one level per refresh, tests/README.md #117).
 //
 //   node assets/worldmap/build_fullscreen_ui.cjs
 //

@@ -166,7 +166,7 @@ script FactionWarUI extends Logic
         if result == "ENTERED" then
             self:Ui("FactionChoice"):SetEnable(false)
         elseif result == "CHOOSE" then
-            self:ShowEntryControls("請選擇國戰陣營。", true)
+            self:ShowEntryControls("", true)
         elseif result == "SAVE_FAILED" then
             self:ShowEntryControls("陣營儲存未確認，請再試一次。", true)
         elseif result == "BLOCKED" then
@@ -178,7 +178,12 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowEntryControls(string message, boolean choosing)
-        self:Ui("FactionChoice/Window/Status").TextGUIRendererComponent.Text = message
+        -- Show loading and errors without repeating the faction buttons' purpose.
+        local status = self:Ui("FactionChoice/Window/Status")
+        if isvalid(status) then
+            status.TextGUIRendererComponent.Text = message
+            status:SetEnable(message ~= "")
+        end
         for _, id in ipairs({ "A", "B" }) do
             local button = self:Ui("FactionChoice/Window/" .. id)
             button:SetEnable(choosing)

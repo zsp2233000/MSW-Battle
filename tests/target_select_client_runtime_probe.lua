@@ -123,7 +123,7 @@ local ok, failure = pcall(function()
         _FactionWarAttack:RequestSelect()
         assert(await(function() return _FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
         assert(ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is open and no confirmation yet")
-        assert(text("Overlay/Window/Side/Header") == "選擇要進攻的相鄰敵城", "the selection hint")
+        assert(text("Overlay/Window/Side/Header") == "選擇進攻目標", "the selection hint")
         assert(text("Overlay/Window/Side/Faction") == "A 方", "the player's faction: " .. text("Overlay/Window/Side/Faction"))
         for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
             assert(ui:Ui(row(id) .. "/Pick").Enable == (id == TARGET), id .. ": only the adjacent enemy town has a pick button")
@@ -183,7 +183,7 @@ local ok, failure = pcall(function()
         ui:HandleKey(KeyDownEvent(KeyboardKey.M))
         assert(_FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "view" and ui:Ui("Overlay").Enable, "M opened the view")
         assert(await(function() return text("Overlay/Window/Side/Faction") ~= "讀取中…" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server answered the view")
-        assert(text("Overlay/Window/Side/Header") == "城鎮兵力（由北到南）", "the view's header")
+        assert(text("Overlay/Window/Side/Header") == "城鎮兵力", "the view's header")
         for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
             assert(not ui:Ui(row(id) .. "/Pick").Enable and not ui:Ui(row(id) .. "/Dim").Enable, id .. ": no pick button and no veil in the view")
         end

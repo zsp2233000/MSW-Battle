@@ -57,7 +57,7 @@ script PlayerSkillInput extends Logic
         local ready = true
         for slot = 1, self.SlotCount do
             local parts = {}
-            for _, name in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Tag" }) do
+            for _, name in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
                 parts[name] = self.skillBar:GetChildByName(name .. string.format("%d", slot), true)
             end
             self._T.parts[slot] = parts
@@ -181,23 +181,6 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table ResolveTagStyle(table view)
-        -- Pick a concise 2-char effect label and color pill so slots are immediately distinguishable at a glance.
-        local detail = view.detail
-        local control = detail ~= nil and detail.controlType or "NONE"
-        if control == "STUN" then
-            return { text = "暈眩", color = Color(0.48, 0.30, 0.88, 0.94) }
-        elseif control == "KNOCKBACK" then
-            return { text = "擊退", color = Color(0.79, 0.29, 0.29, 0.94) }
-        elseif control == "SLOW" then
-            return { text = "緩速", color = Color(0.14, 0.50, 0.72, 0.94) }
-        elseif view.aims then
-            return { text = "範圍", color = Color(0.14, 0.55, 0.49, 0.94) }
-        end
-        return { text = "全場", color = Color(0.72, 0.42, 0.12, 0.94) }
-    end
-
-    @ExecSpace("ClientOnly")
     method void ApplyView(integer slot, table view, number now)
         -- Keep labels and images stable while the overlay updates between whole seconds.
         local parts = self._T.parts[slot]
@@ -215,20 +198,6 @@ script PlayerSkillInput extends Logic
                 parts.Name.TextGUIRendererComponent.FontColor = Color(0.72, 0.66, 0.60, 0.92)
             else
                 parts.Name.TextGUIRendererComponent.FontColor = Color(0.96, 0.90, 0.80, 1)
-            end
-        end
-        if isvalid(parts.Tag) then
-            local style = view.hasSkill and self:ResolveTagStyle(view) or nil
-            local tagText = style ~= nil and style.text or ""
-            if previous == nil or previous.tagText ~= tagText or previous.hasSkill ~= view.hasSkill then
-                view.tagText = tagText
-                parts.Tag:SetEnable(view.hasSkill)
-                if style ~= nil then
-                    parts.Tag.TextGUIRendererComponent.Text = style.text
-                    parts.Tag.SpriteGUIRendererComponent.Color = style.color
-                end
-            else
-                view.tagText = tagText
             end
         end
         if isvalid(parts.Count) and (previous == nil or previous.count ~= view.count or previous.hasSkill ~= view.hasSkill) then
@@ -386,7 +355,7 @@ script PlayerSkillInput extends Logic
                 label.FontColor = Color(1, 0.58, 0.58, 1)
                 bannerSprite.OutlineColor = Color(0.92, 0.32, 0.32, 0.95)
             else
-                label.Text = "瞄準中【" .. skillName .. "】　點擊戰場施放｜右鍵 / Esc 取消"
+                label.Text = "【" .. skillName .. "】點擊戰場施放"
                 label.FontColor = Color(0.97, 0.91, 0.78, 1)
                 bannerSprite.OutlineColor = Color(0.93, 0.78, 0.56, 0.95)
             end

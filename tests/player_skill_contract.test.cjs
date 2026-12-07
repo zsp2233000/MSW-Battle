@@ -127,10 +127,11 @@ test('the authored bar is four equal touch-sized nested slots at the bottom with
     assert.ok(battle.hasComponent(slotPath, 'MOD.Core.ButtonComponent'));
     assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
     assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.UITransformComponent').ActivePlatform, 1, 'hotkey badge is PC-only');
-    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key', 'Tag']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
+    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
+    assert.equal(battle.find(`${groupPath}/Tag${slot}`), null, 'the tooltip replaces the slot tag');
     // Only the leaf button takes clicks: every sibling part lets clicks fall through to the slot button / battlefield.
-    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Tag', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
-    for (const part of ['Aim', 'Icon', 'Mask', 'Tag', 'Count', 'Cd']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Count', 'Cd']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
   }
   assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 126), [0, 0, 0, 0], 'four equal 108px slots, 18px apart, in order');
   assert.equal(battle.getComponent('SkillBar', 'MOD.Core.SpriteGUIRendererComponent'), null, 'the bar itself has no picture to catch input');
@@ -174,7 +175,7 @@ test('the existing Maker sync fields carry the skill bar snapshot and only the s
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
   const battle = UIBuilder.read('ui/BattleGroup.ui');
   for (const slot of [1, 2, 3, 4]) {
-    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Tag', 'Count', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
+    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Count', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
     assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: aim glow behind button, icon, cover, then badges/labels, the countdown last`);
   }
   const input = source(INPUT);

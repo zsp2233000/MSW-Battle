@@ -152,7 +152,9 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
     const counterpart = reference.find(actor) ? actor : 'Gate_zuoying';
     const counterpartModel = reference.listEntities().find(entity => entity.name === counterpart).modelId;
     assert.equal(entities.find(entity => entity.name === actor).modelId, counterpartModel, actor);
-    assert.deepEqual(core(map, actor, 'InteractionComponent').BoxSize, core(reference, counterpart, 'InteractionComponent').BoxSize, actor);
+    const box = core(map, actor, 'InteractionComponent').BoxSize;
+    const referenceBox = core(reference, counterpart, 'InteractionComponent').BoxSize;
+    assert.deepEqual([box.x, box.y], [referenceBox.x, referenceBox.y], actor);
     assert.equal(core(map, actor, 'SpriteRendererComponent').SpriteRUID, core(reference, counterpart, 'SpriteRendererComponent').SpriteRUID, actor);
   }
   const scenery = entities.filter(e => map.find(e.path).jsonString.visible && !actors.includes(e.name) && core(map, e.path, 'SpriteRendererComponent'));
@@ -160,26 +162,55 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
   const catalog = require('./fixtures/zuoying_sprites.json');
   const verified = new Map(catalog.map(asset => [asset.id, asset]));
   const background = core(map, 'Background', 'BackgroundComponent');
-  assert.equal(background.Type, 1, 'the map uses a Maker background template');
-  assert.match(background.TemplateRUID, /^[a-f0-9]{32}$/);
-  assert.equal(background.ScrollRate, 0, 'the template does not scroll');
-  const sky = core(map, 'NativeDuskSky', 'SpriteRendererComponent');
-  assert.equal(verified.get(sky.SpriteRUID)?.category, 'background');
-  assert.equal(verified.get(sky.SpriteRUID)?.type, 'sprite');
+  assert.equal(background.Enable, true);
+  assert.equal(background.Type, 5, 'use the native Sprite for the camera background');
+  assert.match(background.SpriteRUID, /^[a-f0-9]{32}$/);
+  assert.equal(map.find('NativeDuskSky'), null);
+  const parallax = 'script.ZuoyingBackgroundParallax';
+  const scenerySprites = [
+    ['LotusPondDistantShore', 'b105356033e64ba9821844c47d2f0a48'],
+    ['LotusPondTwinPagodas', '8cceb4ace95342f18064bc5ad358f216'],
+    ['LotusPondPavilion', '65dedb281e88492eaf4a57050d085726'],
+  ];
+  const scenerySpriteNames = new Set(scenerySprites.map(([name]) => name));
+  const bridgeOrder = core(map, 'BridgePlaza', 'SpriteRendererComponent').OrderInLayer;
+  const water = core(map, 'LakeColour', 'SpriteRendererComponent');
+  assert.equal(water.Enable, true);
+  let previousOrder = water.OrderInLayer;
+  for (const [name, ruid] of scenerySprites) {
+    const sprite = core(map, name, 'SpriteRendererComponent');
+    assert.equal(sprite.Enable, true, name);
+    assert.equal(sprite.SpriteRUID, ruid, name);
+    assert.ok(sprite.OrderInLayer > previousOrder && sprite.OrderInLayer < bridgeOrder, name);
+    previousOrder = sprite.OrderInLayer;
+    const { Scale } = core(map, name, 'TransformComponent');
+    assert.ok(Math.abs(Scale.x - Scale.y) < epsilon, `${name} keeps its aspect ratio`);
+    const scroll = map.component(name, parallax);
+    if (name === 'LotusPondDistantShore') assert.equal(scroll.ParallaxFactor, 0.25, name);
+    else assert.equal(scroll, null, `${name} stays at its map position`);
+  }
+  for (const name of ['DuskCloudEast', 'DuskCloudHigh', 'DuskCloudWest', 'BanpingRidgeEast', 'BanpingRidgeWest',
+    'LotusPagodaDragon', 'LotusPagodaTiger', 'PavilionCarvedPostEast', 'PavilionCarvedPostWest', 'PavilionIncenseTable', 'PavilionTileRoof']) {
+    assert.equal(core(map, name, 'SpriteRendererComponent').Enable, false, `${name} no longer overlays the new background`);
+  }
   const byModelId = new Map([...categoryModels('MapObjects'), ...categoryModels('Terrain')]);
   const firstByRuid = new Map();
   const verifiedModels = new Set();
   for (const entity of entities) {
     assert.doesNotMatch(entity.componentNames, /Sound|Audio|Particle|Skeleton|Climbable|Ladder|Rope/);
-    if (!actors.includes(entity.name)) assert.doesNotMatch(entity.componentNames, /script\.|NPCComponent|AvatarRendererComponent/);
+    if (!actors.includes(entity.name)) {
+      const behavior = entity.componentNames.split(',').filter(type => /script\.|NPCComponent|AvatarRendererComponent/.test(type));
+      assert.deepEqual(behavior, entity.name === 'LotusPondDistantShore' ? [parallax] : [], entity.name);
+    }
   }
   for (const entity of scenery) {
     const { SpriteRUID, SortingLayer } = core(map, entity.path, 'SpriteRendererComponent');
     assert.match(SpriteRUID, /^[a-f0-9]{32}$/, entity.path);
-    assert.equal(verified.get(SpriteRUID)?.type, 'sprite', `${entity.path} has an official static sprite`);
-    assert.match(verified.get(SpriteRUID).category, /^(background|foothold|object)$/);
     assert.match(entity.path, /^\/maps\/zuoying\/[^/]+$/, 'scenery is not nested in the tile container');
     assert.equal(SortingLayer, 'MapLayer0', entity.name);
+    if (scenerySpriteNames.has(entity.name)) continue; // Creator-uploaded sprites, not in the official asset catalog.
+    assert.equal(verified.get(SpriteRUID)?.type, 'sprite', `${entity.path} has an official static sprite`);
+    assert.match(verified.get(SpriteRUID).category, /^(background|foothold|object)$/);
     const first = firstByRuid.get(SpriteRUID);
     if (!first) firstByRuid.set(SpriteRUID, entity);
     else {

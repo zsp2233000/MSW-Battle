@@ -40,13 +40,26 @@ check({ state = "QUEUED", reasonCode = "CANCEL_FAILED" }, 10001, stopped, "取�
 check({ state = "CANCELLED", reasonCode = "CANCEL_SAVE_FAILED" }, 10001, stopped, "取消配對", "CANCEL", true)
 local sending = status:PresentMatch({ state = "QUEUED" }, { now = 1000, pending = true, pendingAction = "CANCEL" })
 assert(sending.text == "正在取消配對…" and sending.action == "" and not sending.enabled)
+local idleSnapshot = { state = "IDLE", reasonCode = "" }
+local idleContext = { now = 1000, ready = true, formation = {}, hasActive = true, inLobby = true }
+local idle = status:Present(idleSnapshot, idleContext)
+assert(idle.text == "" and idle.label == "開始配對" and idle.action == "QUEUE" and idle.enabled)
+idleSnapshot.reasonCode = "MONSTER_LEVELS_READ_FAILED"
+assert(status:Present(idleSnapshot, idleContext).text == "讀取怪物等級失敗，請稍後重新配對。")
+idleSnapshot.reasonCode = ""
+idleContext.ready = false
+assert(status:Present(idleSnapshot, idleContext).label == "等待讀取" and status:Present(idleSnapshot, idleContext).text ~= "")
+idleContext.ready, idleContext.hasActive = true, false
+local prepare = status:Present(idleSnapshot, idleContext)
+assert(prepare.action == "PREPARE" and prepare.text ~= "")
+checks = checks + 4
 -- #119 (ADR 0016): the result page of a war match says where Return goes, and says so first when the departure town fell.
 local function result(context) context.now = 1 return status:Present({ state = "RESULT_WIN", attempt = "a" }, context) end
 local lobby = result({})
-assert(lobby.label == "返回大廳" and lobby.text == "可返回大廳繼續整備或再次配對" and lobby.action == "RETURN" and lobby.enabled, "a lobby result is unchanged")
+assert(lobby.label == "返回大廳" and lobby.text == "" and lobby.action == "RETURN" and lobby.enabled, "a normal lobby result shows only the return action")
 local home = result({ originName = "左營", originLabel = "<c>左營</c>", destinationName = "<c>左營</c>" })
 assert(home.label == "返回 <c>左營</c>" and home.action == "RETURN" and home.enabled, "a war result names the departure town")
-assert(not string.find(home.text, "已失守", 1, true), "no fall notice while the town stands")
+assert(home.text == "", "a normal war result shows only the return action")
 local fell = result({ originName = "左營", originLabel = "<c>左營</c>", destinationName = "<c>鹽埕</c>", originLost = true })
 assert(fell.text == "<c>左營</c>已失守" and fell.label == "返回 <c>鹽埕</c>", "a fallen departure town is announced above a button that names the capital")
 local plain = result({ originName = "左營", destinationName = "鹽埕", originLost = true })
@@ -58,7 +71,9 @@ for _, state in ipairs({ "RESULT_LOSE", "RESULT_DRAW" }) do
     assert(view.label == "返回 左營", state .. " names the destination too")
 end
 local retry = status:Present({ state = "RETURNING", attempt = "a" }, { now = 1, originName = "左營", destinationName = "左營" })
-assert(retry.label == "重試返回" and retry.action == "RETURN", "a stuck return keeps its retry button")
+assert(retry.label == "重試返回" and retry.action == "RETURN" and retry.text ~= "", "a stuck return keeps its retry button and status")
+local failed = status:Present({ state = "RESULT_WIN", reasonCode = "RETURN_SAVE_FAILED" }, { now = 1 })
+assert(failed.label == "重試返回" and failed.text == "返回資料儲存失敗，請重試返回", "a failed return explains how to recover")
 local moving = status:Present({ state = "RESULT_WIN", attempt = "a" }, { now = 1, pending = true, originName = "左營", destinationName = "左營" })
 assert(moving.label == "返回中…" and moving.text == "正在返回…" and not moving.enabled, "pending return is not the lobby wording for a war result")
 print("[VRF][MatchStatus] presentation matrix PASS cases=" .. tostring(checks + 1))

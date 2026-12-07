@@ -11,7 +11,6 @@ const art = require('./ruids.json');
 const MAP = 'Overlay/Window/Map/Content';
 const SIDE = 'Overlay/Window/Side';
 const LEGEND_LABEL = '拔河條';
-const NOTE = '傳送門相連｜兩色長度按兵力比例\n同立場為單色・主城兵力固定 100';
 const HEIGHT = 8;
 const NEUTRAL = '#9E998F';
 const LEGEND_WIDTH = 48;
@@ -55,7 +54,7 @@ if (require.main === module) {
   const text = 'MOD.Core.TextGUIRendererComponent';
   b.patchComponent(`${SIDE}/Legend/Link/Label`, text, { Text: LEGEND_LABEL });
   b.patch(`${SIDE}/Legend/Link/Label`, { pos: LEGEND_LABEL_POS });
-  b.patchComponent(`${SIDE}/Note`, text, { Text: NOTE });
+  if (b.find(`${SIDE}/Note`)) b.remove(`${SIDE}/Note`);
   for (const id of Object.keys(layout.towns)) {
     const town = `${MAP}/Towns/${id}`;
     if (b.find(`${town}/Strength`)) b.remove(`${town}/Strength`);
@@ -65,4 +64,4 @@ if (require.main === module) {
   b.write(file, { lint_verbose: true });
 }
 
-module.exports = { addFrontlines, addFrontlineLegend, LEGEND_LABEL, LEGEND_LABEL_POS, NOTE };
+module.exports = { addFrontlines, addFrontlineLegend, LEGEND_LABEL, LEGEND_LABEL_POS };

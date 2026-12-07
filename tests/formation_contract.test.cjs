@@ -83,9 +83,16 @@ test('Maker exposes the editor template and each screen owns its fixed controls'
     assert.ok(ui.hasComponent(path, 'MOD.Core.ButtonComponent'), path);
   }
   assert.ok(ui.find('EditorControls/Status'));
+  for (const path of ['Editor/Help', 'Editor/Summary']) assert.equal(ui.find(path), null, path);
+  assert.equal(ui.getComponent('Editor/Roster', 'MOD.Core.TextGUIRendererComponent').Text, '隊伍 0 / 6');
+  assert.ok(ui.find('Status'));
+  for (const path of ['Lobby/Subtitle', 'Lobby/SelectionHint', 'Lobby/Command/Field/Direction']) {
+    assert.equal(ui.find(path), null, path);
+  }
   const match = UIBuilder.read('ui/MatchGroup.ui');
   for (const panel of ['Match', 'BattleMatch']) {
-    for (const control of ['Action', 'Status', 'FixedSummary']) assert.ok(match.find(`${panel}/${control}`));
+    for (const control of ['Action', 'Status']) assert.ok(match.find(`${panel}/${control}`));
+    assert.equal(match.find(`${panel}/FixedSummary`), null);
     assert.equal(match.find(panel).jsonString.enable, false, 'matchmaking panels stay hidden in Maker');
   }
   assert.equal(match.find('EditorMatch'), null, 'the editor offers no matchmaking entry (#50)');

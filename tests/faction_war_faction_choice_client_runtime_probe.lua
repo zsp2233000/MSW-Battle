@@ -40,7 +40,7 @@ local ok, reason = pcall(function()
         assert(await(function() return a.Enable and b.Enable or player.CurrentMapName ~= "formationlobby" end, 100), "the server answered the entry request")
         assert(player.CurrentMapName == "formationlobby", "this profile already has a faction and went straight to " .. player.CurrentMapName .. "; run the SERVER part with its PROFILE to wipe it, then start a fresh Play")
         assert(a.Enable and b.Enable, "both choice buttons are offered")
-        assert(ui:Ui("FactionChoice/Window/Status").TextGUIRendererComponent.Text == "請選擇國戰陣營。", "the prompt")
+        assert(not ui:Ui("FactionChoice/Window/Status").Enable, "normal faction choice hides the status")
         -- What a player sees: the same Cardgame button twice, untinted, told apart by the text alone.
         assert(a.TextGUIRendererComponent.Text == "A 方" and b.TextGUIRendererComponent.Text == "B 方", "button texts are A 方 and B 方")
         for _, button in ipairs({ a, b }) do

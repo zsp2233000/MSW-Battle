@@ -8,6 +8,10 @@
 
 Maker 使用 `Stop → Clear logs → Refresh → Build logs → Play → Execute script → Normal logs`。每個 probe 使用新的 Play，等到最終 PASS 才判定成功。部署及戰鬥使用正式公開命令與原生 Attack / Hit；受控場景由 `PrepareBattleForTest` 建立，手動時鐘由 probe 取得並釋放，不修改內部 roster、傷害 queue 或結果狀態。移動與完整整局使用真實 Maker frames。執行方式見 [tests/README.md](../tests/README.md)。
 
+## Phase 2 先前驗證：地圖預配置
+
+Phase 2 的 Maker 紀錄確認：原六隻敵軍依地圖配置生成，ID、陣營、站位與數值正確；暫將一個配置改為 `PLAYER` 後，生成一我方、五敵方。預配置玩家單位不可移除，不另部署即可開戰。非法 `MonsterId` 會停止生成，不留下部分單位。測試後已還原六敵軍配置。具名部署 UI 與開戰後的部署拒絕見下方 #10 紀錄；此紀錄不代表 1–6 隻與各兵種組合的完整矩陣均已逐一跑過。現行站位與間距見[地圖與編隊規範](Map-Formation-Standard.md)。
+
 ## #10 驗收對照
 
 | 驗收項目 | 客觀證據 | 結果 |

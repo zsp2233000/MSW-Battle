@@ -24,16 +24,17 @@ local ok, detail = pcall(function()
             return result
         end
         if battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "PENDING" then
-            assert(text(caption) == "怪物經驗結算處理中…" and #cards() == 0, "pending never previews gains")
+            assert(caption.EnabledInHierarchy and text(caption) == "怪物經驗結算處理中…" and #cards() == 0, "pending never previews gains")
             log("[VRF][MatchedResultUI] EXPERIENCE_PENDING_PASS")
         end
         assert(await(function() return battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "SAVED" or battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "FAILED" end), "bounded settlement acknowledgement")
         wait(0.2)
         if battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult.status == "FAILED" then
-            assert(text(caption) == "怪物經驗結算失敗" and #cards() == 0, "storage failure shows no fictional upgrade")
+            assert(caption.EnabledInHierarchy and text(caption) == "怪物經驗結算失敗" and #cards() == 0, "storage failure shows no fictional upgrade")
             log("[VRF][MatchedResultUI] EXPERIENCE_FAILED_PASS")
             return
         end
+        assert(not caption.Enable, "saved experience hides the caption")
         local receipt = battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true).ExperienceResult
         local own = player.PlayerComponent.ProfileCode == battle.HomeProfile and "PLAYER" or "ENEMY"
         local expected, dead = {}, 0
@@ -124,7 +125,7 @@ local ok, detail = pcall(function()
                 battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult({profile=receipt.profile, matchId=receipt.matchId, status=state, monsters=receipt.monsters})
                 wait(0.1)
                 assert(#cards() == 0, "unconfirmed candidate rows are hidden: " .. state)
-                assert(text(caption) == (state == "FAILED" and "怪物經驗結算失敗" or "怪物經驗結算處理中…"), "visible settlement state")
+                assert(caption.EnabledInHierarchy and text(caption) == (state == "FAILED" and "怪物經驗結算失敗" or "怪物經驗結算處理中…"), "visible settlement state")
             end
             local zero = receipt.monsters[1]
             battle:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true):ReceiveExperienceResult({profile=receipt.profile, matchId=receipt.matchId, status="SAVED",
@@ -194,7 +195,7 @@ local ok, detail = pcall(function()
             assert(not _MatchFlowInput.root:GetChildByName("BattleMatch", false).Enable, "match panel leaves the field clear")
             assert(not _MatchFlowInput.root:GetChildByName("BattleResult", false).Enable, "no result during battle")
             assert(not _EntityService:GetEntityByPath("/ui/FormationGroup").Enable, "formation UI is off during battle")
-            assert(text(ui.phaseText) == "戰鬥進行中", "battle phase text")
+            assert(not ui.phaseText.Enable, "battle phase text is hidden")
             local own, enemy = counts()
             log("[VRF][MatchedResultUI] BATTLE_VIEW profile=" .. player.PlayerComponent.ProfileCode .. " home=" .. battle.HomeProfile .. " hud=" .. text(ui.playerCount) .. "/" .. text(ui.enemyCount) .. " roster=" .. tostring(own) .. "/" .. tostring(enemy))
             break

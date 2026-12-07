@@ -16,7 +16,7 @@ script FormationLobby extends Logic
         self._T.townPanel = false
         self._T.controllerWas = true
         self._T.savingNoticeText = ""
-        for _, path in ipairs({ "Lobby", "Editor", "EditorControls", "Editor/Catalog/Template", "SavingNotice" }) do
+        for _, path in ipairs({ "Lobby", "Editor", "EditorControls", "Editor/Catalog/Template", "SavingNotice", "Status", "EditorControls/Status" }) do
             self:SetEnabled(path, false)
         end
         log("[VRF][FormationUI] authoring preview hidden for play")
@@ -210,6 +210,10 @@ script FormationLobby extends Logic
         end
         self:Render()
         -- A notice explains why an input did nothing, so it must outlast the redraw's own status line.
+        if #notices > 0 then
+            if self:OnLobbyScreen() then self:SetEnabled("Status", true) end
+            if self._T.mapName == "formationsim" then self:SetEnabled("EditorControls/Status", true) end
+        end
         for _, text in ipairs(notices) do self:SetStatus(text) end
     end
 
@@ -315,7 +319,6 @@ script FormationLobby extends Logic
         end
         self:SetEnabled("ReturnLobby", not inLobby and not inEditor)
         self:SetText("EditorControls/Toggle", _FormationEditorSlide.Collapsed and "展開面板" or "收合面板")
-        self:SetEnabled("Status", inLobby)
         local state = _FormationEditSession.Snapshot
         local load = view.loadState
         local writable = view.writable
@@ -348,19 +351,19 @@ script FormationLobby extends Logic
         elseif state.levelLoadState ~= "READY" then
             note = "正在讀取怪物等級…"
         end
-        if not _MatchFlowInput:AllowsFormationActions() then note = "配對處理中；取消完成或返回大廳後可繼續整備" end
+        local matchLocked = not _MatchFlowInput:AllowsFormationActions()
+        if matchLocked then note = "配對處理中；取消完成或返回大廳後可繼續整備" end
         self:SetStatus(text .. "    " .. note)
+        local loading = load == "LOADING" or load == "NOT_LOADED" or (not levelsFailed and state.levelLoadState ~= "READY")
+        local showStatus = loading or busy or needsRetry or view.unconfirmed or view.confirmKind ~= "" or matchLocked
+        local saveBlocked = saveReason ~= "" and saveReason ~= "沒有變更" and dirty
+        self:SetEnabled("Status", inLobby and showStatus)
+        self:SetEnabled("EditorControls/Status", inEditor and (showStatus or saveBlocked))
         self:RenderConfirmation(view)
         local units = _FormationEditSession.Draft
         local saved = state.saved
         local editSlot = state.editSlot or 1
-        local summary = "尚未儲存任何隊伍"
-        if saved ~= nil then
-            summary = "第 " .. tostring(editSlot) .. " 組 · 已儲存 " .. tostring(#saved.slots[tostring(editSlot)].units) .. " / 6"
-                .. "    出戰隊伍：" .. (saved.activeSlot > 0 and ("第 " .. tostring(saved.activeSlot) .. " 組") or "尚未選定")
-        end
         _FormationLobbyPreview:Render()
-        self:SetText("Editor/Summary", summary)
         for index = 1, 5 do
             local key = tostring(index)
             local slot = saved and saved.slots[key] or nil
@@ -387,7 +390,7 @@ script FormationLobby extends Logic
             self:SetButton("Editor/Slots/Slot" .. key, writable)
         end
         _FormationCatalogCards:RenderIntel()
-        self:SetText("Editor/Roster", "隊伍 " .. tostring(#units) .. " / 6 · 可重複部署")
+        self:SetText("Editor/Roster", "隊伍 " .. tostring(#units) .. " / 6")
         for index = 1, 6 do
             local entry = units[index]
             local label = tostring(index) .. ". 空位"
