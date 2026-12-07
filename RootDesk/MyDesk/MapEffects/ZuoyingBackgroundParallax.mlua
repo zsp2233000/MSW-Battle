@@ -1,0 +1,38 @@
+@Component
+script ZuoyingBackgroundParallax extends Component
+    property number ParallaxFactor = 0.5
+    -- A fixed reference keeps the composition identical when entering from either gate.
+    property Vector2 CameraAnchor = Vector2(0, 0.86)
+    property Vector3 spriteOrigin = Vector3(0, 0, 0)
+    property boolean initialized = false
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        local spritePosition = self.Entity.TransformComponent.WorldPosition
+        self.spriteOrigin = Vector3(spritePosition.x, spritePosition.y, spritePosition.z)
+        self.initialized = true
+        log("[VRF][ZuoyingParallax] " .. self.Entity.Name .. " active factor=" .. tostring(self.ParallaxFactor))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Offsets the world-space sprite so it scrolls at the configured camera-speed fraction.
+        if self.initialized == false then return end
+
+        local screenCenter = Vector2(_UILogic.ScreenWidth / 2, _UILogic.ScreenHeight / 2)
+        local cameraPosition = _UILogic:ScreenToWorldPosition(screenCenter)
+        local factor = self.ParallaxFactor
+        if factor < 0 then factor = 0 end
+        if factor > 1 then factor = 1 end
+
+        local origin = self.spriteOrigin
+        local cameraDeltaX = cameraPosition.x - self.CameraAnchor.x
+        local cameraDeltaY = cameraPosition.y - self.CameraAnchor.y
+        local correction = 1 - factor
+        self.Entity.TransformComponent.WorldPosition = Vector3(
+            origin.x + cameraDeltaX * correction,
+            origin.y + cameraDeltaY * correction,
+            origin.z
+        )
+    end
+end

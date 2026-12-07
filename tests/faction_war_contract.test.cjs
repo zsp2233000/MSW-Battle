@@ -160,30 +160,51 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
   const catalog = require('./fixtures/zuoying_sprites.json');
   const verified = new Map(catalog.map(asset => [asset.id, asset]));
   const background = core(map, 'Background', 'BackgroundComponent');
-  const lakeRuid = '907f0f4d150844769ef01d4a868e03e1';
   assert.equal(background.Enable, false, 'disable the camera-fixed background');
-  const sky = core(map, 'NativeDuskSky', 'SpriteRendererComponent');
-  assert.equal(sky.Enable, true);
-  assert.equal(sky.SpriteRUID, lakeRuid);
-  assert.ok(sky.OrderInLayer < core(map, 'BridgePlaza', 'SpriteRendererComponent').OrderInLayer);
-  const lakeTransform = core(map, 'NativeDuskSky', 'TransformComponent');
-  assert.equal(lakeTransform.Scale.x, lakeTransform.Scale.y, 'preserve the panorama aspect ratio');
-  for (const name of ['DuskCloudEast', 'DuskCloudHigh', 'DuskCloudWest', 'BanpingRidgeEast', 'BanpingRidgeWest', 'LakeColour']) {
-    assert.equal(core(map, name, 'SpriteRendererComponent').Enable, false, `${name} no longer overlays the panorama`);
+  const parallax = 'script.ZuoyingBackgroundParallax';
+  const layers = [
+    ['NativeDuskSky', 'd55f62b8fe864bbd948c9b406e14d792', 0.10],
+    ['LotusPondDistantShore', 'b105356033e64ba9821844c47d2f0a48', 0.25],
+    ['LotusPondTwinPagodas', '8cceb4ace95342f18064bc5ad358f216', 0.45],
+    ['LotusPondPavilion', '65dedb281e88492eaf4a57050d085726', 0.65],
+  ];
+  const layerNames = new Set(layers.map(([name]) => name));
+  const bridgeOrder = core(map, 'BridgePlaza', 'SpriteRendererComponent').OrderInLayer;
+  let previousOrder = -Infinity;
+  for (const [name, ruid, factor] of layers) {
+    const sprite = core(map, name, 'SpriteRendererComponent');
+    assert.equal(sprite.Enable, true, name);
+    assert.equal(sprite.SpriteRUID, ruid, name);
+    assert.ok(sprite.OrderInLayer > previousOrder && sprite.OrderInLayer < bridgeOrder, name);
+    previousOrder = sprite.OrderInLayer;
+    const { Scale } = core(map, name, 'TransformComponent');
+    assert.equal(Scale.x, Scale.y, `${name} keeps its aspect ratio`);
+    assert.equal(map.component(name, parallax).ParallaxFactor, factor, name);
+  }
+  const water = core(map, 'LakeColour', 'SpriteRendererComponent');
+  assert.equal(water.Enable, true, 'the four new sprites leave the lake surface to the existing scenery');
+  assert.ok(water.OrderInLayer > core(map, 'NativeDuskSky', 'SpriteRendererComponent').OrderInLayer);
+  assert.ok(water.OrderInLayer < core(map, 'LotusPondDistantShore', 'SpriteRendererComponent').OrderInLayer);
+  for (const name of ['DuskCloudEast', 'DuskCloudHigh', 'DuskCloudWest', 'BanpingRidgeEast', 'BanpingRidgeWest',
+    'LotusPagodaDragon', 'LotusPagodaTiger', 'PavilionCarvedPostEast', 'PavilionCarvedPostWest', 'PavilionIncenseTable', 'PavilionTileRoof']) {
+    assert.equal(core(map, name, 'SpriteRendererComponent').Enable, false, `${name} no longer overlays the new background`);
   }
   const byModelId = new Map([...categoryModels('MapObjects'), ...categoryModels('Terrain')]);
   const firstByRuid = new Map();
   const verifiedModels = new Set();
   for (const entity of entities) {
     assert.doesNotMatch(entity.componentNames, /Sound|Audio|Particle|Skeleton|Climbable|Ladder|Rope/);
-    if (!actors.includes(entity.name)) assert.doesNotMatch(entity.componentNames, /script\.|NPCComponent|AvatarRendererComponent/);
+    if (!actors.includes(entity.name)) {
+      const allowed = layerNames.has(entity.name) ? parallax : null;
+      assert.deepEqual(entity.componentNames.split(',').filter(type => /script\.|NPCComponent|AvatarRendererComponent/.test(type)), allowed ? [allowed] : [], entity.name);
+    }
   }
   for (const entity of scenery) {
     const { SpriteRUID, SortingLayer } = core(map, entity.path, 'SpriteRendererComponent');
     assert.match(SpriteRUID, /^[a-f0-9]{32}$/, entity.path);
     assert.match(entity.path, /^\/maps\/zuoying\/[^/]+$/, 'scenery is not nested in the tile container');
     assert.equal(SortingLayer, 'MapLayer0', entity.name);
-    if (entity.name === 'NativeDuskSky') continue; // Creator-uploaded panorama, not in the official asset catalog.
+    if (layerNames.has(entity.name)) continue; // Creator-uploaded sprites, not in the official asset catalog.
     assert.equal(verified.get(SpriteRUID)?.type, 'sprite', `${entity.path} has an official static sprite`);
     assert.match(verified.get(SpriteRUID).category, /^(background|foothold|object)$/);
     const first = firstByRuid.get(SpriteRUID);
