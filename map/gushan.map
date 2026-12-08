@@ -145,9 +145,12 @@
                 "b": 0.698039234,
                 "a": 1
               },
-              "Type": 4,
+              "Type": 5,
               "WebUrl": "",
-              "Enable": true
+              "Enable": true,
+              "SpriteRUID": "0f432c73d83f4b6db327f84f26dbcbf3",
+              "FitWithAspect": true,
+              "ScrollRate": 0
             }
           ],
           "@version": 1
@@ -588,8 +591,8 @@
                 "z": 0
               },
               "Position": {
-                "x": -7.27,
-                "y": -1.57,
+                "x": 0,
+                "y": -0.95,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -621,7 +624,7 @@
               "StartFrameIndex": 0,
               "TiledSize": {
                 "x": 18,
-                "y": 1.34
+                "y": 1
               },
               "Color": {
                 "r": 1,
@@ -629,7 +632,7 @@
                 "b": 1,
                 "a": 1
               },
-              "Enable": true
+              "Enable": false
             },
             {
               "@type": "MOD.Core.CustomFootholdComponent",
@@ -639,12 +642,12 @@
               "edgeLists": [
                 [
                   {
-                    "x": -1.73,
-                    "y": 1.12
+                    "x": -9,
+                    "y": 0.5
                   },
                   {
-                    "x": 16.27,
-                    "y": 1.12
+                    "x": 9,
+                    "y": 0.5
                   }
                 ]
               ],
@@ -820,6 +823,270 @@
             "entry_id": "factionwarlobbynpc",
             "sub_entity_id": null,
             "root_entity_id": "c09d8dc5-c74d-48db-a125-74b68342929c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "deb0ae47-0a83-44d1-b760-0ce2c4da380d",
+        "path": "/maps/gushan/FerryTerminal",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "FerryTerminal",
+          "path": "/maps/gushan/FerryTerminal",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 10,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.95,
+                "y": 0.485,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.26,
+                "y": 0.26,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "ff767ba541f3421d85a75ba063eece0b",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "deb0ae47-0a83-44d1-b760-0ce2c4da380d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f5add211-290a-4c3d-b5b1-82058999de78",
+        "path": "/maps/gushan/HarborFerry",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "HarborFerry",
+          "path": "/maps/gushan/HarborFerry",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 11,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.16,
+                "y": 0.27,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.09,
+                "y": 0.09,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5170c439ef8f4068b36b50a48a01abc1",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "f5add211-290a-4c3d-b5b1-82058999de78",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e81f21b1-3e17-40ad-bc69-6c566af64270",
+        "path": "/maps/gushan/GrassySeawall",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "GrassySeawall",
+          "path": "/maps/gushan/GrassySeawall",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 12,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0,
+                "y": -1.8603999999999998,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.86,
+                "y": 0.86,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "b44adfdbf1084510bf4357f17b1e2d4e",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 0,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e81f21b1-3e17-40ad-bc69-6c566af64270",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b6fcb82d-1737-4a47-920b-bd28789b976e",
+        "path": "/maps/gushan/HarborSkyline",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "HarborSkyline",
+          "path": "/maps/gushan/HarborSkyline",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 13,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0,
+                "y": 2.36,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.12,
+                "y": 1.12,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0f432c73d83f4b6db327f84f26dbcbf3",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "b6fcb82d-1737-4a47-920b-bd28789b976e",
             "replaced_model_id": null
           }
         }
