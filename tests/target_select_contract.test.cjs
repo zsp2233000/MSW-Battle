@@ -137,9 +137,10 @@ test('the map script binds only paths that the authored UI has, in selection mod
 test('the confirmation renders the authored fields, and READY does not make a second map subscription', () => {
   const text = mapClient();
   assert.doesNotMatch(body(text, 'ShowSelect'), /_FactionWarMap:RequestOpen\(\)/);
-  const title = body(text, 'RenderConfirm');
-  for (const words of ['"進攻 "', '"出發城 "', '"目標城 "', '"打贏不扣主城兵力"', '"正在加入配對…"']) assert.ok(title.includes(words), `the window says ${words}`);
-  assert.match(title, /_FactionWarTownDocument:IsCapital\(target\)/);
+  const confirm = body(text, 'RenderConfirm');
+  for (const [node, field] of Object.entries({ Title: 'title', Origin: 'origin', Target: 'target', Note: 'note', Status: 'status' })) {
+    assert.ok(confirm.includes(`self:SetText("Confirm/Window/${node}", confirm.${field})`), node);
+  }
 });
 
 test('both town NPCs and the gate route interaction through the same adapter', () => {
@@ -174,10 +175,8 @@ test('the message window (#127) is a Cardgame dialog above the map and the confi
   assert.match(source('assets/worldmap/select_ui.cjs'), /addMessageUi\(b\);\n\}/, 'and a full rebuild of the selection parts includes it, last');
 });
 
-test('the message renders the refusal copy and uses stance-coloured town names', () => {
-  const words = body(mapClient(), 'MessageFor');
-  for (const copy of ['目前正在進攻', '這座城已不屬於你的陣營', '暫時無法讀取國戰資料', '目前沒有可進攻的相鄰敵城']) assert.ok(words.includes(copy));
-  assert.match(words, /self:StanceTownName\(target\)/);
+test('the map displays the refusal returned by the session', () => {
+  assert.match(body(mapClient(), 'ShowSelect'), /self:ShowMessage\(decision\.message\)/);
 });
 
 test('the #127 Maker client probe implements every step its header orders, presses the real key, and the README, ADR and glossary name the message window', () => {

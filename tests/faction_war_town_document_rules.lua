@@ -66,7 +66,23 @@ assert(doc:ColoredConclusion("奪城：鼓山 改為 A 方", won) == "奪城：<
 local lost = { origin = "zuoying", target = "gushan", capturedTown = "zuoying" }
 assert(doc:ColoredConclusion("奪城：左營 改為 B 方", lost) == "奪城：<color=#D64A3D>左營</color> 改為 B 方", "captured origin")
 assert(doc:ColoredConclusion("未易主", { origin = "zuoying", target = "gushan" }) == "未易主" and doc:ColoredConclusion("未易主", nil) == "未易主", "no capture, no colour")
-log("[VRF][FactionWarTownDocument] pure rules PASS")
+local shown = doc:PresentResult({
+    status = "SAVED", origin = "zuoying", target = "gushan", originAfter = 90,
+    targetBefore = 10, targetAfter = 100, capturedTown = "gushan", conclusion = "奪城：鼓山 改為 A 方",
+})
+assert(shown.rows[1] == "<color=#4580E0>左營</color>　兵力 — → 90")
+assert(shown.rows[2] == "<color=#D64A3D>鼓山</color>　兵力 10 → 100")
+assert(shown.conclusion == "奪城：<color=#4580E0>鼓山</color> 改為 A 方")
+for _, status in ipairs({ "SKIPPED", "NO_CHANGE" }) do
+    local unchanged = doc:PresentResult({ status = status, origin = "zuoying", target = "gushan", conclusion = "未易主" })
+    assert(#unchanged.rows == 2 and unchanged.rows[2] == "<color=#D64A3D>鼓山</color>　兵力不變")
+end
+for _, case in ipairs({ { "PENDING", "戰果結算中…" }, { "FAILED", "戰果結算失敗，兵力未變動" },
+    { "NO_CHANGE", "主城：兵力不變" }, { "EXEMPT", "過期戰果：本場不計兵力" } }) do
+    local lineOnly = doc:PresentResult({ status = case[1], conclusion = case[2] })
+    assert(#lineOnly.rows == 0 and lineOnly.conclusion == case[2])
+end
+log("[VRF][FactionWarTownDocument] pure rules and presentation PASS")
 
 -- Summary uses the viewer's perspective, the settlement snapshot, and the current board only for landing.
 local function summary(outcome, current, options)

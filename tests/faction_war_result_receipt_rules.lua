@@ -1,9 +1,13 @@
 -- Run from faction_war_town_document_local.cjs. Stand-ins for the room transport and async storage.
+local function acceptMatchHooks(_, isOffline, settleExperience)
+    -- Combat calls these hooks; these fixtures drive war settlement via the room controller.
+    assert((isOffline == nil and settleExperience == nil) or (type(isOffline) == "function" and type(settleExperience) == "function"))
+end
 local function exercise(kind)
     local match = { _T = {} }
     setmetatable(match, { __index = matchedBattle })
     local guard, war = kind == "GUARD", kind ~= "LOBBY"
-    local battle = { Phase = "WAITING", MatchKey = "test-match" }
+    local battle = { Phase = "WAITING", MatchKey = "test-match", SetMatchHooks = acceptMatchHooks, ResultReport = function() return nil end }
     local map = { GetComponent = function(_, name) assert(name == "script.BattleSession"); return battle end }
     match.Entity = { CurrentMap = map }
     local function player(id, profile, currentMap)
@@ -86,7 +90,7 @@ local function exercise(kind)
         offline["red-user"] = true
         match:OnUpdate(1)
         offline["red-user"] = nil
-        match:HandleWarResultReconnect({ UserId = "red-user" })
+        match:HandleResultReconnect({ UserId = "red-user" })
         match:OnUpdate(1)
         match:OnUpdate(1)
         assert(#redPackets == before + 1 and redPackets[#redPackets].revision > last.revision and settleCount == 1)
@@ -129,7 +133,8 @@ local function exerciseAbsent(kind, blueArrives, mode)
     local match = { _T = {} }
     setmetatable(match, { __index = matchedBattle })
     local guard, war = kind == "GUARD", kind ~= "LOBBY"
-    local battle = { Phase = "WAITING", MatchKey = "absent-match" }
+    local battle = { Phase = "WAITING", MatchKey = "absent-match", SetMatchHooks = acceptMatchHooks, ResultReport = function() return nil end }
+    function battle:AbortBattle() end -- Combat teardown is outside the receipt harness.
     local map = { GetComponent = function() return battle end }
     match.Entity = { CurrentMap = map }
     local function player(id, profile) return { CurrentMap = map, PlayerComponent = { UserId = id, ProfileCode = profile } } end

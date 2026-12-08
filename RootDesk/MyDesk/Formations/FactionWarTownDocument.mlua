@@ -44,8 +44,27 @@ script FactionWarTownDocument extends Logic
         local name = self.TownNames[war.capturedTown]
         if name == nil then return conclusion end
         local colored = self:StanceName(war.capturedTown, war.capturedTown == war.target and "ally" or "enemy")
-        local replaced = string.gsub(conclusion, name, function() return colored end, 1)
+        local replaced, _ = string.gsub(conclusion, name, function() return colored end, 1)
         return replaced
+    end
+
+    method string ResultStrengthLine(string town, any before, any after, boolean unchanged, string stance)
+        local strength = unchanged and "兵力不變"
+            or ("兵力 " .. (before == nil and "—" or string.format("%d", before)) .. " → " .. (after == nil and "—" or string.format("%d", after)))
+        return self:StanceName(town, stance) .. "　" .. strength
+    end
+
+    method table PresentResult(table receipt)
+        -- Both audiences use the receipt's history, never the current board.
+        local unchanged = (receipt.status == "NO_CHANGE" and receipt.conclusion == "未易主") or receipt.status == "SKIPPED"
+        local rows = {}
+        if unchanged or receipt.status == "SAVED" or receipt.status == "DUPLICATE" then
+            rows = {
+                self:ResultStrengthLine(receipt.origin, receipt.originBefore, receipt.originAfter, unchanged, "ally"),
+                self:ResultStrengthLine(receipt.target, receipt.targetBefore, receipt.targetAfter, unchanged, "enemy"),
+            }
+        end
+        return { rows = rows, conclusion = self:ColoredConclusion(receipt.conclusion or "", receipt) }
     end
 
     method boolean IsTown(string town)

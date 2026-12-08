@@ -1,8 +1,6 @@
 @Logic
 script FactionWarUI extends Logic
 
-    -- Cardgame cyan; use this same highlight for runtime town names on all war UI.
-    property string TownNameHighlightHex = "#4DFEE7"
     property Color AllyTownColor = Color(0.27, 0.5, 0.88, 1)
     property Color EnemyTownColor = Color(0.84, 0.29, 0.24, 1)
     property Color NeutralTownColor = Color(0.62, 0.6, 0.56, 1)
@@ -18,8 +16,7 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method string HighlightedTownName(string town)
-        local name = _FactionWarTownDocument.TownNames[town] or ""
-        return "<color=" .. self.TownNameHighlightHex .. ">" .. name .. "</color>"
+        return _FactionWarTownDocument:StanceName(town, "")
     end
 
     @ExecSpace("ClientOnly")

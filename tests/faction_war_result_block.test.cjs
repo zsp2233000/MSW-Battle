@@ -112,8 +112,7 @@ test('the result controller binds the window and the war rows by UUID, resizes t
   assert.match(script, /receipt\.matchId ~= session\.MatchKey or receipt\.profile ~= profile/);
   assert.match(script, /self:RenderWarResult\(session, map,/);
   assert.match(script, /GetFirstChildComponentByTypeName\("script\.MatchedBattle", true\)/);
-  assert.match(script, /_FactionWarTownDocument:StanceName\(town, stance\)/);
-  assert.match(script, /_FactionWarTownDocument:ColoredConclusion\(receipt\.conclusion, receipt\)/);
+  assert.match(script, /_FactionWarTownDocument:PresentResult\(receipt\)/);
   const layout = /method void SetWarLayout\(boolean grown, boolean rows\)([^]*?)\n\tend/.exec(script)?.[1] ?? '';
   assert.match(layout, /WarExtraHeight/, 'the window grows by the section height');
   assert.match(layout, /RectSize = Vector2\(base\.size\.x, base\.size\.y \+ extra\)/);
@@ -122,6 +121,4 @@ test('the result controller binds the window and the war rows by UUID, resizes t
   const result = update.indexOf('self:SetResult(viewerResult)');
   const hud = update.indexOf('self:SetEnabled(self.hud, phase ~= "CONFIG_ERROR" and self.OwnResult == ""');
   assert.ok(result > -1 && hud > result, 'the HUD is decided after the result, and only without a result window');
-  const warUI = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');
-  assert.match(warUI, /property string TownNameHighlightHex = "#4DFEE7"/);
 });

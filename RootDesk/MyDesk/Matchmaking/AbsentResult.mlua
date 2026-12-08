@@ -260,13 +260,6 @@ script AbsentResult extends Logic
         end)
     end
 
-    method string StrengthLine(string town, any before, any after, boolean unchanged, string stance)
-        -- One line of the war block: the highlighted town and its strength before and after (or unchanged).
-        local strength = unchanged and "兵力不變"
-            or ("兵力 " .. (before == nil and "—" or string.format("%d", before)) .. " → " .. (after == nil and "—" or string.format("%d", after)))
-        return _FactionWarTownDocument:StanceName(town, stance) .. "　" .. strength
-    end
-
     method table Present(table record)
         -- What the window shows: the title and the result for every match, the two towns' strengths and the conclusion for a war match; never experience.
         local view = { title = "上一場對戰結果", resultText = self.ResultText[record.result] or "", result = record.result, rows = {}, conclusion = "", war = false }
@@ -274,11 +267,8 @@ script AbsentResult extends Logic
         if war == nil then return view end
         view.title = "上一場戰果"
         view.war = true
-        local unchanged = (war.status == "NO_CHANGE" and war.conclusion == "未易主") or war.status == "SKIPPED"
-        if unchanged or war.status == "SAVED" or war.status == "DUPLICATE" then
-            view.rows = { self:StrengthLine(war.origin, war.originBefore, war.originAfter, unchanged, "ally"), self:StrengthLine(war.target, war.targetBefore, war.targetAfter, unchanged, "enemy") }
-        end
-        view.conclusion = _FactionWarTownDocument:ColoredConclusion(war.conclusion or "", war)
+        local result = _FactionWarTownDocument:PresentResult(war)
+        view.rows, view.conclusion = result.rows, result.conclusion
         return view
     end
 end

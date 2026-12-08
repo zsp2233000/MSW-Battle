@@ -40,7 +40,7 @@ local function name(id)
     if _FactionWarTownDocument:IsFaction(ui._T.faction) and _FactionWarTownDocument:IsFaction(owner) then
         return _FactionWarTownDocument:StanceName(id, owner == ui._T.faction and "ally" or "enemy")
     end
-    return "<color=" .. _FactionWarUI.TownNameHighlightHex .. ">" .. _FactionWarTownDocument.TownNames[id] .. "</color>"
+    return "<color=" .. _FactionWarTownDocument.HighlightNameHex .. ">" .. _FactionWarTownDocument.TownNames[id] .. "</color>"
 end
 local function npcEntity()
     local typeName = NPC == "LOBBY" and "script.FactionWarLobbyNpc" or "script.FactionWarNpc"

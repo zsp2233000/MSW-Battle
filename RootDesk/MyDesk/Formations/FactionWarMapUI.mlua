@@ -43,13 +43,6 @@ script FactionWarMapUI extends Logic
         -- Closed until the player opens it from a town; M toggles it like the button.
         self._T.bindings = {}
         _FactionWarMapSession:Reset()
-        self:ReadSession()
-        self._T.faction = ""
-        self._T.links = {}
-        self._T.mapName = ""
-        self._T.receivedAt = 0
-        self._T.age = -1
-        self._T.unavailable = false
         log("[VRF][FactionWarMap] interaction session ready")
         self._T.key = _InputService:ConnectEvent(KeyDownEvent, self.HandleKey)
         self._T.wheel = _InputService:ConnectEvent(MouseScrollEvent, self.HandleWheel)
@@ -116,7 +109,8 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void HandleWheel(MouseScrollEvent event)
         -- Zoom at the cursor, but only while the cursor is inside the viewport.
-        if not self._T.view.open or self._T.view.selected ~= nil or self._T.view.message or event.ScrollDelta == 0 then return end
+        local state = _FactionWarMapSession:View()
+        if not state.open or state.selected ~= nil or state.message or event.ScrollDelta == 0 then return end
         local view = self:Ui(self.ViewPath)
         if not isvalid(view) then return end
         local screenPoint = _InputService:GetCursorPosition()
@@ -148,7 +142,7 @@ script FactionWarMapUI extends Logic
         self:PaintCamera(true)
         if not self._T.wheelLogged then
             self._T.wheelLogged = true
-            log("[VRF][FactionWarMap] wheel zoom=" .. tostring(self._T.view.zoom))
+            log("[VRF][FactionWarMap] wheel zoom=" .. tostring(_FactionWarMapSession:View().zoom))
         end
     end
 
@@ -168,7 +162,10 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void EndMapDrag(UITouchUpEvent event)
         local release = _FactionWarMapSession:EndDrag(event.TouchId, event.TouchPoint.x, event.TouchPoint.y, self.ClickSlopPx)
-        if release.moved then log("[VRF][FactionWarMap] drag offset=" .. tostring(Vector2(self._T.view.x, self._T.view.y))) end
+        if release.moved then
+            local view = _FactionWarMapSession:View()
+            log("[VRF][FactionWarMap] drag offset=" .. tostring(Vector2(view.x, view.y)))
+        end
         if release.click then self:ClickMap(event.TouchPoint) end
     end
 
@@ -244,7 +241,7 @@ script FactionWarMapUI extends Logic
         local point = { x = pos.x, y = pos.y }
         local changed = _FactionWarMapSession:Focus(point, self.SelectZoom, bounds)
         self:PaintCamera(changed)
-        log("[VRF][FactionWarMap] ui select focus town=" .. town .. " zoom=" .. tostring(self._T.view.zoom))
+        log("[VRF][FactionWarMap] ui select focus town=" .. town .. " zoom=" .. tostring(_FactionWarMapSession:View().zoom))
     end
 
     @ExecSpace("ClientOnly")
@@ -265,8 +262,7 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void PaintCamera(boolean zoomChanged)
-        self:ReadSession()
-        local view = self._T.view
+        local view = _FactionWarMapSession:View()
         local content = self:Ui(self.ViewPath .. "/Content")
         if not isvalid(content) then return end
         local transform = content.UITransformComponent
@@ -274,12 +270,13 @@ script FactionWarMapUI extends Logic
         if not zoomChanged then return end
         transform.UIScale = Vector3(view.zoom, view.zoom, 1)
         self:ScaleMapLabels(view.zoom)
-        if self._T.board ~= nil then self:ShowLinks(self._T.links) end
+        self:ShowLinks(view)
     end
 
     @ExecSpace("ClientOnly")
     method void ScaleMapLabels(number zoom)
         -- Keep text legible and show the largest districts first when labels collide.
+        local hover = _FactionWarMapSession:View().hover
         local content = self.ViewPath .. "/Content"
         local iconScale = self:IconScale(zoom)
         local detail = zoom >= 4
@@ -290,7 +287,7 @@ script FactionWarMapUI extends Logic
             if isvalid(node) then
                 local transform = node.UITransformComponent
                 local pos = transform.anchoredPosition
-                local size = iconScale / zoom * (self._T.view.hover == id and self.HoverScale or 1)
+                local size = iconScale / zoom * (hover == id and self.HoverScale or 1)
                 transform.UIScale = Vector3(size, size, 1)
                 local x = pos.x * zoom
                 local y = pos.y * zoom
@@ -357,12 +354,13 @@ script FactionWarMapUI extends Logic
         end
         local available = self:CanOpen()
         if button.Enable ~= available then button:SetEnable(available) end
-        if self._T.view.open and not available then self:Close() end
-        if player.CurrentMapName ~= self._T.mapName then
-            self._T.mapName = player.CurrentMapName
-            if self._T.view.open then self:ShowHere() end
+        local view = _FactionWarMapSession:View()
+        if view.open and not available then
+            self:Close()
+        elseif view.open then
+            self:ShowAge()
         end
-        if self._T.view.open and self._T.board ~= nil then self:ShowAge() end
+        if _FactionWarMapSession:SetTown(player.CurrentMapName) and view.open and available then self:ShowHere(player.CurrentMapName) end
         self:ExpireAsk()
         self:UpdateHover()
     end
@@ -381,16 +379,11 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string HoverTownAt(Vector2 screenPoint)
-        return self:CrestUnderPointer(screenPoint, true)
-    end
-
-    @ExecSpace("ClientOnly")
     method void UpdateHover()
-        local id = self:HoverTownAt(_InputService:GetCursorPosition())
+        local id = self:CrestUnderPointer(_InputService:GetCursorPosition(), true)
         if not _FactionWarMapSession:SetHover(id) then return end
-        self:ReadSession()
-        if self._T.view.open then self:ScaleMapLabels(self._T.view.zoom) end
+        local view = _FactionWarMapSession:View()
+        if view.open then self:ScaleMapLabels(view.zoom) end
     end
 
     @ExecSpace("ClientOnly")
@@ -405,8 +398,9 @@ script FactionWarMapUI extends Logic
         -- M opens the map in a town and closes it anywhere.
         if event == nil or event.key ~= KeyboardKey.M then return end
         -- The confirmation window and the message window own the screen until they are answered.
-        if self._T.view.selected ~= nil or self._T.view.message then return end
-        if self._T.view.open then
+        local view = _FactionWarMapSession:View()
+        if view.selected ~= nil or view.message then return end
+        if view.open then
             self:Close()
         elseif self:CanOpen() then
             self:Open()
@@ -418,16 +412,12 @@ script FactionWarMapUI extends Logic
         -- Show the map at once with the last board (or neutral), then ask the server for the live one and to keep it coming.
         local overlay = self:Ui("Overlay")
         if not isvalid(overlay) or not self:CanOpen() or not _FactionWarMapSession:Open() then return end
-        self:ReadSession()
-        self:ShowFaction("LOADING")
         self:Reveal()
-        if self._T.board == nil then self:ShowNeutral() else self:Render() end
-        self:ShowHere()
-        self._T.unavailable = false
-        self._T.age = -1
+        self:PaintFaction()
+        self:Render()
         self:SetStatus("正在讀取戰況…")
         _FactionWarMap:RequestOpen()
-        log("[VRF][FactionWarMap] ui open town=" .. self._T.mapName)
+        log("[VRF][FactionWarMap] ui open town=" .. _FactionWarMapSession:View().town)
     end
 
     @ExecSpace("ClientOnly")
@@ -482,18 +472,11 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void ReadSession()
-        self._T.view = _FactionWarMapSession:View()
-    end
-
-    @ExecSpace("ClientOnly")
     method void RenderSelection()
-        self:ReadSession()
-        local view = self._T.view
-        local header = self:Ui("Overlay/Window/Side/Header")
-        if isvalid(header) then header.TextGUIRendererComponent.Text = view.mode == "select" and "選擇進攻目標" or "城鎮兵力" end
-        self:SetNotice(view.noticeKind, view.noticeTown)
-        self:RenderConfirm()
+        local view = _FactionWarMapSession:Selection()
+        self:SetText("Overlay/Window/Side/Header", view.heading)
+        self:SetNotice(view.notice)
+        self:RenderConfirm(view.confirm)
     end
 
     @ExecSpace("ClientOnly")
@@ -502,7 +485,7 @@ script FactionWarMapUI extends Logic
         if isvalid(overlay) then overlay:SetEnable(false) end
         self:RenderSelection()
         _FactionWarMap:RequestClose()
-        log("[VRF][FactionWarMap] ui close zoom=" .. tostring(self._T.view.zoom))
+        log("[VRF][FactionWarMap] ui close zoom=" .. tostring(_FactionWarMapSession:View().zoom))
     end
 
     @ExecSpace("ClientOnly")
@@ -510,24 +493,22 @@ script FactionWarMapUI extends Logic
         log("[VRF][FactionWarMap] ui select status=" .. status .. " town=" .. town .. " targets=" .. tostring(#targets))
         local player = _UserService.LocalPlayer
         local sameTown = isvalid(player) and player.CurrentMapName == town
-        local decision = _FactionWarMapSession:SelectReply(status, header.town or "", targets, sameTown, sameTown and self:CanOpen())
+        local decision = _FactionWarMapSession:SelectReply(status, header, targets, board, sameTown, sameTown and self:CanOpen(), DateTime.UtcNow.Elapsed)
         if decision.kind == "UNWATCH" then
             _FactionWarMap:RequestClose()
             log("[VRF][FactionWarMap] ui select unwatch")
         elseif decision.kind == "REJECT" then
             if decision.close then self:HideMap() end
-            if decision.showMessage then self:ShowMessage(self:MessageFor(status, header)) end
+            self:ShowMessage(decision.message)
         elseif decision.kind == "EMPTY" then
+            self:Render()
             self:RenderSelection()
-            if self._T.board ~= nil then self:Render() end
-            log("[VRF][FactionWarMap] ui select nothing to pick status=" .. status .. " notice=" .. self._T.view.noticeKind)
+            log("[VRF][FactionWarMap] ui select nothing to pick status=" .. status .. " notice=" .. _FactionWarMapSession:View().noticeKind)
         elseif decision.kind == "READY" then
             if decision.reveal then self:Reveal() end
             if decision.focus == "ALWAYS" or (decision.focus == "IF_HIDDEN" and not self:TownVisible(header.town)) then self:FocusOrigin(header.town) end
-            self:ReadSession()
-            self:ApplyBoard(board.towns, board.links)
-            self:ShowFaction(header.faction)
-            self:RenderSelection()
+            self:PaintFaction()
+            self:PaintBoard(board.towns or {}, board.links or {})
             local names = {}
             for _, target in ipairs(targets) do table.insert(names, target.town) end
             log("[VRF][FactionWarMap] ui select open origin=" .. header.town .. " targets=" .. table.concat(names, ","))
@@ -535,43 +516,12 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void SetNotice(string kind, string town)
-        -- The line in the side panel for a pick or the whole list that is gone: TARGET ("<town> 已不能進攻", the pick a new list no longer has),
-        -- REFUSED (the same words: the server refused the 是 for that town, and a list that still has it does not take the line away),
-        -- ORIGIN (the departure town fell), NO_TARGETS; "" hides it. It stays until the next pick, a READY list that makes it untrue
-        -- (never for REFUSED), or the map closing.
+    method void SetNotice(string line)
         local node = self:Ui("Overlay/Window/Side/Notice")
-        local line = ""
-        if kind == "TARGET" or kind == "REFUSED" then
-            line = self:StanceTownName(town) .. " 已不能進攻"
-        elseif kind == "ORIGIN" then
-            line = "這座城已不屬於你的陣營"
-        elseif kind == "NO_TARGETS" then
-            line = "目前沒有可進攻的相鄰敵城"
-        end
         if not isvalid(node) then return end
         node.TextGUIRendererComponent.Text = line
         node:SetEnable(line ~= "")
         if line ~= "" then log("[VRF][FactionWarMap] ui notice " .. line) end
-    end
-
-    @ExecSpace("ClientOnly")
-    method string MessageFor(string status, table header)
-        -- The words of each answer that opens no map; "" for a status that has none. Town names carry the one highlight colour.
-        if status == "ENGAGED" then
-            local target = header.target
-            if type(target) == "string" and _FactionWarTownDocument:IsTown(target) then
-                return "目前正在進攻 " .. self:StanceTownName(target) .. "，要改變目標請先取消配對（畫面上方的攻城面板可以取消）"
-            end
-            return "目前已在配對中，要改變目標請先取消配對（畫面上方的攻城面板可以取消）"
-        elseif status == "NOT_OWNED" then
-            return "這座城已不屬於你的陣營"
-        elseif status == "UNAVAILABLE" then
-            return "暫時無法讀取國戰資料，請再試一次"
-        elseif status == "NO_TARGETS" then
-            return "目前沒有可進攻的相鄰敵城"
-        end
-        return ""
     end
 
     @ExecSpace("ClientOnly")
@@ -582,7 +532,6 @@ script FactionWarMapUI extends Logic
         local window = self:Ui("Message")
         if not isvalid(window) then return end
         _FactionWarMapSession:Message(true)
-        self:ReadSession()
         self:SetText("Message/Window/Text", text)
         window:SetEnable(true)
         log("[VRF][FactionWarMap] ui message " .. text)
@@ -592,7 +541,6 @@ script FactionWarMapUI extends Logic
     method void DismissMessage()
         -- 確定: close the message window; the NPCs answer again.
         if not _FactionWarMapSession:Message(false) then return end
-        self:ReadSession()
         local window = self:Ui("Message")
         if isvalid(window) then window:SetEnable(false) end
         log("[VRF][FactionWarMap] ui message dismissed")
@@ -636,33 +584,6 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string StrengthText(any strength)
-        -- "兵力 80 / 100"; a town without a reading shows a dash.
-        if type(strength) ~= "number" then return "兵力 —" end
-        return "兵力 " .. string.format("%d", strength) .. " / " .. string.format("%d", _FactionWarTownDocument.FullStrength)
-    end
-
-    @ExecSpace("ClientOnly")
-    method string StanceTownName(string id)
-        -- A town's name for the windows and lines: in the viewer's stance colour (ally blue, enemy red) once the viewer's faction and the town's owner are known,
-        -- the common town-name highlight until then.
-        local owner = ""
-        for _, town in ipairs(self._T.board or {}) do
-            if town.id == id then owner = town.owner end
-        end
-        return _FactionWarUI:StanceTownName(id, self._T.faction, owner)
-    end
-
-    @ExecSpace("ClientOnly")
-    method any StrengthOf(string id)
-        -- The strength of one town on the board last shown; nil before any board arrived.
-        for _, town in ipairs(self._T.board or {}) do
-            if town.id == id then return town.strength end
-        end
-        return nil
-    end
-
-    @ExecSpace("ClientOnly")
     method void SetText(string path, string text)
         -- One text node of the confirmation window; a missing node is skipped rather than raising in the middle of a render.
         local node = self:Ui(path)
@@ -670,25 +591,20 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void RenderConfirm()
-        -- The confirmation window for the picked town: both strengths live from the board, the capital note, and the buttons. The marks on the crests follow the same state.
+    method void RenderConfirm(any confirm)
         self:RenderMarks()
         local window = self:Ui("Confirm")
         if not isvalid(window) then return end
-        local target = self._T.view.selected
-        window:SetEnable(target ~= nil)
-        if target == nil then return end
-        local capital = _FactionWarTownDocument:IsCapital(target)
-        self:SetText("Confirm/Window/Title", "進攻 " .. self:StanceTownName(target) .. "？")
-        self:SetText("Confirm/Window/Origin", "出發城 " .. self:StanceTownName(self._T.view.origin) .. "　" .. self:StrengthText(self:StrengthOf(self._T.view.origin)))
-        self:SetText("Confirm/Window/Target", "目標城 " .. self:StanceTownName(target) .. "　" .. self:StrengthText(self:StrengthOf(target)))
-        self:SetText("Confirm/Window/Note", capital and "打贏不扣主城兵力" or "")
-        local note = self._T.view.note == "ENGAGED" and "已在配對中，請先取消目前的配對"
-            or (self._T.view.note == "UNAVAILABLE" and "暫時無法配對，請再試一次" or "")
-        self:SetText("Confirm/Window/Status", self._T.view.pending and "正在加入配對…" or note)
+        window:SetEnable(confirm ~= nil)
+        if confirm == nil then return end
+        self:SetText("Confirm/Window/Title", confirm.title)
+        self:SetText("Confirm/Window/Origin", confirm.origin)
+        self:SetText("Confirm/Window/Target", confirm.target)
+        self:SetText("Confirm/Window/Note", confirm.note)
+        self:SetText("Confirm/Window/Status", confirm.status)
         for _, name in ipairs({ "Yes", "No" }) do
             local button = self:Ui("Confirm/Window/" .. name)
-            if isvalid(button) then button.ButtonComponent.Enable = not self._T.view.pending end
+            if isvalid(button) then button.ButtonComponent.Enable = not confirm.pending end
         end
     end
 
@@ -705,23 +621,8 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string OwnerName(string owner)
-        -- The faction as players read it.
-        return _FactionWarTownDocument:FactionName(owner)
-    end
-
-    @ExecSpace("ClientOnly")
-    method void ShowNeutral()
-        -- Before the first board arrives every town is grey and every link hidden.
-        for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
-            self:ShowTown({ id = id, name = _FactionWarTownDocument.TownNames[id], owner = "", strength = 0, capital = _FactionWarTownDocument:IsCapital(id) })
-        end
-        self:ShowLinks({})
-    end
-
-    @ExecSpace("ClientOnly")
     method void ShowBoard(table towns, table links)
-        local relist = _FactionWarMapSession:ObserveBoard(towns, true)
+        local relist = _FactionWarMapSession:ObserveBoard(towns, links, true, DateTime.UtcNow.Elapsed)
         self:PaintBoard(towns, links)
         if relist then
             log("[VRF][FactionWarMap] ui select relist")
@@ -730,47 +631,36 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void ApplyBoard(table towns, table links)
-        _FactionWarMapSession:ObserveBoard(towns, false)
-        self:PaintBoard(towns, links)
-    end
-
-    @ExecSpace("ClientOnly")
     method void PaintBoard(table towns, table links)
-        -- Paint a board: districts, crests, rows and links. A board that lands after the map closed is kept for next time.
-        self._T.board = towns
-        self._T.links = links
-        self._T.receivedAt = DateTime.UtcNow.Elapsed
-        self._T.age = -1
-        self._T.unavailable = false
-        if not self._T.view.open then return end
+        local view = _FactionWarMapSession:View()
+        if not view.open then return end
         local summary = {}
         for _, town in ipairs(towns) do table.insert(summary, town.id .. "=" .. town.owner .. "/" .. tostring(town.strength)) end
         self:Render()
-        self:RenderConfirm()
+        self:RenderSelection()
         self:ShowAge()
         -- The town HUD only rereads on entering a town; the pushed board keeps it in step while the map is open.
         for _, town in ipairs(towns) do
-            if town.id == self._T.mapName then _FactionWarUI:ShowTownStatus(town.id, tostring(town.strength)) end
+            if town.id == view.town then _FactionWarUI:ShowTownStatus(town.id, tostring(town.strength)) end
         end
         log("[VRF][FactionWarMap] ui board " .. table.concat(summary, " ") .. " links=" .. tostring(#links))
     end
 
     @ExecSpace("ClientOnly")
     method void Render()
-        -- Paint the last board received: districts, crests, rows, links and the "you are here" mark.
-        for _, town in ipairs(self._T.board) do self:ShowTown(town) end
-        self:ShowLinks(self._T.links)
-        self:ShowHere()
+        local view = _FactionWarMapSession:View()
+        for _, row in ipairs(_FactionWarMapSession:TownRows()) do self:ShowTown(row, view.faction) end
+        self:ShowLinks(view)
+        self:ShowHere(view.town)
     end
 
     @ExecSpace("ClientOnly")
-    method void ShowTown(table town)
+    method void ShowTown(table town, string faction)
         -- One town on the map and in the side list.
-        local color = _FactionWarUI:TownColor(self._T.faction, town.owner)
-        local known = _FactionWarTownDocument:IsFaction(town.owner)
+        local color = _FactionWarUI:TownColor(faction, town.owner)
+        local known = town.known
         -- In target selection only the towns the server listed can be picked; the rest (own towns, far enemies, the departure town) are dimmed.
-        local state = self:CrestState(town.id)
+        local state = town.crest
         local selectable = state == "selectable" or state == "selected"
         local dimmed = state == "dimmed"
         local district = self:Ui(self.ViewPath .. "/Content/Districts/" .. town.id)
@@ -778,11 +668,9 @@ script FactionWarMapUI extends Logic
         local node = self.ViewPath .. "/Content/Towns/" .. town.id
         local crest = self:Ui(node .. "/Crest")
         if isvalid(crest) then crest.SpriteGUIRendererComponent.Color = dimmed and Color(color.r, color.g, color.b, self.DimCrestAlpha) or color end
-        local fullStrength = _FactionWarTownDocument.FullStrength
-        local strength = known and (tostring(town.strength) .. "/" .. tostring(fullStrength)) or "—"
         -- The town's name takes the viewer's stance colour (ally blue, enemy red) once both the viewer's faction and the owner are known; white until then.
         local nameColor = Color(1, 1, 1, 1)
-        if known and _FactionWarTownDocument:IsFaction(self._T.faction) then nameColor = color end
+        if known and _FactionWarTownDocument:IsFaction(faction) then nameColor = color end
         local label = self:Ui(node .. "/Name")
         if isvalid(label) then label.TextGUIRendererComponent.FontColor = nameColor end
         local rowName = self:Ui("Overlay/Window/Side/Rows/" .. town.id .. "/Name")
@@ -796,14 +684,14 @@ script FactionWarMapUI extends Logic
         if isvalid(dim) then dim:SetEnable(dimmed) end
         local owner = self:Ui(row .. "/Owner")
         if isvalid(owner) then
-            owner.TextGUIRendererComponent.Text = known and (self:OwnerName(town.owner) .. (town.capital and "・主城" or "")) or "讀取中"
+            owner.TextGUIRendererComponent.Text = town.ownerText
             owner.TextGUIRendererComponent.FontColor = known and color or Color(0.85, 0.82, 0.76, 1)
         end
         local value = self:Ui(row .. "/Value")
-        if isvalid(value) then value.TextGUIRendererComponent.Text = strength end
+        if isvalid(value) then value.TextGUIRendererComponent.Text = town.strengthText end
         local fill = self:Ui(row .. "/Bar/Fill")
         if isvalid(fill) then
-            local ratio = known and math.max(0, math.min(1, town.strength / fullStrength)) or 0
+            local ratio = town.strengthRatio
             fill:SetEnable(ratio > 0)
             fill.UITransformComponent.RectSize = Vector2(self.BarWidth * ratio, fill.UITransformComponent.RectSize.y)
             fill.SpriteGUIRendererComponent.Color = color
@@ -811,24 +699,17 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method number FrontlineSplit(string faction, table first, table second)
-        return _FactionWarMapSession:FrontlineSplit(_FactionWarTownDocument:IsFaction(faction), first, second)
-    end
-
-    @ExecSpace("ClientOnly")
-    method void PaintLinkSegment(Entity segment, table town, number width, number height)
+    method void PaintLinkSegment(Entity segment, Color color, number width, number height)
         -- Each segment grows inward from its own endpoint. Zero strength leaves no sliver of that colour.
         segment:SetEnable(width > 0)
         segment.UITransformComponent.RectSize = Vector2(width, height)
-        segment.SpriteGUIRendererComponent.Color = _FactionWarUI:TownColor(self._T.faction, town.owner)
+        segment.SpriteGUIRendererComponent.Color = color
     end
 
     @ExecSpace("ClientOnly")
-    method void ShowLinks(table links)
-        -- Gate links are keyed by town id, not by the order of records in the pushed board.
-        local towns = {}
-        for _, town in ipairs(self._T.board or {}) do towns[town.id] = town end
-        local zoom = math.max(1, self._T.view.zoom)
+    method void ShowLinks(table view)
+        local links = _FactionWarMapSession:LinkRows()
+        local zoom = math.max(1, view.zoom)
         local height = self.LinkThickness / zoom
         local crestInset = self.LinkCrestInset * self:IconScale(zoom) / zoom
         for slot = 1, self.LinkSlots do
@@ -837,7 +718,7 @@ script FactionWarMapUI extends Logic
             local link = links[slot]
             if isvalid(bar) then
                 local ready = false
-                if link ~= nil and towns[link.a] ~= nil and towns[link.b] ~= nil then
+                if link ~= nil then
                     local from = self:Ui(self.ViewPath .. "/Content/Towns/" .. link.a)
                     local to = self:Ui(self.ViewPath .. "/Content/Towns/" .. link.b)
                     local first, second = self:Ui(path .. "/First"), self:Ui(path .. "/Second")
@@ -852,9 +733,9 @@ script FactionWarMapUI extends Logic
                         transform.anchoredPosition = Vector2((a.x + b.x) / 2, (a.y + b.y) / 2)
                         transform.RectSize = Vector2(width, height)
                         transform.ZRotation = math.deg(math.atan(dy, dx))
-                        local firstWidth = width * self:FrontlineSplit(self._T.faction, towns[link.a], towns[link.b])
-                        self:PaintLinkSegment(first, towns[link.a], firstWidth, height)
-                        self:PaintLinkSegment(second, towns[link.b], width - firstWidth, height)
+                        local firstWidth = width * link.split
+                        self:PaintLinkSegment(first, _FactionWarUI:TownColor(view.faction, link.firstOwner), firstWidth, height)
+                        self:PaintLinkSegment(second, _FactionWarUI:TownColor(view.faction, link.secondOwner), width - firstWidth, height)
                         ready = true
                     end
                 end
@@ -865,58 +746,43 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void ShowHere()
+    method void ShowHere(string town)
         -- Mark the town the local player stands in: the arrow on the map, the line in the list.
         for _, id in ipairs(_FactionWarTownDocument.TownOrder) do
             local arrow = self:Ui(self.ViewPath .. "/Content/Towns/" .. id .. "/Arrow")
-            if isvalid(arrow) then arrow:SetEnable(id == self._T.mapName) end
+            if isvalid(arrow) then arrow:SetEnable(id == town) end
             local mark = self:Ui("Overlay/Window/Side/Rows/" .. id .. "/Here")
-            if isvalid(mark) then mark:SetEnable(id == self._T.mapName) end
+            if isvalid(mark) then mark:SetEnable(id == town) end
         end
     end
 
     @ExecSpace("ClientOnly")
     method void ReceiveViewFaction(string faction)
-        -- A view reply must not replace the faction from a newer NPC selection or a closed window.
-        if self._T.view.open and self._T.view.mode == "view" then self:ShowFaction(faction) end
+        if not _FactionWarMapSession:ReceiveViewFaction(faction) then return end
+        self:PaintFaction()
+        self:Render()
+        if faction ~= "LOADING" then log("[VRF][FactionWarMap] ui faction=" .. faction) end
     end
 
     @ExecSpace("ClientOnly")
-    method void ShowFaction(string faction)
-        -- Save the viewer's stance and repaint if the board beat its faction reply. The identity line itself is always gold.
-        local isFaction = _FactionWarTownDocument:IsFaction(faction)
-        local nextFaction = isFaction and faction or ""
-        local changed = self._T.faction ~= nextFaction
-        self._T.faction = nextFaction
+    method void PaintFaction()
         local label = self:Ui("Overlay/Window/Side/Faction")
-        if isvalid(label) then
-            local text = "尚未加入陣營"
-            if isFaction then text = self:OwnerName(faction)
-            elseif faction == "UNREADABLE" then text = "讀取失敗"
-            elseif faction == "LOADING" then text = "讀取中…" end
-            label.TextGUIRendererComponent.Text = text
-            label.TextGUIRendererComponent.FontColor = self.FactionLabelColor
-        end
-        if changed and self._T.view.open and self._T.board ~= nil then self:Render() end
-        if faction ~= "LOADING" then log("[VRF][FactionWarMap] ui faction=" .. faction) end
+        if not isvalid(label) then return end
+        label.TextGUIRendererComponent.Text = _FactionWarMapSession:FactionLabel()
+        label.TextGUIRendererComponent.FontColor = self.FactionLabelColor
     end
 
     @ExecSpace("ClientOnly")
     method void ShowUnavailable(string reason)
         -- Keep the last board on screen and say the live one could not be read.
-        self._T.unavailable = true
-        self:SetStatus(reason == "NOT_IN_TOWN" and "只能在城鎮中查看大地圖" or "暫時無法讀取國戰資料，請稍後重新開啟")
+        self:SetStatus(_FactionWarMapSession:Unavailable(reason))
         log("[VRF][FactionWarMap] ui unavailable reason=" .. reason)
     end
 
     @ExecSpace("ClientOnly")
     method void ShowAge()
-        -- "N seconds ago", rewritten only when the whole-second value changes.
-        if self._T.unavailable then return end
-        local age = math.max(0, math.floor((DateTime.UtcNow.Elapsed - self._T.receivedAt) / 1000))
-        if age == self._T.age then return end
-        self._T.age = age
-        self:SetStatus("戰況變動時自動更新・" .. (age < 1 and "剛剛同步" or (tostring(age) .. " 秒前同步")))
+        local status = _FactionWarMapSession:BoardAge(DateTime.UtcNow.Elapsed)
+        if status ~= "" then self:SetStatus(status) end
     end
 
     @ExecSpace("ClientOnly")

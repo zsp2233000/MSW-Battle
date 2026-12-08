@@ -46,7 +46,7 @@ local function name(id)
     if _FactionWarTownDocument:IsFaction(ui._T.faction) and _FactionWarTownDocument:IsFaction(owner) then
         return _FactionWarTownDocument:StanceName(id, owner == ui._T.faction and "ally" or "enemy")
     end
-    return "<color=" .. _FactionWarUI.TownNameHighlightHex .. ">" .. _FactionWarTownDocument.TownNames[id] .. "</color>"
+    return "<color=" .. _FactionWarTownDocument.HighlightNameHex .. ">" .. _FactionWarTownDocument.TownNames[id] .. "</color>"
 end
 local function strengthText(value) return "兵力 " .. tostring(value) .. " / 100" end
 local function f(value) return string.format("%.1f", value) end

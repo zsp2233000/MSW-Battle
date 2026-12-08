@@ -4,7 +4,9 @@ script FactionWarMapSession extends Logic
     @ExecSpace("ClientOnly")
     method void Reset()
         self._T.state = { open = false, mode = "view", origin = "", targets = {}, pending = false,
-            noticeKind = "", noticeTown = "", relists = 0, zoom = 0, x = 0, y = 0, hover = "" }
+            noticeKind = "", noticeTown = "", relists = 0, zoom = 0, x = 0, y = 0, hover = "",
+            town = "", faction = "", factionStatus = "", age = -1 }
+        log("[VRF][FactionWarMapSession] ready")
     end
 
     @ExecSpace("ClientOnly")
@@ -13,7 +15,8 @@ script FactionWarMapSession extends Logic
         return { open = s.open, mode = s.mode, origin = s.origin, selected = s.selected, pending = s.pending,
             note = s.note, noticeKind = s.noticeKind, noticeTown = s.noticeTown, message = s.message,
             zoom = s.zoom, x = s.x, y = s.y, hover = s.hover, dragging = s.drag ~= nil,
-            refreshing = s.relists > 0, awaitingSelection = s.deadline ~= nil }
+            refreshing = s.open and s.mode == "select" and s.relists > 0, awaitingSelection = s.deadline ~= nil,
+            town = s.town, faction = s.faction }
     end
 
     @ExecSpace("ClientOnly")
@@ -49,13 +52,15 @@ script FactionWarMapSession extends Logic
         local s = self._T.state
         if s.open or s.message then return false end
         self:Reveal("view")
+        self:SetFaction("LOADING")
+        s.reading, s.unavailable = true, nil
         return true
     end
 
     @ExecSpace("ClientOnly")
     method void Reveal(string mode)
         local s = self._T.state
-        s.open, s.relists = true, 0
+        s.open = true
         self:SetTargets(mode, {}, "")
         self:SetNotice("", "")
     end
@@ -88,11 +93,15 @@ script FactionWarMapSession extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table SelectReply(string status, string origin, table targets, boolean sameTown, boolean showable)
-        -- The server subscribes READY replies before sending them. Unwatch a reply that cannot open a closed map.
+    method table SelectReply(string status, table header, table targets, table board, boolean sameTown, boolean showable, number now)
+        -- A relist belongs to the selection, not a subsequently opened plain view.
         local s = self._T.state
         local relisted = s.relists > 0
-        if relisted then s.relists = s.relists - 1 end
+        if relisted then
+            s.relists = s.relists - 1
+            if not s.open then return { kind = status == "READY" and "UNWATCH" or "" } end
+            if s.mode ~= "select" then return {} end
+        end
         s.deadline = nil
         if status ~= "READY" then
             if relisted and s.open and s.mode == "select" and (status == "NOT_OWNED" or status == "NO_TARGETS") then
@@ -104,13 +113,13 @@ script FactionWarMapSession extends Logic
                 elseif s.noticeKind ~= "TARGET" and s.noticeKind ~= "REFUSED" then self:SetNotice("NO_TARGETS", "") end
                 return { kind = "EMPTY" }
             end
-            local showMessage = sameTown and (not relisted or s.open)
             local closed = false
             if s.open and s.mode == "select" then closed = self:Close() end
-            return { kind = "REJECT", close = closed, showMessage = showMessage }
+            return { kind = "REJECT", close = closed, message = sameTown and self:MessageFor(status, header) or "" }
         end
-        if not s.open and (relisted or not showable) then return { kind = "UNWATCH" } end
+        if not s.open and not showable then return { kind = "UNWATCH" } end
         if not showable then return {} end
+        local origin = header.town or ""
         local wasOpen = s.open
         local entering = not (wasOpen and s.mode == "select")
         local focus = ""
@@ -126,6 +135,8 @@ script FactionWarMapSession extends Logic
         elseif s.noticeKind == "ORIGIN" or s.noticeKind == "NO_TARGETS" or (s.noticeKind == "TARGET" and s.targets[s.noticeTown]) then
             self:SetNotice("", "")
         end
+        if type(header.faction) == "string" then self:SetFaction(header.faction) end
+        if board.towns ~= nil then self:ObserveBoard(board.towns, board.links or {}, false, now) end
         return { kind = "READY", reveal = not wasOpen, focus = focus }
     end
 
@@ -174,8 +185,8 @@ script FactionWarMapSession extends Logic
     @ExecSpace("ClientOnly")
     method string AttackReply(string result)
         local s = self._T.state
+        if not s.open or s.mode ~= "select" then return "" end
         s.pending = false
-        if not s.open then return "" end
         if result == "QUEUING" then
             self:Close()
             return "CLOSE"
@@ -191,18 +202,165 @@ script FactionWarMapSession extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method boolean ObserveBoard(table towns, boolean pushed)
+    method boolean ObserveBoard(table towns, table links, boolean pushed, number now)
+        -- The same previous board drives both the relist decision and what the map displays.
         local s = self._T.state
-        local owners = {}
+        local byId = {}
         local relist = false
-        local compare = pushed and s.open and s.mode == "select" and s.owners ~= nil
+        local compare = pushed and s.open and s.mode == "select" and s.board ~= nil
         for _, town in ipairs(towns) do
-            owners[town.id] = town.owner
-            if compare and s.owners[town.id] ~= nil and s.owners[town.id] ~= town.owner then relist = true end
+            byId[town.id] = town
+            local previous = compare and s.board.byId[town.id] or nil
+            if previous ~= nil and previous.owner ~= town.owner then relist = true end
         end
-        s.owners = owners
+        s.board = { byId = byId, links = links, receivedAt = now }
+        s.age, s.reading, s.unavailable = -1, false, nil
         if relist then s.relists = s.relists + 1 end
         return relist
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean SetTown(string town)
+        local s = self._T.state
+        if s.town == town then return false end
+        s.town = town
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean ReceiveViewFaction(string status)
+        local s = self._T.state
+        if not s.open or s.mode ~= "view" then return false end
+        self:SetFaction(status)
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetFaction(string status)
+        local s = self._T.state
+        s.factionStatus = status
+        s.faction = _FactionWarTownDocument:IsFaction(status) and status or ""
+    end
+
+    @ExecSpace("ClientOnly")
+    method string FactionLabel()
+        local s = self._T.state
+        if s.faction ~= "" then return _FactionWarTownDocument:FactionName(s.faction) end
+        if s.factionStatus == "LOADING" then return "讀取中…" end
+        if s.factionStatus == "UNREADABLE" then return "讀取失敗" end
+        return "尚未加入陣營"
+    end
+
+    @ExecSpace("ClientOnly")
+    method string Unavailable(string reason)
+        self._T.state.unavailable = true
+        return reason == "NOT_IN_TOWN" and "只能在城鎮中查看大地圖" or "暫時無法讀取國戰資料，請稍後重新開啟"
+    end
+
+    @ExecSpace("ClientOnly")
+    method string BoardAge(number now)
+        local s = self._T.state
+        if not s.open or s.board == nil or s.reading or s.unavailable then return "" end
+        local age = math.max(0, math.floor((now - s.board.receivedAt) / 1000))
+        if age == s.age then return "" end
+        s.age = age
+        return "戰況變動時自動更新・" .. (age < 1 and "剛剛同步" or (tostring(age) .. " 秒前同步"))
+    end
+
+    @ExecSpace("ClientOnly")
+    method table TownRows()
+        local s = self._T.state
+        local doc = _FactionWarTownDocument
+        local rows = {}
+        for _, id in ipairs(doc.TownOrder) do
+            local town = s.board and s.board.byId[id] or nil
+            local owner = town and town.owner or ""
+            local known = doc:IsFaction(owner)
+            local capital = town and town.capital == true or doc:IsCapital(id)
+            local strength = known and town.strength or nil
+            table.insert(rows, { id = id, owner = owner, known = known, capital = capital, strength = strength,
+                crest = self:CrestState(id), here = id == s.town,
+                ownerText = known and (doc:FactionName(owner) .. (capital and "・主城" or "")) or "讀取中",
+                strengthText = strength ~= nil and (tostring(strength) .. "/" .. tostring(doc.FullStrength)) or "—",
+                strengthRatio = strength ~= nil and math.max(0, math.min(1, strength / doc.FullStrength)) or 0 })
+        end
+        return rows
+    end
+
+    @ExecSpace("ClientOnly")
+    method table LinkRows()
+        local s = self._T.state
+        local rows = {}
+        if s.board == nil then return rows end
+        local aligned = _FactionWarTownDocument:IsFaction(s.faction)
+        for _, link in ipairs(s.board.links) do
+            local first, second = s.board.byId[link.a], s.board.byId[link.b]
+            if first ~= nil and second ~= nil then
+                table.insert(rows, { a = link.a, b = link.b, firstOwner = first.owner, secondOwner = second.owner,
+                    split = self:FrontlineSplit(aligned, first, second) })
+            end
+        end
+        return rows
+    end
+
+    @ExecSpace("ClientOnly")
+    method string TownName(string id)
+        local s = self._T.state
+        local town = s.board and s.board.byId[id] or nil
+        local doc = _FactionWarTownDocument
+        local stance = ""
+        if town ~= nil and doc:IsFaction(town.owner) and doc:IsFaction(s.faction) then
+            stance = town.owner == s.faction and "ally" or "enemy"
+        end
+        return doc:StanceName(id, stance)
+    end
+
+    @ExecSpace("ClientOnly")
+    method string TownStrength(string id)
+        local s = self._T.state
+        local town = s.board and s.board.byId[id] or nil
+        if town == nil or type(town.strength) ~= "number" then return "兵力 —" end
+        return "兵力 " .. string.format("%d", town.strength) .. " / " .. string.format("%d", _FactionWarTownDocument.FullStrength)
+    end
+
+    @ExecSpace("ClientOnly")
+    method string MessageFor(string status, table header)
+        if status == "ENGAGED" then
+            local target = header.target
+            if type(target) == "string" and _FactionWarTownDocument:IsTown(target) then
+                return "目前正在進攻 " .. self:TownName(target) .. "，要改變目標請先取消配對（畫面上方的攻城面板可以取消）"
+            end
+            return "目前已在配對中，要改變目標請先取消配對（畫面上方的攻城面板可以取消）"
+        elseif status == "NOT_OWNED" or status == "ORIGIN" then
+            return "這座城已不屬於你的陣營"
+        elseif status == "UNAVAILABLE" then
+            return "暫時無法讀取國戰資料，請再試一次"
+        elseif status == "NO_TARGETS" then
+            return "目前沒有可進攻的相鄰敵城"
+        end
+        return ""
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Selection()
+        local s = self._T.state
+        local notice = self:MessageFor(s.noticeKind, {})
+        if s.noticeKind == "TARGET" or s.noticeKind == "REFUSED" then
+            notice = self:TownName(s.noticeTown) .. " 已不能進攻"
+        end
+        local view = { heading = s.mode == "select" and "選擇進攻目標" or "城鎮兵力", notice = notice }
+        local target = s.selected
+        if target == nil then return view end
+        view.confirm = {
+            title = "進攻 " .. self:TownName(target) .. "？",
+            origin = "出發城 " .. self:TownName(s.origin) .. "　" .. self:TownStrength(s.origin),
+            target = "目標城 " .. self:TownName(target) .. "　" .. self:TownStrength(target),
+            note = _FactionWarTownDocument:IsCapital(target) and "打贏不扣主城兵力" or "",
+            status = s.pending and "正在加入配對…" or (s.note == "ENGAGED" and "已在配對中，請先取消目前的配對"
+                or (s.note == "UNAVAILABLE" and "暫時無法配對，請再試一次" or "")),
+            pending = s.pending,
+        }
+        return view
     end
 
     @ExecSpace("ClientOnly")

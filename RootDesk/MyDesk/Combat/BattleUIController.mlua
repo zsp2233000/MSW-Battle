@@ -478,13 +478,6 @@ script BattleUIController extends Logic
 	end
 
 	@ExecSpace("ClientOnly")
-	method string WarStrengthText(string town, any before, any after, boolean unchanged, string stance)
-		local strength = unchanged and "兵力不變"
-			or ("兵力 " .. (before == nil and "—" or string.format("%d", before)) .. " → " .. (after == nil and "—" or string.format("%d", after)))
-		return _FactionWarTownDocument:StanceName(town, stance) .. "　" .. strength
-	end
-
-	@ExecSpace("ClientOnly")
 	method void SetWarLayout(boolean grown, boolean rows)
 		-- The war rows are part of the result window: it grows upward by the section's height and keeps its bottom edge (the return panel hangs below it).
 		-- Without strength rows the conclusion takes the first row's place and the window is that much shorter.
@@ -523,16 +516,15 @@ script BattleUIController extends Logic
 			return
 		end
 		if self._T.warReceipt == receipt or not isvalid(self.warResult) then return end
-		local unchanged = (receipt.status == "NO_CHANGE" and receipt.conclusion == "未易主") or receipt.status == "SKIPPED"
-		local showRows = unchanged or receipt.status == "SAVED" or receipt.status == "DUPLICATE"
+		local view = _FactionWarTownDocument:PresentResult(receipt)
+		local showRows = #view.rows > 0
 		self:SetEnabled(self.warOrigin, showRows)
 		self:SetEnabled(self.warTarget, showRows)
 		if showRows then
-			self:SetText(self.warOrigin, self:WarStrengthText(receipt.origin, receipt.originBefore, receipt.originAfter, unchanged, "ally"))
-			self:SetText(self.warTarget, self:WarStrengthText(receipt.target, receipt.targetBefore, receipt.targetAfter, unchanged, "enemy"))
+			self:SetText(self.warOrigin, view.rows[1])
+			self:SetText(self.warTarget, view.rows[2])
 		end
-		local conclusion = _FactionWarTownDocument:ColoredConclusion(receipt.conclusion, receipt)
-		self:SetText(self.warConclusion, conclusion)
+		self:SetText(self.warConclusion, view.conclusion)
 		self:SetWarLayout(true, showRows)
 		self:SetEnabled(self.warResult, true)
 		self._T.warReceipt = receipt
