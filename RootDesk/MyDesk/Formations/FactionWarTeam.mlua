@@ -91,31 +91,6 @@ script FactionWarTeam extends Logic
         return view
     end
 
-    method table Layout(table units, number width, number height)
-        -- Marker positions keeping the relative stance, the way the lobby preview draws it, and the portrait size that avoids overlap.
-        local minX, maxX, minY, maxY = 0, 0, 0, 0
-        local nearest = math.huge
-        for index, entry in ipairs(units) do
-            if index == 1 then minX, maxX, minY, maxY = entry.x, entry.x, entry.y, entry.y end
-            minX, maxX = math.min(minX, entry.x), math.max(maxX, entry.x)
-            minY, maxY = math.min(minY, entry.y), math.max(maxY, entry.y)
-            for other = 1, index - 1 do
-                nearest = math.min(nearest, math.max(math.abs(entry.x - units[other].x), math.abs(entry.y - units[other].y)))
-            end
-        end
-        local centerX, centerY = (minX + maxX) / 2, (minY + maxY) / 2
-        local scale = 1
-        if #units > 1 then
-            scale = math.min((width - self.FieldPadX) / math.max(0.001, maxX - minX), (height - self.FieldPadY) / math.max(0.001, maxY - minY))
-        end
-        local portrait = math.min(self.MaxPortrait, nearest * scale * 0.8)
-        local places = {}
-        for index, entry in ipairs(units) do
-            places[index] = { x = (entry.x - centerX) * scale, y = (entry.y - centerY) * scale + 8 }
-        end
-        return { places = places, portrait = portrait, scale = scale }
-    end
-
     @ExecSpace("ClientOnly")
     method Entity Ui(string path)
         -- Entities of the preview, by path under /ui/FactionWarGroup/TeamPreview.
@@ -192,7 +167,7 @@ script FactionWarTeam extends Logic
         local field = self:Ui("Window/Field")
         if not isvalid(field) then return end
         local size = field.UITransformComponent.RectSize
-        local layout = self:Layout(view.units, size.x, size.y)
+        local layout = _FormationMapLayout:PreviewLayout(view.units, size.x, size.y, self.FieldPadX, self.FieldPadY, self.MaxPortrait)
         for index = 1, self.MaxUnits do
             local path = "Window/Field/Unit" .. tostring(index)
             local marker = self:Ui(path)

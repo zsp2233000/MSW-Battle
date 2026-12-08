@@ -1,0 +1,175 @@
+@Logic
+script PlacementPreview extends Logic
+
+    @ExecSpace("ClientOnly")
+    method void Hide(Entity map)
+        if self._T.map ~= map then return end
+        local ghost = self._T.ghost
+        if isvalid(ghost) and ghost.Enable then ghost:SetEnable(false) end
+        self:HideRange()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HideRange()
+        for _, bar in ipairs(self._T.bars or {}) do
+            if isvalid(bar) and bar.Enable then bar:SetEnable(false) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Clear(Entity map)
+        -- A late cleanup from the old map must not remove the new map's preview.
+        if map == nil or self._T.map ~= map then return end
+        self:Select(map, nil)
+        if isvalid(self._T.ghost) then self._T.ghost:Destroy() end
+        for _, bar in ipairs(self._T.bars or {}) do if isvalid(bar) then bar:Destroy() end end
+        self._T.ghost, self._T.bars, self._T.map, self._T.look = nil, nil, nil, nil
+        self._T.spawnFailed, self._T.rangeFailed = false, false
+        log("[VRF][PlacementPreview] cleared map=" .. (isvalid(map) and map.Name or "(unloaded)"))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void UseMap(Entity map)
+        if self._T.map ~= map then
+            self:Clear(self._T.map)
+            self._T.map = map
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method integer Select(Entity map, Entity target)
+        -- Selection is independent of the cursor: hovering UI hides the ghost, not the marker on a selected unit.
+        if isvalid(target) and isvalid(map) then self:UseMap(map) end
+        if map == nil or self._T.map ~= map then return 0 end
+        local serial = self._T.selectionEffect or 0
+        if isvalid(target) and self._T.selectionTarget == target and serial > 0 then return serial end
+        if serial > 0 then _EffectService:RemoveEffect(serial) end
+        self._T.selectionTarget, self._T.selectionEffect = nil, nil
+        if not isvalid(target) then return 0 end
+        serial = _EffectService:PlayEffectAttached("619f638cdb634056bfbecf71920b6482", target, Vector3.zero, 0, Vector3.one, true, { SortingLayer = "MapLayer0", OrderInLayer = 19 })
+        self._T.selectionTarget, self._T.selectionEffect = target, serial
+        log("[VRF][PlacementPreview] selection map=" .. map.Name .. " target=" .. target.Name .. " effect=" .. tostring(serial))
+        return serial
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Show(Entity map, string ruid, table geometry, Vector3 position, boolean legal, number facing)
+        -- Both editors use the same world models, tint and facing. Nothing here is a combat unit or an editable roster entry.
+        if not isvalid(map) or ruid == "" then
+            self:Hide(map)
+            return { visible = false, legal = false }
+        end
+        self:UseMap(map)
+        local ghost = self._T.ghost
+        if not isvalid(ghost) and not self._T.spawnFailed then
+            ghost = _SpawnService:SpawnByModelId("formationpreview", "PlacementGhost", position, map)
+            if isvalid(ghost) then
+                self._T.ghost = ghost
+                ghost.SpriteRendererComponent.OrderInLayer = 18
+                log("[VRF][PlacementPreview] ghost ready map=" .. map.Name)
+            else
+                self._T.spawnFailed = true
+            end
+        end
+        if not isvalid(ghost) then return { visible = false, legal = false } end
+        local sprite = ghost.SpriteRendererComponent
+        if sprite.SpriteRUID ~= ruid then sprite.SpriteRUID = ruid end
+        sprite.FlipX = facing < 0
+        local tint = self:Tint(legal, false)
+        sprite.Color = tint
+        ghost.TransformComponent.Position = position
+        if not ghost.Enable then ghost:SetEnable(true) end
+        self:ShowRange(map, geometry, position, legal, facing)
+        return { visible = true, legal = legal, r = tint.r, g = tint.g, b = tint.b, a = tint.a }
+    end
+
+    @ExecSpace("ClientOnly")
+    method Color Tint(boolean legal, boolean outline)
+        if not legal then return Color(1, 0.25, 0.25, outline and 0.85 or 0.55) end
+        if outline then return Color(0.35, 0.75, 1, 0.85) end
+        return Color(1, 1, 1, 0.55)
+    end
+
+    @ExecSpace("ClientOnly")
+    method table DashPixels(number length, Color color)
+        -- Two solid pixels and a gap, repeated about every 0.2 world units. Both ends are solid.
+        local count = math.max(1, math.floor(length / 0.2 + 0.5)) * 3 + 2
+        local clear = Color(color.r, color.g, color.b, 0)
+        local pixels = {}
+        for index = 1, count do pixels[index] = index % 3 == 0 and clear or color end
+        return pixels
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ShowRange(Entity map, table geometry, Vector3 position, boolean legal, number facing)
+        if self._T.rangeFailed then return end
+        local w, height = geometry.attackRange, geometry.attackRangeY
+        if w == nil or height == nil or w <= 0 or height <= 0 or geometry.bodyOffsetX == nil or geometry.bodyOffsetY == nil then
+            self:HideRange()
+            return
+        end
+        local rect = _AttackGeometry:Rectangle(position.x, position.y, geometry.bodyOffsetX, geometry.bodyOffsetY, facing, w, height)
+        local h = rect.h
+        local bars = self._T.bars
+        if bars == nil then
+            bars = {}
+            for index = 1, 4 do
+                local bar = _SpawnService:SpawnByModelId("formationrangepreview", "PlacementRange" .. tostring(index), position, map)
+                if not isvalid(bar) then
+                    for _, made in ipairs(bars) do if isvalid(made) then made:Destroy() end end
+                    self._T.rangeFailed = true
+                    return
+                end
+                bars[index] = bar
+            end
+            self._T.bars = bars
+        end
+        local t = math.min(0.04, w / 4, h / 4)
+        local look = table.concat({ w, h, tostring(legal) }, ":")
+        if self._T.look ~= look then
+            self._T.look = look
+            local color = self:Tint(legal, true)
+            local across, down = self:DashPixels(w, color), self:DashPixels(h - 2 * t, color)
+            -- Four strips sit just inside the rectangle so its outer size matches combat (100 px = 1 world unit).
+            for index, bar in ipairs(bars) do
+                if index <= 2 then
+                    bar.PixelRendererComponent:ResetWithColors(#across, 1, across)
+                    bar.TransformComponent.Scale = Vector3(w * 100 / #across, t * 100, 1)
+                else
+                    bar.PixelRendererComponent:ResetWithColors(1, #down, down)
+                    bar.TransformComponent.Scale = Vector3(t * 100, (h - 2 * t) * 100 / #down, 1)
+                end
+            end
+            log("[VRF][PlacementPreview] outline map=" .. map.Name .. " legal=" .. tostring(legal) .. " facing=" .. tostring(facing) .. " size=" .. tostring(w) .. "," .. tostring(h))
+        end
+        local x, y = rect.x, rect.y
+        local spots = { Vector3(x, y + (h - t) / 2, 0), Vector3(x, y - (h - t) / 2, 0),
+            Vector3(x - (w - t) / 2, y, 0), Vector3(x + (w - t) / 2, y, 0) }
+        for index, bar in ipairs(bars) do
+            bar.TransformComponent.Position = spots[index]
+            if not bar.Enable then bar:SetEnable(true) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Inspect(Entity map)
+        -- Read the actual renderers for verification rather than reporting the requested values.
+        if self._T.map ~= map or not isvalid(self._T.ghost) or not self._T.ghost.Enable then
+            return { visible = false, range = { visible = false } }
+        end
+        local bars = self._T.bars
+        local flipped = self._T.ghost.SpriteRendererComponent.FlipX
+        local range = { visible = false }
+        if bars ~= nil and isvalid(bars[1]) and bars[1].Enable and isvalid(bars[2]) then
+            local top, bottom = bars[1].TransformComponent.Position, bars[2].TransformComponent.Position
+            local scale, strip = bars[1].TransformComponent.Scale, bars[1].PixelRendererComponent
+            local border, tint = scale.y * strip.Height / 100, strip:GetPixel(1, 1)
+            local gaps = 0
+            for column = 1, strip.Width do if strip:GetPixel(column, 1).a < 0.5 then gaps = gaps + 1 end end
+            range = { visible = true, x = top.x, y = (top.y + bottom.y) / 2, w = scale.x * strip.Width / 100,
+                h = top.y - bottom.y + border, border = border, gaps = gaps, closed = strip:GetPixel(strip.Width, 1).a > 0.5,
+                r = tint.r, g = tint.g, b = tint.b, a = tint.a }
+        end
+        return { visible = true, flipped = flipped, range = range }
+    end
+end

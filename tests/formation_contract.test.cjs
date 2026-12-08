@@ -274,8 +274,6 @@ test('#50 mouse preview and local edits share one rule set and keep selection ru
   assert.match(place, /_FormationMapLayout:CheckPlacement\(x, y, others, "DEPLOY", nil\)/, 'deployment zone, terrain and shared 0.3 spacing come from one rule');
   assert.match(place, /moving and index == self\.SelectedUnit/, 'a moving unit is excluded from its own spacing check');
   assert.match(method(input, 'ShowGhost'), /_FormationEditSession:CanPlaceAt\(x, y\)/, 'preview uses the same rule as the edit');
-  assert.match(method(input, 'ShowGhost'), /Color\(1, 0\.25, 0\.25, 0\.55\)/, 'illegal spots turn red');
-  assert.match(method(input, 'ShowGhost'), /Color\(1, 1, 1, 0\.55\)/, 'legal spots keep the original colour');
   assert.match(method(input, 'UpdateGhost'), /IsPointerOverUI\(\)/, 'hidden over UI');
   // An armed preview owns the click: it must never fall through to selecting a nearby unit.
   const click = method(input, 'HandleWorldClick');
@@ -296,18 +294,13 @@ test('#50 mouse preview and local edits share one rule set and keep selection ru
   assert.ok(model.components.every(c => !/Trigger|Collider|Body|TouchReceive/.test(c)), 'the preview model cannot be a target or collide');
 });
 
-test('#60 the attack range preview is drawn with the monster preview, collider-free, and cleared with it', () => {
-  const input = read('RootDesk/MyDesk/Formations/FormationMapInput.mlua');
+// Geometry, tint, visibility and lifecycle are exercised through PlacementPreview in placement_preview_rules.lua.
+test('#60 the shared attack range preview is client-only and its model cannot collide', () => {
+  const preview = read('RootDesk/MyDesk/Formations/PlacementPreview.mlua');
   const catalog = read('RootDesk/MyDesk/Combat/MonsterCatalog.mlua');
-  assert.match(method(input, 'ShowGhost'), /self:ShowRange\(option, x, y, legal\)/, 'same call and same legality as the monster preview');
-  assert.match(method(input, 'HideGhost'), /self:SetRangeEnable\(false\)/, 'hidden whenever the monster preview is');
-  assert.match(method(input, 'ShowRange'), /for index = 1, 4 do[\s\S]*?"formationrangepreview"/, 'the outline is four bars of the collider-free model');
-  assert.match(method(input, 'ShowRange'), /ResetWithColors/, 'each bar is a dashed strip, not a solid fill');
-  assert.match(method(input, 'DashPixels'), /\* 3 \+ 2[\s\S]*index % 3 == 0/, 'two dash pixels then a gap, and the strip starts and ends on a dash');
-  assert.match(method(input, 'UpdateGhost'), /mode == "" or _InputService:IsPointerOverUI\(\) then\s*self:HideGhost\(\)/, 'no mode or a cursor over UI hides both previews');
-  assert.match(method(input, 'RightClick'), /mode == "MOVE"[\s\S]*?self:HideGhost\(\)[\s\S]*?return[\s\S]*mode == "PLACE"[\s\S]*?self:HideGhost\(\)/, 'cancelling a move or a placement hides at once');
-  assert.match(method(input, 'ClearPreviews'), /self:DestroyRange\(\)/, 'no entity is left behind');
-  assert.match(method(input, 'DestroyRange'), /bar:Destroy\(\)/, 'every bar of the outline is destroyed');
+  for (const action of ['Show', 'Hide', 'Clear', 'Select', 'Inspect']) {
+    assert.match(preview, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\s+method \\w+ ${action}\\(`));
+  }
   assert.match(catalog, /attackRangeY = profile\.AttackRangeY, bodyOffsetX = body\.x, bodyOffsetY = body\.y/, 'the catalog publishes the preview numbers');
   assert.match(method(catalog, 'MeasureBodyCenterOffset'), /HitComponent[\s\S]*ColliderOffset/, 'the body centre is read from the model\'s real hit box, not stored again');
   const model = require('../.agents/skills/msw-general/scripts/model/msw_model_builder.cjs').ModelBuilder.snapshot('RootDesk/MyDesk/Models/MapObjects/FormationRangePreview.model');

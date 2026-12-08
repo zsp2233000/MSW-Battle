@@ -128,15 +128,11 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void SetSelectedUnit(any unit)
-        -- Use the team editor's selection effect on the original unit, not on the cursor preview.
-        local serial = self._T.selectionEffect
-        if serial ~= nil and serial > 0 then _EffectService:RemoveEffect(serial) end
-        self._T.selectionEffect = nil
         self._T.selectedUnit = unit
+        local serial = _PlacementPreview:Select(self._T.previewMap, unit ~= nil and unit.entity or nil)
         if unit == nil then return end
         self._T.monsterId = ""
-        self._T.selectionEffect = _EffectService:PlayEffectAttached("619f638cdb634056bfbecf71920b6482", unit.entity, Vector3.zero, 0, Vector3.one, true, { SortingLayer = "MapLayer0", OrderInLayer = 19 })
-        log("[VRF][TestBattleDeploymentUI] moveSelected=" .. unit.faction .. ":" .. tostring(unit.order) .. " marker=" .. tostring(self._T.selectionEffect))
+        log("[VRF][TestBattleDeploymentUI] moveSelected=" .. unit.faction .. ":" .. tostring(unit.order) .. " marker=" .. tostring(serial))
     end
 
     @ExecSpace("ClientOnly")
@@ -196,19 +192,28 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void RenderCursorPreview(any room, any battle)
-        -- Put the monster at the world position the click will use, not in a portrait above the pointer.
-        local moving = self._T.selectedUnit
-        local option = self._T.optionsById[moving ~= nil and moving.id or self._T.monsterId]
-        if option == nil or option.portrait == "" or _InputService:IsPointerOverUI() then
-            _TestBattlePlacementPreview:Hide()
+        if _InputService:IsPointerOverUI() then
+            _PlacementPreview:Hide(room.Entity)
             self._T.previewState = nil
             return
         end
         local world = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
-        local position = Vector3(world.x, world.y, 0)
+        self:ShowPlacementPreview(room, battle, Vector3(world.x, world.y, 0))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ShowPlacementPreview(any room, any battle, Vector3 position)
+        -- Use the same world point and team rules as a placement click.
+        local moving = self._T.selectedUnit
+        local option = self._T.optionsById[moving ~= nil and moving.id or self._T.monsterId]
+        if option == nil or option.portrait == "" then
+            _PlacementPreview:Hide(room.Entity)
+            self._T.previewState = nil
+            return
+        end
         local faction = moving ~= nil and moving.faction or self._T.faction
         local reason = self:PreviewReason(room, battle, faction, moving, position)
-        _TestBattlePlacementPreview:Show(room.Entity, option, position, reason == "", faction == "ENEMY")
+        _PlacementPreview:Show(room.Entity, option.portrait, option, position, reason == "", faction == "ENEMY" and -1 or 1)
         local state = faction .. ":" .. option.id .. ":" .. reason
         if self._T.previewState ~= state then
             self._T.previewState = state
@@ -218,7 +223,13 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void RenderDeployment(any room)
-        -- Render counts and instructions from the authoritative room; editing state is UI-only.
+        -- Release world previews on phase change or map exit even if the UI has already unloaded.
+        local map = isvalid(room) and room.Entity or nil
+        if self._T.previewMap ~= map then
+            if self._T.previewMap ~= nil then _PlacementPreview:Clear(self._T.previewMap) end
+            self._T.previewMap, self._T.catalog, self._T.selectedUnit = map, nil, nil
+            self._T.previewState, self._T.deployKey, self._T.catalogCollapsed = nil, nil, false
+        end
         if not isvalid(self.deployment) then return end
         local enabled = isvalid(room)
         local showCatalog = enabled and self._T.catalogCollapsed ~= true
@@ -231,12 +242,6 @@ script TestBattleUI extends Logic
         end
         if not enabled then
             if self._T.cards ~= nil then self:ClearCards() end
-            if self._T.catalog ~= nil then
-                self:SetSelectedUnit(nil)
-                _TestBattlePlacementPreview:Clear()
-            end
-            self._T.catalog = nil
-            self._T.catalogCollapsed = false
             self._T.optionsById = nil
             self._T.previewState = nil
             self._T.deployKey = nil
@@ -336,7 +341,7 @@ script TestBattleUI extends Logic
         if self._T.selectedUnit ~= nil or self._T.monsterId ~= "" then
             self:SetSelectedUnit(nil)
             self._T.monsterId = ""
-            _TestBattlePlacementPreview:Hide()
+            _PlacementPreview:Hide(room.Entity)
             log("[VRF][TestBattleDeploymentUI] preview cancelled")
             return
         end

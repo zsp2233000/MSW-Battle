@@ -222,12 +222,8 @@ script TestBattleRoom extends Component
         -- Predict on the client and validate again on the server against the room's actual tiles and mirrored zones.
         local tiles = battle:GetRectTileMapComponent()
         if not isvalid(tiles) then return "BLOCKED" end
-        local check = _FormationMapLayout:CheckPlacement(x, y, others, "ARENA", tiles)
-        if check.reason ~= "" then return check.reason end
-        local away = faction == "ENEMY"
-        local canonicalX = away and _FormationMapLayout:MirrorX(x) or x
-        if _FormationMapLayout:BattlePosition(canonicalX, y, away) == nil then return "NOT_DEPLOYABLE" end
-        return ""
+        local zone = faction == "PLAYER" and "DEPLOY" or faction == "ENEMY" and "DEPLOY_RIGHT" or ""
+        return _FormationMapLayout:CheckPlacement(x, y, others, zone, tiles).reason
     end
 
     @ExecSpace("ServerOnly")

@@ -11,6 +11,15 @@ node tests/battle_projection_local.cjs | npm exec --yes --package=fengari-node-c
 
 Maker 可用測試戰場的部署流程配置左方星光精靈 `(-4, 0)`、右方菇菇寶貝 `(4, 0)`。核對 `[VRF][BattleHPBar] WORLD_BIND`：部署時 `display` 是原本的戰鬥單位，開戰後是 `View_…` 替身；停止後又回到原本的戰鬥單位。自然戰鬥結果應保留存活怪物替身上的血條，並顯示「測試結果 · 不計入正式結算」。正式配對的主客方可用 `matched_view_client_runtime_probe.lua` 核對。
 
+## 共用攻擊範圍預覽與雙側部署
+
+```sh
+set -o pipefail
+node tests/placement_preview_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
+```
+
+本機測試驗證左右部署邊界、鏡射地形、站位間距、隊伍預覽縮放，以及虛影、虛線、合法性顏色、選取光圈和跨地圖清理。Maker Play 可在 `client` 執行 [`placement_preview_runtime_probe.lua`](placement_preview_runtime_probe.lua)：先從城鎮／大廳執行 `EDITOR`，確認編隊預覽和離開編輯器時的清理；接著用 GM 入口進入測試戰場，改成 `TEST` 驗證右方朝左、非法站位變紅、伺服器拒絕錯側部署，以及開戰清理。預期 `EDITOR_PASS`、`TEST_PASS`，不會儲存隊伍配置。
+
 ## GM 測試戰場：用怪物卡片配置雙方隊伍（#150）
 
 - **靜態 UI 與探針契約**：`node --test tests/test_battle_contract.test.cjs` 驗證 `ui/TestBattleGroup.ui` 綁定、`Hud` 縱向間距（`>= 16`）與按鈕觸控尺寸（`>= 88×88`）、`Deployment`（`Cards`/`Left`/`Right`/`Start`）與 `Hud` 互動區不重疊且無額外 `RaycastTarget=true` 遮擋、不寫死卡片數量與綁定總數、已移除舊 `Catalog`／`Prev`／`Next`／`Move`／`Remove` 控制項、`TestBattleUI` 明確連接 `Left`／`Right`／`Start` 點擊事件，以及 [`test_battle_deployment_helper.lua`](test_battle_deployment_helper.lua) 與 [`test_battle_probe.cjs`](test_battle_probe.cjs) 組合契約。

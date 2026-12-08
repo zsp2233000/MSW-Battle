@@ -42,9 +42,7 @@ script FormationMapLayout extends Logic
     end
 
     method boolean CanDeploy(number x, number y)
-        -- Validate both sides of the battlefield's horizontal center at x=0.5.
-        return self:Contains(x, y) and x < 0.5
-            and self:IsWalkable(x, y) and self:IsWalkable(self:MirrorX(x), y)
+        return self:CheckPlacement(x, y, {}, "DEPLOY", nil).reason == ""
     end
 
     method boolean IsTooClose(number x, number y, number otherX, number otherY)
@@ -54,12 +52,21 @@ script FormationMapLayout extends Logic
     end
 
     method table CheckPlacement(number x, number y, table others, string mode, any tiles)
-        -- One placement rule for saving, editing, deployment and battle entry; reason is "" when the spot is legal.
-        -- DEPLOY: the player's deployment zone. ARENA: anywhere walkable inside the battlefield. tiles nil = template terrain.
+        -- DEPLOY / DEPLOY_RIGHT use the left / right deployment zones; ARENA allows the whole battlefield.
+        -- Deployment points must also be valid on both halves of the shared template.
         if not self:Contains(x, y) then return { reason = "OUT_OF_BOUNDS", conflict = 0 } end
-        if mode == "DEPLOY" and not self:CanDeploy(x, y) then return { reason = "NOT_DEPLOYABLE", conflict = 0 } end
-        if (mode ~= "DEPLOY" or tiles ~= nil) and not self:IsWalkableOn(tiles or self:ReferenceTiles(), x, y) then
+        local ground = tiles
+        if ground == nil and mode == "ARENA" then ground = self:ReferenceTiles() end
+        if (ground ~= nil or mode == "ARENA") and not self:IsWalkableOn(ground, x, y) then
             return { reason = "BLOCKED", conflict = 0 }
+        end
+        if mode ~= "ARENA" then
+            local mirror = self:MirrorX(x)
+            local correctSide = (mode == "DEPLOY" and x < mirror) or (mode == "DEPLOY_RIGHT" and x > mirror)
+            local reference = self:ReferenceTiles()
+            if not correctSide or not self:IsWalkableOn(reference, x, y) or not self:IsWalkableOn(reference, mirror, y) then
+                return { reason = "NOT_DEPLOYABLE", conflict = 0 }
+            end
         end
         for index, other in ipairs(others) do
             if self:IsTooClose(x, y, other.x, other.y) then return { reason = "TOO_CLOSE", conflict = index } end
@@ -76,5 +83,31 @@ script FormationMapLayout extends Logic
         -- Preserve exact saved coordinates and reflect the opponent about x=0.5.
         if not self:CanDeploy(x, y) then return nil end
         return Vector3(away and self:MirrorX(x) or x, y, 0)
+    end
+
+    method table PreviewLayout(table units, number width, number height, number padX, number padY, number maxPortrait)
+        -- Center the footprint without distorting the formation. Square portraits are limited by the closest pair.
+        local minX, maxX, minY, maxY = 0, 0, 0, 0
+        local nearest = math.huge
+        for index, entry in ipairs(units) do
+            if index == 1 then minX, maxX, minY, maxY = entry.x, entry.x, entry.y, entry.y end
+            minX, maxX = math.min(minX, entry.x), math.max(maxX, entry.x)
+            minY, maxY = math.min(minY, entry.y), math.max(maxY, entry.y)
+            for other = 1, index - 1 do
+                nearest = math.min(nearest, math.max(math.abs(entry.x - units[other].x), math.abs(entry.y - units[other].y)))
+            end
+        end
+        local centerX, centerY = (minX + maxX) / 2, (minY + maxY) / 2
+        local scale, portrait = 1, maxPortrait
+        if #units > 1 then
+            scale = math.min(math.max(0, width - padX) / math.max(0.001, maxX - minX),
+                math.max(0, height - padY) / math.max(0.001, maxY - minY))
+            portrait = math.min(maxPortrait, nearest * scale * 0.8)
+        end
+        local places = {}
+        for index, entry in ipairs(units) do
+            places[index] = { x = (entry.x - centerX) * scale, y = (entry.y - centerY) * scale + 8 }
+        end
+        return { places = places, portrait = portrait, scale = scale }
     end
 end

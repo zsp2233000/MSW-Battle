@@ -122,11 +122,11 @@ for _, reply in ipairs({ { status = "NONE", units = {} }, { status = "TICKET", u
     check(not string.find(shown.title .. shown.hint .. shown.empty, "編隊", 1, true), "no 編隊 anywhere in the preview")
 end
 -- Layout keeps the stance and never lets markers overlap.
-local single = team:Layout({ { x = -3, y = 1 } }, 740, 380)
+local single = _FormationMapLayout:PreviewLayout({ { x = -3, y = 1 } }, 740, 380, team.FieldPadX, team.FieldPadY, team.MaxPortrait)
 check(single.places[1].x == 0 and single.places[1].y == 8 and single.portrait == team.MaxPortrait, "one unit sits in the middle of the field")
 local many = {}
 for index = 1, 6 do many[index] = { x = -3.25 - (index - 1) * 0.75, y = -1.25 + ((index % 2) * 0.75) } end
-local layout = team:Layout(many, 740, 380)
+local layout = _FormationMapLayout:PreviewLayout(many, 740, 380, team.FieldPadX, team.FieldPadY, team.MaxPortrait)
 check(#layout.places == 6 and layout.portrait <= team.MaxPortrait and layout.portrait > 0, "six units fit")
 for index = 2, 6 do check(layout.places[index].x < layout.places[index - 1].x, "the stance order is kept") end
 local minX, maxX = math.huge, -math.huge

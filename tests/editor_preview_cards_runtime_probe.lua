@@ -96,7 +96,7 @@ local ok, detail = pcall(function()
     assert(rangeMatches(range, armed, -5, 2), 'legal: starts at the body centre, reaches AttackRange rightwards, AttackRangeY both ways')
     assert(range.r < range.b and tone(range.a, 0.85), 'legal: a non-red outline')
     -- Outline only: four thin bars inside the rectangle, so the middle stays empty and the monster underneath stays visible.
-    assert(#input._T.range == 4 and range.border > 0 and range.border * 2 < math.min(range.w, range.h), 'the range is a thin outline, not a filled rectangle')
+    assert(range.border > 0 and range.border * 2 < math.min(range.w, range.h), 'the range is a thin outline, not a filled rectangle')
     assert(range.gaps >= 1 and range.closed, 'the outline is dashed (it has gaps) and ends on a dash so the corner stays closed')
     input:ShowGhost('PLACE', -3, 1)
     assert(rangeMatches(input:GhostInfo().range, armed, -3, 1), 'the rectangle follows the preview')
@@ -114,7 +114,8 @@ local ok, detail = pcall(function()
     assert(not input:GhostInfo().range.visible, 'no placement or move mode means no rectangle')
     _FormationEditSession:SelectMonster(armedId)
     input:ShowGhost('PLACE', -5, 2)
-    for index, bar in ipairs(input._T.range) do
+    for index = 1, 4 do
+        local bar = input.Entity:GetChildByName('PlacementRange' .. tostring(index))
         assert(isvalid(bar) and bar.HitComponent == nil and bar.KinematicbodyComponent == nil and bar.TriggerComponent == nil,
             'outline bar ' .. index .. ' has no collider and is not a target')
     end

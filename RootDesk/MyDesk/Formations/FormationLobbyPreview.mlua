@@ -26,23 +26,8 @@ script FormationLobbyPreview extends Logic
         _FormationLobby:SetText("Lobby/Command/Field/Empty", empty)
         _FormationLobby:SetEnabled("Lobby/Command/Field/Empty", not ready or #units == 0)
         local field = _FormationLobby:Ui("Lobby/Command/Field").UITransformComponent.RectSize
-        local minX, maxX, minY, maxY = 0, 0, 0, 0
-        local nearest = math.huge
-        for index, entry in ipairs(units) do
-            if index == 1 then minX, maxX, minY, maxY = entry.x, entry.x, entry.y, entry.y end
-            minX, maxX = math.min(minX, entry.x), math.max(maxX, entry.x)
-            minY, maxY = math.min(minY, entry.y), math.max(maxY, entry.y)
-            for other = 1, index - 1 do
-                -- Square portrait bounds overlap only when both axis gaps are smaller than their size.
-                nearest = math.min(nearest, math.max(math.abs(entry.x - units[other].x), math.abs(entry.y - units[other].y)))
-            end
-        end
-        local centerX, centerY = (minX + maxX) / 2, (minY + maxY) / 2
-        local scale = 1
-        if #units > 1 then
-            scale = math.min((field.x - 192) / math.max(0.001, maxX - minX), (field.y - 208) / math.max(0.001, maxY - minY))
-        end
-        local portraitSize = math.min(56, nearest * scale * 0.8)
+        local layout = _FormationMapLayout:PreviewLayout(units, field.x, field.y, 192, 208, 56)
+        local portraitSize = layout.portrait
         for index = 1, 6 do
             local path = "Lobby/Command/Field/Unit" .. tostring(index)
             local marker = _FormationLobby:Ui(path)
@@ -50,8 +35,8 @@ script FormationLobbyPreview extends Logic
             if isvalid(marker) then
                 marker:SetEnable(entry ~= nil)
                 if entry ~= nil then
-                    local position = Vector2((entry.x - centerX) * scale, (entry.y - centerY) * scale + 8)
-                    marker.UITransformComponent.anchoredPosition = position
+                    local place = layout.places[index]
+                    marker.UITransformComponent.anchoredPosition = Vector2(place.x, place.y)
                     _FormationLobby:SetText(path .. "/Name", tostring(index))
                     local label = _FormationLobby:Ui(path .. "/Name")
                     label:SetEnable(portraitSize >= 32)
@@ -65,6 +50,6 @@ script FormationLobbyPreview extends Logic
             end
         end
         log("[VRF][LobbyPreview] active=" .. tostring(active) .. " savedCount=" .. tostring(#units) .. " editSlot=" .. tostring(state.editSlot) .. " ready=" .. tostring(ready)
-            .. " scale=" .. tostring(scale) .. " portraitSize=" .. tostring(portraitSize))
+            .. " scale=" .. tostring(layout.scale) .. " portraitSize=" .. tostring(portraitSize))
     end
 end
