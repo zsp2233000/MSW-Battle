@@ -72,7 +72,7 @@ test('the fall sweep leaves a disconnected player where they are; they are judge
   assert.match(sweep, /_MatchFlow:IsOffline\(/, 'the sweep asks the flow whether the player is online');
   assert.match(sweep, /\[VRF\]\[FactionWar\] sweep skipped offline/, 'the skip is logged');
   assert.equal(tag(flow(), 'IsOffline'), '@ExecSpace("ServerOnly")\n', 'the offline query is a server method of the flow');
-  assert.match(body(flow(), 'IsOffline'), /self\._T\.offline\[userId\] == true/, 'it answers from the flow\'s own offline table');
+  assert.match(body(flow(), 'IsOffline'), /state\.offline == true/, 'it answers from the flow\'s player record');
 });
 
 // ---- the login placement: judged once per login, after the ticket has had its say ------------------------------------------------
@@ -80,7 +80,7 @@ test('the fall sweep leaves a disconnected player where they are; they are judge
 test('the match room\'s battle session is looked up in one place', () => {
   const text = flow();
   assert.ok(methods(text).includes('Battle') && methods(text).includes('MatchMap'), 'one lookup of the match map and one of its battle');
-  assert.equal((text.match(/"\/maps\/matchprobe"/g) || []).length, 1, 'the path is written once');
+  assert.equal((source('RootDesk/MyDesk/Matchmaking/MatchRuntime.mlua').match(/"\/maps\/matchprobe"/g) || []).length, 1, 'the path is written once');
   assert.equal((text.match(/script\.BattleSession/g) || []).length, 1, 'and so is the component');
   for (const name of ['StateSnapshot', 'ReturnForUser']) assert.match(body(text, name), /self:Battle\(\)/, `${name} asks Battle()`);
 
@@ -93,23 +93,23 @@ test('MatchFlow hands every login to FactionWar after its own recovery, once the
   assert.match(reconnect, /self:Recover\(event\.UserId\)[^]*self:PlaceAtLogin\(event\.UserId, "reconnect"\)/, 'a reconnect in the static room places after the recovery');
   const wrapper = body(text, 'PlaceAtLogin');
   assert.match(wrapper, /IsInstanceRoom\(\)/, 'only the static room holds the towns');
-  assert.match(wrapper, /_FactionWarLanding:WaitWhile\(function\(\) return self\._T\.busy\[userId\] or self\._T\.pendingRecover\[userId\] end, _FactionWarLanding\.LoginReadySeconds\)/, 'it waits for a recovery that is still running, with the one bounded poll and the one login wait');
+  assert.match(wrapper, /_FactionWarLanding:WaitWhile\(function\(\) return playerFlow\.busy or playerFlow\.pendingRecover end, _FactionWarLanding\.LoginReadySeconds\)/, 'it waits for a recovery that is still running, with the one bounded poll and the one login wait');
   assert.doesNotMatch(wrapper, /\bwait\(|waited/, 'no polling loop of its own');
   assert.match(wrapper, /if not settled then[^]*\[VRF\]\[MatchFlow\] login placement[^\n]*recovery[^]*owned = true/, 'a recovery that outlasts the wait is logged and the player is treated as owned');
-  assert.match(wrapper, /self\._T\.arrival\[userId\] == true/, 'a ticket that owns the player (a queue, a room, a return) keeps them');
+  assert.match(wrapper, /playerFlow\.arrival == true/, 'a ticket that owns the player (a queue, a room, a return) keeps them');
   assert.match(wrapper, /_FormationHandoff:IsLockedForUser\(userId\)/, 'so does a handoff that still locks the profile');
   assert.match(wrapper, /_FactionWarLanding:Judge\(userId, \{ kind = "LOGIN", cause = cause, owned = owned \}\)/);
 });
 
 test('Recover records that a ticket owns an arriving player, so a lobby match return stays in the lobby', () => {
   const text = flow();
-  assert.match(text, /self\._T\.arrival = \{\}/, 'the hint is per room and starts empty');
+  assert.match(text, /self\._T\.players = \{\}/, 'the hint is per room and starts empty');
   const recover = body(text, 'Recover');
-  assert.match(recover, /self\._T\.arrival\[userId\] = nil/, 'a terminal or missing ticket owns nobody');
-  assert.match(recover, /self\._T\.arrival\[userId\] = true\n/, 'a live ticket owns the player: a yes or no, nothing reads which kind of ticket it is');
-  assert.doesNotMatch(text, /_T\.arrival\[userId\] = [^\n]*"(WAR|LOBBY)"/, 'no kind is stored that nothing reads');
+  assert.match(recover, /playerFlow\.arrival = nil/, 'a terminal or missing ticket owns nobody');
+  assert.match(recover, /playerFlow\.arrival = true\n/, 'a live ticket owns the player: a yes or no, nothing reads which kind of ticket it is');
+  assert.doesNotMatch(text, /playerFlow\.arrival = [^\n]*"(WAR|LOBBY)"/, 'no kind is stored that nothing reads');
   assert.doesNotMatch(body(text, 'RestoreReturning'), /local war = \{ data = \{[^\n]*profile/, 'the landing copy of the ticket holds only what the landing reads');
-  assert.match(body(text, 'Depart'), /self\._T\.arrival\[userId\] = nil/, 'a new login never inherits the last one\'s hint');
+  assert.match(body(text, 'Depart'), /playerFlow\.arrival = nil/, 'a new login never inherits the last one\'s hint');
 });
 
 // ---- a leave and a reconnect -------------------------------------------------------------------------------------------------
@@ -117,34 +117,34 @@ test('Recover records that a ticket owns an arriving player, so a lobby match re
 test('a war ticket whose leave cleanup failed is cancelled again on reconnect instead of being resumed', () => {
   const text = flow();
   const depart = body(text, 'Depart');
-  assert.match(depart, /ticket\.departFailed = true/, 'a cleanup that did not finish marks the ticket');
-  assert.match(depart, /ticket\.data ~= nil and ticket\.data\.matchKey or ""/, 'a ticket whose reservation never filled in does not break the final log');
+  assert.match(depart, /phase\.departFailed = true/, 'a cleanup that did not finish marks the ticket');
+  assert.match(depart, /phase\.handoff\.data ~= nil and phase\.handoff\.data\.matchKey or ""/, 'a ticket whose reservation never filled in does not break the final log');
   assert.match(depart, /\[VRF\]\[MatchDisconnect\][^\n]*reason=/, 'the leave reason is logged');
   assert.doesNotMatch(depart, /a caller that has none \(a probe\) passes nothing/, 'the comment does not claim that probes pass no reason (the #109 probes pass "Probe")');
   assert.match(depart, /a probe "Probe"/, 'it says what the callers pass');
   const recover = body(text, 'Recover');
-  assert.match(recover, /current\.departFailed and \(current\.data\.origin or ""\) ~= "" and self:IsWaiting\(current\)/, 'only a war ticket that was still waiting for an opponent');
+  assert.match(recover, /current\.departFailed and \(current\.handoff\.data\.origin or ""\) ~= "" and self:IsWaiting\(current\)/, 'only a war ticket that was still waiting for an opponent');
   assert.match(recover, /self:CancelForUser\(userId\)[^]*return/, 'it cancels through the ordinary cancel and does not resume');
-  assert.ok(recover.indexOf('departFailed') < recover.indexOf('Reclaim(userId, current.data, true)'), 'before the live ticket is judged HELD and resumed');
+  assert.ok(recover.indexOf('departFailed') < recover.indexOf('Reclaim(userId, current.handoff.data, true)'), 'before the live ticket is judged HELD and resumed');
   assert.match(handler(text, 'HandleUserLeaveEvent'), /self:Depart\(event\.UserId, tostring\(event\.LeaveReason\)\)/, 'the leave reason reaches the log');
 });
 
 test('a leave with no ticket is logged with its reason, and each room says which world instance it belongs to', () => {
   const text = flow();
-  assert.match(body(text, 'Depart'), /if ticket == nil then\n\s+log\("\[VRF\]\[MatchDisconnect\][^\n]*no ticket[^\n]*reason=" \.\. tostring\(reason or ""\)\)\n\s+return\n/, 'a player with no ticket still leaves a line with the leave reason');
-  assert.match(body(text, 'OnBeginPlay'), /log\("\[VRF\]\[MatchFlow\] world instance=" \.\. tostring\(_WorldInstanceService\.WorldInstanceId\)/, 'the room boot logs the world instance id (the one API there is: _WorldInstanceService.WorldInstanceId), so a cross-instance re-login can be read from the logs');
+  assert.match(body(text, 'Depart'), /if phase == nil then\n\s+log\("\[VRF\]\[MatchDisconnect\][^\n]*no ticket[^\n]*reason=" \.\. tostring\(reason or ""\)\)\n\s+return\n/, 'a player with no ticket still leaves a line with the leave reason');
+  assert.match(body(text, 'OnBeginPlay'), /log\("\[VRF\]\[MatchFlow\] world instance=" \.\. tostring\(self:Runtime\(\):WorldId\(\)\)/, 'the room boot logs the world instance id (the one API there is: _WorldInstanceService.WorldInstanceId), so a cross-instance re-login can be read from the logs');
 });
 
 test('an admission clears its moving mark even when the move raises', () => {
   const admit = body(flow(), 'Admit');
   assert.match(admit, /pcall\(function\(\) return self:TransferAdapter\(\):MoveToMatch\(slot\.room, userId\) end\)/, 'the native move runs under pcall');
-  assert.ok(admit.indexOf('pcall(') > admit.indexOf('self._T.moving[userId] = ticket') && admit.indexOf('pcall(') < admit.indexOf('self._T.moving[userId] = nil'), 'the mark is set before it and cleared right after it, whatever happened');
+  assert.ok(admit.indexOf('pcall(') > admit.indexOf('playerFlow.moving = phase') && admit.indexOf('pcall(') < admit.indexOf('playerFlow.moving = nil'), 'the mark is set before it and cleared right after it, whatever happened');
   assert.match(admit, /if not ok then\n\s+log_error\("\[VRF\]\[MatchTransfer\][^\n]*move raised[^\n]*\n\s+moved = false\n\s+end/, 'a raise is logged and counts as a move that did not happen, so the admission is withdrawn like any failed move');
 });
 
 test('a reconnect inside the match room recovers the ticket and sends the experience receipt again', () => {
   const reconnect = handler(flow(), 'HandleUserReconnectEvent');
-  assert.match(reconnect, /if _RoomService:IsInstanceRoom\(\) then[^]*self:Recover\(event\.UserId\)[^]*return\n\s+end/, 'the room branch recovers, then ends');
+  assert.match(reconnect, /if self:Runtime\(\):IsInstanceRoom\(\) then[^]*self:Recover\(event\.UserId\)[^]*return\n\s+end/, 'the room branch recovers, then ends');
   assert.match(reconnect, /\[VRF\]\[MatchDisconnect\] match room reconnect recovers ticket/, 'the branch is logged');
   assert.doesNotMatch(reconnect, /Admit|MoveToMatch/, 'a reconnect never re-admits; the retained entity is already in the room');
 
@@ -160,20 +160,20 @@ test('a reconnect inside the match room recovers the ticket and sends the experi
 test('a re-login with a ticket that says IN_ROOM goes back into the room while it runs, else the ticket is closed and the origin is judged in the static room', () => {
   const text = flow();
   const recover = body(text, 'Recover');
-  assert.match(recover, /data\.state == "IN_ROOM" and not _RoomService:IsInstanceRoom\(\) then\n(\s+--[^\n]*\n)*\s+if self:Rejoin\(userId, data\) then/, 'the static room tries the live room first');
+  assert.match(recover, /data\.state == "IN_ROOM" and not self:Runtime\(\):IsInstanceRoom\(\) then\n(\s+--[^\n]*\n)*\s+if self:Rejoin\(userId, data\) then/, 'the static room tries the live room first');
   assert.ok(recover.indexOf('self:Rejoin(userId, data)') < recover.indexOf('STALE_ROOM_RECOVERY"'), 'and only then closes the ticket as before');
   const rejoin = body(text, 'Rejoin');
   assert.match(rejoin, /self:TransferAdapter\(\):FindRoom\(data\.matchKey\)/, 'the room is looked up behind the transfer adapter');
   assert.match(rejoin, /self:TransferAdapter\(\):MoveToMatch\(room, userId\)/, 'and entered through the same boundary as an admission');
-  assert.match(rejoin, /self\._T\.moving\[userId\]/, 'an admission that is still moving the player is not raced');
+  assert.match(rejoin, /playerFlow\.moving/, 'an admission that is still moving the player is not raced');
   assert.match(rejoin, /\[VRF\]\[MatchFlow\] rejoin match=/, 'both outcomes are logged');
   assert.doesNotMatch(rejoin, /Phase|BattleSession/, 'the static room cannot read another room\'s battle phase, so a finished battle is rejoined too');
-  assert.match(body(text, 'Admit'), /self\._T\.moving\[userId\] = ticket[^]*MoveToMatch[^]*self\._T\.moving\[userId\] = nil/, 'an admission marks the player as moving around the move');
+  assert.match(body(text, 'Admit'), /playerFlow\.moving = phase[^]*MoveToMatch[^]*playerFlow\.moving = nil/, 'an admission marks the player as moving around the move');
 });
 
 test('restore passes a copy of the war landing input only after closing the ticket', () => {
   const restore = body(flow(), 'RestoreReturning');
-  assert.match(restore, /kind = "RESTORE", origin = ticket\.data\.origin or "", matchKey = ticket\.data\.matchKey or ""[^]*_FormationHandoff:Close\([^]*if stored then[^]*_FactionWarLanding:Judge\(userId, landing\)/);
+  assert.match(restore, /kind = "RESTORE", origin = phase\.handoff\.data\.origin or "", matchKey = phase\.handoff\.data\.matchKey or ""[^]*_FormationHandoff:Close\([^]*if stored then[^]*_FactionWarLanding:Judge\(userId, landing\)/);
 });
 
 // ---- the documents agree with the code ---------------------------------------------------------------------------------------

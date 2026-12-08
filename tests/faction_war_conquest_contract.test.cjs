@@ -45,7 +45,7 @@ test('a fallen town is emptied in the static room: waiting tickets are cancelled
   assert.match(body(text, 'SweepFallen'), /_FactionWarTownDocument:Read\(/, 'the live table decides, not the event');
   assert.match(body(text, 'SweepFallen'), /_FactionWarLanding:Judge\(userId, \{ kind = "CHECK"/);
   const vacate = body(flow(), 'Vacate');
-  assert.match(vacate, /IsWaiting\(ticket\)/, 'only a ticket still waiting for an opponent can be cancelled (the review tightened this from CanCancel, see faction_war_review_contract.test.cjs)');
+  assert.match(vacate, /IsWaiting\(phase\)/, 'only a ticket still waiting for an opponent can be cancelled (the review tightened this from CanCancel, see faction_war_review_contract.test.cjs)');
   assert.match(vacate, /CancelForUser\(userId\)/, 'the common cancellation path is used');
   assert.match(vacate, /return false/, 'a matched ticket keeps its place');
 });

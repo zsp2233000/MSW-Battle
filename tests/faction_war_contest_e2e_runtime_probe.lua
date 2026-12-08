@@ -52,8 +52,8 @@ local function readTowns()
 end
 local function ticketData(user)
     local userId = id(user)
-    local ticket = userId ~= nil and _MatchFlow._T.records[userId] or nil
-    return ticket ~= nil and ticket.data or nil
+    local ticket = userId ~= nil and _MatchFlow:PlayerFlow(userId).phase or nil
+    return ticket ~= nil and ticket.handoff.data or nil
 end
 local function history(profile)
     local document, code, done = nil, nil, false

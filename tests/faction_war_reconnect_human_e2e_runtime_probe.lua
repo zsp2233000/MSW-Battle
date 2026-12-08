@@ -100,8 +100,8 @@ local ok, reason = pcall(function()
         assert(await(function() return _FactionWarAttack:IsEngaged(id(b)) end, 100), "blue engaged")
         local key = ""
         assert(await(function()
-            local ticket = _MatchFlow._T.records[id(a)]
-            key = ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey or ""
+            local ticket = _MatchFlow:PlayerFlow(id(a)).phase
+            key = ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey or ""
             return key ~= ""
         end, 300), "the pair is sealed")
         log("[VRF][ReconnectHuman] QUEUED match=" .. key .. "; wait for [VRF][MatchedBattle] admission started=true, run STEP 3 in the room, then STEP 4")
@@ -111,8 +111,8 @@ local ok, reason = pcall(function()
         assert(isvalid(users[PROFILE_A]) and isvalid(users[PROFILE_B]), "both players are in the room")
         local away = id(users[PROFILE_B])
         _MatchFlow:Depart(away, "Probe")
-        assert(_MatchFlow:IsOffline(away) and _MatchFlow._T.records[away] == nil, "blue is offline and its record is dropped")
-        assert(not _MatchFlow:IsOffline(id(users[PROFILE_A])) and _MatchFlow._T.records[id(users[PROFILE_A])] ~= nil, "red stays online with its ticket")
+        assert(_MatchFlow:IsOffline(away) and _MatchFlow:PlayerFlow(away).phase == nil, "blue is offline and its record is dropped")
+        assert(not _MatchFlow:IsOffline(id(users[PROFILE_A])) and _MatchFlow:PlayerFlow(id(users[PROFILE_A])).phase ~= nil, "red stays online with its ticket")
         assert(battle:IsBattleActive(), "the fight goes on")
         log("[VRF][ReconnectHuman] DISCONNECT PASS " .. _RoomService.RoomKey .. "; wait for [VRF][MatchedBattle] result published once, then STEP 4")
     elseif STEP == 4 then
@@ -143,8 +143,8 @@ local ok, reason = pcall(function()
         log("[VRF][ReconnectHuman] receipt armed right after the reconnect=" .. tostring(battle._T.experienceSent[away] == nil))
         assert(await(function() return not _MatchFlow:IsOffline(awayId) end, 30), "online again")
         assert(await(function()
-            local ticket = _MatchFlow._T.records[awayId]
-            return ticket ~= nil and ticket.data ~= nil and ticket.data.state == "IN_ROOM" and ticket.data.matchKey == _RoomService.RoomKey
+            local ticket = _MatchFlow:PlayerFlow(awayId).phase
+            return ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.state == "IN_ROOM" and ticket.handoff.data.matchKey == _RoomService.RoomKey
         end, 100), "the ticket is back, IN_ROOM for this room")
         assert(await(function() return battle._T.experienceSent[away] ~= nil end, 50), "the receipt went out again")
         log("[VRF][ReconnectHuman] RECONNECT PASS; run STEP 6 (REDELIVER) before STEP 7 (RETURN)")

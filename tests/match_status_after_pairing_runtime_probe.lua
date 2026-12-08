@@ -83,7 +83,7 @@ local function runStage()
         local snapshot = flow:StateSnapshot(starterId, "PROBE")
         return snapshot.state == "SAVING" and snapshot.opponentFound
     end, 250), "pair observed in SAVING")
-    local ticket = flow._T.records[starterId]
+    local ticket = flow:PlayerFlow(starterId).phase
     assert(flow:IsGuard(ticket) == (CASE ~= "HUMAN"), "actual server pairing kind matches fixture")
     log("[VRF][MatchStatus] " .. CASE .. " SERVER PAIRED")
 end

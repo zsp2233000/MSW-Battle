@@ -48,9 +48,9 @@ local ok, detail = pcall(function()
         _TimerService:SetTimerOnce(function()
             if not await(function() return _MatchFlow:StateForUser(firstId) == 'SAVING' end) then return end
             _FormationStorage:ConfigureMakerFaults(0, 0, 1)
-            local ticket = _MatchFlow._T.records[firstId]
+            local ticket = _MatchFlow:PlayerFlow(firstId).phase
             _MatchFlow:CancelForUser(firstId)
-            rejected = _MatchFlow._T.records[firstId] == ticket and _MatchFlow:IsFormationLocked(firstId)
+            rejected = _MatchFlow:PlayerFlow(firstId).phase == ticket and _MatchFlow:IsFormationLocked(firstId)
         end, 0.2)
         _MatchFlow:QueueForUser(peerId)
         assert(await(function() return rejected end), 'post-pair cancellation cannot displace the matching ticket')

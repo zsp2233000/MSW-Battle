@@ -95,9 +95,9 @@ test('the static room delivers once per match, ends the ticket of the match firs
 
 test('a ticket whose match settled without the player ends at once, through the same return and landing as Stop Entry (ADR 0016)', () => {
   const recover = body(flow(), 'Recover');
-  assert.match(recover, /if self:AbsentResultEndsTicket\(userId, data\) then[^]*self:ReturnTicket\(userId, ticket, "ABSENT_RESULT_SETTLED", "RETURN_SAVE_FAILED"\)/,
+  assert.match(recover, /if self:AbsentResultEndsTicket\(userId, data\) then[^]*self:ReturnTicket\(userId, phase, "ABSENT_RESULT_SETTLED", "RETURN_SAVE_FAILED"\)/,
     'it returns and restores like any ended ticket');
-  assert.match(body(flow(), 'ReturnTicket'), /BeginReturn\(userId, ticket\)[^]*self:RestoreReturning\(userId, ticket\)/, 'and RestoreReturning lands by the origin rule');
+  assert.match(body(flow(), 'ReturnTicket'), /BeginReturn\(userId, phase\.handoff\)[^]*self:RestoreReturning\(userId, phase\)/, 'and RestoreReturning lands by the origin rule');
   const settled = body(flow(), 'AbsentResultEndsTicket');
   assert.match(settled, /data\.state ~= "TRANSFER" and data\.state ~= "COMMITTING" and data\.state ~= "IN_ROOM" then return false end/, 'only a match the player never finished');
   assert.match(settled, /AbsentCheckSeconds \* 1000 then return false end/, 'a waiting ticket does not read the record on every recovery');

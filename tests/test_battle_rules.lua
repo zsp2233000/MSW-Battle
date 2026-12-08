@@ -232,15 +232,7 @@ local function makeHarness()
     end
 
     -- Patch MatchFlow cleanly for static vs instance assertions
-    _MatchFlow._T = {
-        offline = {},
-        busy = {},
-        pendingRecover = {},
-        records = {},
-        arrival = {},
-        arrivalTimers = {},
-        ended = false,
-    }
+    _MatchFlow._T = { players = {}, ended = false }
     _MatchFlow.Player = function(_, userId) return users[userId] end
     _MatchFlow.Recover = function() end
     _MatchFlow.AdvancePending = function() end
@@ -337,7 +329,7 @@ local function makeHarness()
             _RoomService.RoomKey = rk or currentRoomKey
         end,
         setMatchFlowBusy = function(userId, val)
-            _MatchFlow._T.records[userId] = val and { id = "t1" } or nil
+            _MatchFlow:PlayerFlow(userId).phase = val and { handoff = { id = "t1" } } or nil
         end,
         setRoomCreateFail = function(val) roomCreateFail = val end,
         disableRoomEvents = function() deliverRoomEvent = false end,

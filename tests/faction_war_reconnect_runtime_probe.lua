@@ -153,12 +153,12 @@ local ok, reason = pcall(function()
     log("[VRF][FactionWarReconnect] last town ok")
 
     -- Depart on a ticket whose reservation has not filled in yet: its final log used to read ticket.data and error.
-    flow._T.records["probe-109-early"] = { profile = "probe-109" }
-    flow._T.arrival["probe-109-early"] = "WAR"
+    flow:PlayerFlow("probe-109-early").phase = { handoff = { profile = "probe-109" } }
+    flow:PlayerFlow("probe-109-early").arrival = "WAR"
     local departed, failure = pcall(function() flow:Depart("probe-109-early", "Probe") end)
     assert(departed, "Depart survives a ticket without data: " .. tostring(failure))
-    assert(flow._T.records["probe-109-early"] == nil and flow:IsOffline("probe-109-early") and flow._T.arrival["probe-109-early"] == nil, "the record and the hint are gone, the player is offline")
-    flow._T.offline["probe-109-early"] = nil
+    assert(flow:PlayerFlow("probe-109-early").phase == nil and flow:IsOffline("probe-109-early") and flow:PlayerFlow("probe-109-early").arrival == nil, "the record and the hint are gone, the player is offline")
+    flow:PlayerFlow("probe-109-early").offline = nil
 
     -- The room lookup lives behind the transfer adapter; the fault adapter can make every room look gone (Maker only).
     assert(flow:TransferAdapter():FindRoom("") == nil and flow:TransferAdapter():FindRoom("probe-109-no-such-room") == nil, "no room, no handle")
@@ -188,9 +188,9 @@ end)
 _FactionWarTownDocument.TownStorageName, _FactionWar.TownKey, _FactionWarLanding.LoginReadySeconds = originalStorage, originalKey, originalReady
 _FormationStorage:ConfigureMakerFaults(0, 0, 0)
 _MatchFaults:Remove()
-_MatchFlow._T.records["probe-109-early"] = nil
-_MatchFlow._T.offline["probe-109-early"] = nil
-_MatchFlow._T.arrival["probe-109-early"] = nil
+_MatchFlow:PlayerFlow("probe-109-early").phase = nil
+_MatchFlow:PlayerFlow("probe-109-early").offline = nil
+_MatchFlow:PlayerFlow("probe-109-early").arrival = nil
 _DataStorageService:DeleteGlobalDataStorageAndWait(STORAGE)
 _DataStorageService:GetUserDataStorage(PROFILE):DeleteAndWait(TOWN_KEY)
 if ok then log("[VRF][FactionWarReconnect] PROBE PASS") else log_error("[VRF][FactionWarReconnect] PROBE FAIL " .. tostring(reason)) end

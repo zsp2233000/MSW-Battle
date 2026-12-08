@@ -23,13 +23,13 @@ local ok, detail = pcall(function()
     assert(await(function() return not session.pending end) and session.saved.activeSlot == 1, 'fixture activated')
     assert(storage:SetAndWait(levelKey, _MonsterLevelStorage:Encode({schema=1, monsters={monster_tank={level=5,experience=0},monster_warrior={level=8,experience=0}},settled={}})) == 0, 'seed levels after lobby cache load')
     _MatchFlow:QueueForUser(userId)
-    local ticket = _MatchFlow._T.records[userId]
-    assert(ticket and ticket.data.state == 'QUEUED', 'queue accepted')
-    local roster = _FormationHandoff:Roster(ticket.id)
+    local ticket = _MatchFlow:PlayerFlow(userId).phase
+    assert(ticket and ticket.handoff.data.state == 'QUEUED', 'queue accepted')
+    local roster = _FormationHandoff:Roster(ticket.handoff.id)
     assert(roster and roster[1].level == 5 and roster[2].level == 5 and roster[3].level == 8, 'queue re-reads and freezes per-monster levels')
     assert(storage:SetAndWait(levelKey, _MonsterLevelStorage:Encode({schema=1, monsters={monster_tank={level=30,experience=0}},settled={}})) == 0, 'later progress changed')
     roster[1].level = 29
-    local retained = _FormationHandoff:Roster(ticket.id)
+    local retained = _FormationHandoff:Roster(ticket.handoff.id)
     assert(retained[1].level == 5 and retained[2].level == 5 and retained[3].level == 8, 'later saves and returned-table edits cannot change this match')
     _MatchFlow:CancelForUser(userId)
     assert(not _MatchFlow:IsFormationLocked(userId), 'cancel releases queue lock')
@@ -52,14 +52,14 @@ local ok, detail = pcall(function()
     _FormationStorage:ConfigureMakerFaults(0, 0, 0)
     assert(storage:SetAndWait(levelKey, 'broken-json') == 0, 'corrupt level fixture')
     _MatchFlow:QueueForUser(userId)
-    assert(_MatchFlow._T.records[userId] == nil and not _MatchFlow:IsFormationLocked(userId), 'full queue rejects corrupt levels')
+    assert(_MatchFlow:PlayerFlow(userId).phase == nil and not _MatchFlow:IsFormationLocked(userId), 'full queue rejects corrupt levels')
     local view = _MatchFlowState:Present({state='IDLE',reasonCode='MONSTER_LEVELS_READ_FAILED',started=0,players=0},
         {now=DateTime.UtcNow.Elapsed,pending=false,ready=true,hasActive=true,inLobby=true,formation={pending=false}})
     assert(string.find(_HttpService:JSONEncode(view), '讀取怪物等級失敗', 1, true), 'visible queue error explains level failure')
     assert(storage:DeleteAndWait(levelKey) == 0, 'new player fixture')
     _MatchFlow:QueueForUser(userId)
-    local fresh = _MatchFlow._T.records[userId]
-    assert(fresh and _FormationHandoff:Roster(fresh.id)[1].level == 1, 'new player can queue at Lv1')
+    local fresh = _MatchFlow:PlayerFlow(userId).phase
+    assert(fresh and _FormationHandoff:Roster(fresh.handoff.id)[1].level == 1, 'new player can queue at Lv1')
     local missing, raw = storage:GetAndWait(levelKey)
     assert(missing == 1000002 or (missing == 0 and raw == nil), 'queue read does not create progression data')
     local battle = _EntityService:GetEntityByPath('/maps/template'):GetComponent('script.BattleSession')
@@ -68,7 +68,7 @@ local ok, detail = pcall(function()
     assert(catalog:GetProfile('monster_tank').Level == nil, 'battle never mutates catalog defaults')
 end)
 _FormationStorage:ConfigureMakerFaults(0, 0, 0)
-if _MatchFlow._T.records[userId] ~= nil then _MatchFlow:CancelForUser(userId) end
+if _MatchFlow:PlayerFlow(userId).phase ~= nil then _MatchFlow:CancelForUser(userId) end
 _FormationService.StorageKey, _MonsterLevelStorage.StorageKey, _FormationHandoff.StorageKey = originalFormation, originalLevels, originalTransfer
 local cleaned = true
 for _, key in ipairs({formationKey,levelKey,transferKey}) do

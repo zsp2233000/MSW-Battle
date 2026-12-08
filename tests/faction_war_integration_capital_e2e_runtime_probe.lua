@@ -96,8 +96,8 @@ local function names(list)
 end
 -- The ticket of a player after the claim: the match key it carries (a closed ticket on storage keeps it too).
 local function matchKeyOf(profile, userId)
-    local ticket = _MatchFlow._T.records[userId]
-    if ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey ~= nil and ticket.data.matchKey ~= "" then return ticket.data.matchKey end
+    local ticket = _MatchFlow:PlayerFlow(userId).phase
+    if ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey ~= nil and ticket.handoff.data.matchKey ~= "" then return ticket.handoff.data.matchKey end
     local stored = _FormationHandoff:Read(profile)
     return stored ~= nil and stored.data ~= nil and stored.data.matchKey or ""
 end
@@ -107,7 +107,7 @@ local function queue(label, user, target)
     _FactionWarAttack:AttackFor(userId, target)
     assert(await(function() return _MatchFlow:StateForUser(userId) == "QUEUED" end, 100), "queued")
     local queuedAt = os.clock()
-    assert(_MatchFlow._T.guardTimers[userId] ~= nil, "the guard clock is running")
+    assert(_MatchFlow:PlayerFlow(userId).timers.guard ~= nil, "the guard clock is running")
     assert(await(function() return _MatchFlow:StateForUser(userId) ~= "QUEUED" end, 200), "the guard claimed the ticket")
     local waited = os.clock() - queuedAt
     assert(waited > 8 and waited < 14, "the guard comes after about ten seconds, took " .. tostring(waited))

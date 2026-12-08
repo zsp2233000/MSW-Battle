@@ -9,10 +9,10 @@ const battle = () => source('RootDesk/MyDesk/Combat/BattleSession.mlua');
 
 test('#121: a side that arrives after the fight began is let in, unless it stopped the entry or the room is gone', () => {
   const recover = body(flow(), 'Recover');
-  assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), DateTime\.UtcNow\.Elapsed\) and not self:LateEntryOpen\(userId, ticket\)/,
+  assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), self:Runtime\(\):Now\(\)\) and not self:LateEntryOpen\(userId, phase\)/,
     'an expired entry time or a failed move must not stop the walk-in while the room lives');
   const open = body(flow(), 'LateEntryOpen');
-  assert.match(open, /ticket\.entryFailed == true then return false/, 'Stop Entry is final');
+  assert.match(open, /phase\.entryFailed == true then return false/, 'Stop Entry is final');
   assert.match(open, /closedMatches\[data\.matchKey\]/, 'a known closed room is final');
   assert.match(open, /_MatchFlowState:IsBrokenEntry\(code\)/, 'a broken handoff is final');
   const state = source('RootDesk/MyDesk/Matchmaking/MatchFlowState.mlua');
@@ -25,13 +25,13 @@ test('#121: a side that arrives after the fight began is let in, unless it stopp
 test('#121: a move that failed is tried again a few times by itself, until Stop Entry, a gone room or the limit', () => {
   const retry = body(flow(), 'RetryLateEntry');
   assert.match(retry, /failure\.code ~= "ROOM_MOVE_FAILED"/, 'only a failed move is retried');
-  assert.match(retry, /not self:LateEntryOpen\(userId, ticket\)/, 'under the same conditions that let a late side in');
+  assert.match(retry, /not self:LateEntryOpen\(userId, phase\)/, 'under the same conditions that let a late side in');
   assert.match(retry, /tries\.count >= self\.LateEntryRetries then return end/, 'a bounded number of times');
   assert.match(retry, /self\.LateEntryRetrySeconds/, 'spaced by a configured time');
-  assert.match(retry, /current == nil or current\.data == nil or current\.data\.attempt ~= attempt or current\.entryFailed == true then return end/, 'a retry that fires after the ticket ended does nothing');
-  assert.match(body(flow(), 'Recover'), /self:RetryLateEntry\(userId, ticket\)/);
-  assert.match(body(flow(), 'Depart'), /self\._T\.lateTimers\)?\s*\}/, 'a departed player\'s retry is cleared');
-  assert.match(body(flow(), 'OnEndPlay'), /self\._T\.lateTimers/, 'and so is every retry of a closing room');
+  assert.match(retry, /current == nil or current\.handoff\.data == nil or current\.handoff\.data\.attempt ~= attempt or current\.entryFailed == true then return end/, 'a retry that fires after the ticket ended does nothing');
+  assert.match(body(flow(), 'Recover'), /self:RetryLateEntry\(userId, phase\)/);
+  assert.match(body(flow(), 'Depart'), /self:CancelPlayerTimers\(userId\)/, 'a departed player\'s retry is cleared');
+  assert.match(body(flow(), 'OnEndPlay'), /for userId in pairs\(self\._T\.players or \{\}\) do self:CancelPlayerTimers\(userId\) end/, 'and so is every retry of a closing room');
 });
 
 test('#121: standing in a match comes from its sealed profiles, never from the time of arrival', () => {
@@ -46,7 +46,7 @@ test('#121: standing in a match comes from its sealed profiles, never from the t
   assert.match(body(view, 'GetLocalFaction'), /session:ViewerSide\(/, 'the view delegates who can see each side to the session');
   assert.doesNotMatch(view + source('RootDesk/MyDesk/Combat/BattleUIController.mlua'), /\bprofile (?:==|~=) session\.(?:Home|Away)Profile|session\.(?:Home|Away)Profile (?:==|~=) profile\b/, 'no display compares a player with the two profiles by itself any more');
   assert.match(body(source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), 'SettleExperience'), /\[battle.HomeProfile\] = "PLAYER", \[battle.AwayProfile\] = "ENEMY"/);
-  assert.match(body(flow(), 'StateSnapshot'), /battle:ParticipantSide\(ticket\.data\.profile\) ~= ""/);
+  assert.match(body(flow(), 'StateSnapshot'), /battle:ParticipantSide\(phase\.handoff\.data\.profile\) ~= ""/);
   assert.match(body(flow(), 'ReturnForUser'), /battle:ParticipantSide\(profile\) ~= ""/);
 });
 

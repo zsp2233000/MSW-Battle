@@ -19,34 +19,18 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
         -- Each room owns its own coordinator; native matchmaking supplies cross-instance identity.
-        self._T.records = {}
-        self._T.busy = {}
+        self._T.players = {}
         self._T.rooms = {}
-        self._T.pendingRecover = {}
-        self._T.recoveryTimers = {}
-        self._T.notifyTimers = {}
-        self._T.queueTimers = {}
-        self._T.guardTimers = {}
-        self._T.presentationSequence = {}
-        self._T.queueCommands = {}
-        self._T.offline = {}
-        self._T.arrival = {}
-        self._T.moving = {}
-        self._T.failures = {}
-        self._T.arrivalTimers = {}
-        self._T.progressTimers = {}
+        self._T.roomTimers = {}
         self._T.closedMatches = {}
-        self._T.settledHint = {}
-        self._T.absentChecked = {}
-        self._T.lateTimers = {}
-        self._T.lateRetries = {}
+        self._T.runtime = _MatchRuntime
         self._T.ended = false
         -- Maker plays against an in-process FIFO; a published world uses the native matchmaking service.
         self._T.queue = Environment:IsMakerPlay() and _MatchQueueLocal or _MatchQueueNative
         self._T.transfer = _MatchTransfer
-        log("[VRF][MatchFlow] ready enabled=" .. tostring(self.Enabled) .. " room=" .. _RoomService.RoomKey .. " adapter=" .. self._T.queue:Kind())
+        log("[VRF][MatchFlow] ready enabled=" .. tostring(self.Enabled) .. " room=" .. self:Runtime():RoomKey() .. " adapter=" .. self._T.queue:Kind())
         -- Which world instance this room belongs to: a ticket carries it as its source, so a re-login in another instance can be told apart in the logs.
-        log("[VRF][MatchFlow] world instance=" .. tostring(_WorldInstanceService.WorldInstanceId) .. " room=" .. _RoomService.RoomKey)
+        log("[VRF][MatchFlow] world instance=" .. tostring(self:Runtime():WorldId()) .. " room=" .. self:Runtime():RoomKey())
     end
 
     @ExecSpace("ServerOnly")
@@ -69,11 +53,103 @@ script MatchFlow extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method any Runtime()
+        -- Native clock, users and room events are outside the matchmaking policy.
+        return self._T.runtime or _MatchRuntime
+    end
+
+    @ExecSpace("ServerOnly")
+    method void UseRuntime(any runtime)
+        -- Compose with the runtime adapter before scheduling any work.
+        self._T.runtime = runtime
+    end
+
+    @ExecSpace("ServerOnly")
+    method table PlayerFlow(string userId)
+        -- Sequence and offline status outlive the current attempt.
+        if self._T.players == nil then self._T.players = {} end
+        local state = self._T.players[userId]
+        if state == nil then
+            state = { timers = {}, sequence = 0 }
+            self._T.players[userId] = state
+        end
+        return state
+    end
+
+    @ExecSpace("ServerOnly")
+    method any OpenPhase(string userId)
+        -- Wrap the detached handle; only FormationHandoff may update it.
+        local handoff = _FormationHandoff:OpenForUser(userId)
+        return handoff ~= nil and { handoff = handoff } or nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReleasePhase(string userId, any expected)
+        -- Retire only the owned attempt, fencing its timers before another attempt starts.
+        local state = self:PlayerFlow(userId)
+        if expected == nil or state.phase ~= expected then return end
+        state.phase = nil
+        state.lateRetries = nil
+        state.absentChecked = nil
+        for _, key in ipairs({ "guard", "queue", "late", "restore", "recovery" }) do
+            self:CancelPlayerTimer(userId, key)
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CancelPlayerTimer(string userId, string key)
+        -- Clear ownership before cancelling, even if the callback was already dispatched.
+        local timers = self:PlayerFlow(userId).timers
+        local token = timers[key]
+        if token == nil then return end
+        timers[key] = nil
+        self:Runtime():CancelTimer(token.id)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CancelPlayerTimers(string userId)
+        -- Used both on departure and on room shutdown.
+        local state = self:PlayerFlow(userId)
+        local timers = state.timers
+        state.timers = {}
+        for _, token in pairs(timers) do self:Runtime():CancelTimer(token.id) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void AfterPlayer(string userId, string key, number seconds, any callback)
+        -- One job per slot; stale callbacks cannot clear or run the replacement.
+        if self._T.ended then return end
+        self:CancelPlayerTimer(userId, key)
+        local state = self:PlayerFlow(userId)
+        local token = {}
+        state.timers[key] = token
+        token.id = self:Runtime():After(seconds, function()
+            if self._T.ended or self._T.players[userId] ~= state or state.timers[key] ~= token then return end
+            state.timers[key] = nil
+            callback()
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void AfterRoom(number seconds, any callback)
+        -- Readiness and warp progress are room jobs rather than player timers.
+        if self._T.ended then return end
+        local token = {}
+        local timers = self._T.roomTimers
+        timers[token] = true
+        token.id = self:Runtime():After(seconds, function()
+            if self._T.ended or self._T.roomTimers ~= timers or not timers[token] then return end
+            timers[token] = nil
+            callback()
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
     method any Player(string userId)
         -- Derive the connected player on the server and enforce optional published test-account restrictions.
-        if not self.Enabled or self._T.ended or self._T.offline[userId] then return nil end
+        if not self.Enabled or self._T.ended or self:IsOffline(userId) then return nil end
         if not Environment:IsMakerPlay() and not Environment:IsPublishedPlay() then return nil end
-        local player = _UserService:GetUserEntityByUserId(userId)
+        local player = self:Runtime():User(userId)
         if not isvalid(player) then return nil end
         local profile = player.PlayerComponent.ProfileCode
         if not Environment:IsMakerPlay() and (self.TestProfileA ~= "" or self.TestProfileB ~= "") and profile ~= self.TestProfileA and profile ~= self.TestProfileB then return nil end
@@ -83,27 +159,27 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method boolean IsOffline(string userId)
         -- A disconnected player's entity can stay in the world for a while; the war code leaves such a player alone and judges them when they come back.
-        return self._T.offline[userId] == true
+        local state = self._T.players ~= nil and self._T.players[userId] or nil
+        return state ~= nil and state.offline == true
     end
 
     @ExecSpace("ServerOnly")
     method boolean IsBusyForUser(string userId)
         -- Expose active match/queue/recovery ownership so isolated side entries can refuse without disturbing tickets.
-        return (self._T.busy ~= nil and self._T.busy[userId] == true)
-            or (self._T.arrivalTimers ~= nil and self._T.arrivalTimers[userId] ~= nil)
-            or (self._T.pendingRecover ~= nil and self._T.pendingRecover[userId] == true)
-            or (self._T.records ~= nil and self._T.records[userId] ~= nil)
-            or (self._T.arrival ~= nil and self._T.arrival[userId] == true)
+        local state = self._T.players ~= nil and self._T.players[userId] or nil
+        return state ~= nil and (state.busy == true or state.timers.arrival ~= nil
+            or state.pendingRecover == true or state.phase ~= nil or state.arrival == true)
     end
 
     @ExecSpace("ServerOnly")
     method void Report(string userId, table event)
         -- Diagnostic details never participate in state or failure decisions.
+        local playerFlow = self:PlayerFlow(userId)
         log("[VRF][MatchFlow] " .. event.code .. " " .. _HttpService:JSONEncode(event.details or {}))
         if self:Player(userId) == nil then return end
-        local ticket = self._T.records[userId]
-        local attempt = ticket ~= nil and ticket.data ~= nil and ticket.data.attempt or ""
-        self._T.failures[userId] = _MatchFlowState:Failure(self._T.failures[userId], event, attempt)
+        local phase = playerFlow.phase
+        local attempt = phase ~= nil and phase.handoff.data ~= nil and phase.handoff.data.attempt or ""
+        playerFlow.failure = _MatchFlowState:Failure(playerFlow.failure, event, attempt)
         self:PublishState(userId, event.code)
     end
 
@@ -112,34 +188,36 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method string StateForUser(string userId)
         -- Return the coordinator phase without payloads; battle presentation resolves IN_ROOM separately.
-        local ticket = self._T.records[userId]
+        local playerFlow = self:PlayerFlow(userId)
+        local phase = playerFlow.phase
         -- A ticket is registered before its reservation fills data in; until then there is no phase to report.
-        if ticket == nil or ticket.data == nil then return "IDLE" end
-        if ticket.cancelling and not self:OpponentFound(ticket) then return "CANCELLING" end
-        return ticket.data.state
+        if phase == nil or phase.handoff.data == nil then return "IDLE" end
+        if phase.cancelling and not self:OpponentFound(phase) then return "CANCELLING" end
+        return phase.handoff.data.state
     end
 
     @ExecSpace("ServerOnly")
     method string TicketIdForUser(string userId)
         -- The attempt id of the player's ticket, or "" when none; the team preview asks the handoff for its roster by this id.
-        local ticket = self._T.records[userId]
-        if ticket == nil or ticket.data == nil then return "" end
-        return ticket.data.attempt or ""
+        local playerFlow = self:PlayerFlow(userId)
+        local phase = playerFlow.phase
+        if phase == nil or phase.handoff.data == nil then return "" end
+        return phase.handoff.data.attempt or ""
     end
 
     @ExecSpace("ServerOnly")
     method string TargetForUser(string userId)
         -- The enemy town a war ticket attacks, or "" when the player has no war ticket (no payload leaves the coordinator).
-        local ticket = self._T.records[userId]
-        if ticket == nil or ticket.data == nil then return "" end
-        return ticket.data.target or ""
+        local playerFlow = self:PlayerFlow(userId)
+        local phase = playerFlow.phase
+        if phase == nil or phase.handoff.data == nil then return "" end
+        return phase.handoff.data.target or ""
     end
 
     @ExecSpace("ServerOnly")
     method any MatchMap()
         -- The map of the match this room runs, or nil in a room that has none (the static room).
-        local map = _EntityService:GetEntityByPath("/maps/matchprobe")
-        return isvalid(map) and map or nil
+        return self:Runtime():MatchMap()
     end
 
     @ExecSpace("ServerOnly")
@@ -152,23 +230,25 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method void PublishState(string userId, string message)
         -- Publish private presentation state without exposing capsule contents or accepting client identities.
+        local playerFlow = self:PlayerFlow(userId)
         if self:Player(userId) == nil then return end
         local snapshot = self:StateSnapshot(userId, message)
-        self._T.presentationSequence[userId] = (self._T.presentationSequence[userId] or 0) + 1
-        snapshot.sequenceKey = _WorldInstanceService.WorldInstanceId .. ":" .. _RoomService.RoomKey
-        snapshot.sequence = self._T.presentationSequence[userId]
+        playerFlow.sequence = (playerFlow.sequence or 0) + 1
+        snapshot.sequenceKey = self:Runtime():WorldId() .. ":" .. self:Runtime():RoomKey()
+        snapshot.sequence = playerFlow.sequence
         self:ReceiveState(snapshot, userId)
     end
 
     @ExecSpace("ServerOnly")
     method table StateSnapshot(string userId, string message)
         -- Return policy and presentation use the same observed room and attempt facts.
-        local ticket = self._T.records[userId]
-        local data = ticket ~= nil and ticket.data or nil
+        local playerFlow = self:PlayerFlow(userId)
+        local phase = playerFlow.phase
+        local data = phase ~= nil and phase.handoff.data or nil
         local state = self:StateForUser(userId)
         local started = data ~= nil and data.started or 0
-        local inMatchRoom = data ~= nil and state == "IN_ROOM" and _RoomService:IsInstanceRoom() and _RoomService.RoomKey == data.matchKey
-        local count = inMatchRoom and #_UserService.UserEntities.Values or 0
+        local inMatchRoom = data ~= nil and state == "IN_ROOM" and self:Runtime():IsInstanceRoom() and self:Runtime():RoomKey() == data.matchKey
+        local count = inMatchRoom and #self:Runtime():Users() or 0
         local map = inMatchRoom and self:MatchMap() or nil
         local battle = inMatchRoom and self:Battle() or nil
         local flow = isvalid(map) and map:GetFirstChildComponentByTypeName("script.MatchedBattle", true) or nil
@@ -176,19 +256,19 @@ script MatchFlow extends Logic
         local attempt = data ~= nil and data.attempt or ""
         local origin = data ~= nil and data.origin or ""
         local target = data ~= nil and data.target or ""
-        local guardAt = ticket ~= nil and ticket.guardStarted ~= nil and ticket.guardStarted + _FactionWarGuard.WaitSeconds * 1000 or 0
-        local entryFailed = ticket ~= nil and (ticket.entryFailed == true
+        local guardAt = phase ~= nil and phase.guardStarted ~= nil and phase.guardStarted + _FactionWarGuard.WaitSeconds * 1000 or 0
+        local entryFailed = phase ~= nil and (phase.entryFailed == true
             or (state == "TRANSFER" and self._T.closedMatches[data.matchKey] == true))
         return _MatchFlowState:Resolve({ state = state, inMatchRoom = inMatchRoom,
-            instanceRoom = _RoomService:IsInstanceRoom(), admissionFailed = isvalid(flow) and flow.AdmissionFailed,
+            instanceRoom = self:Runtime():IsInstanceRoom(), admissionFailed = isvalid(flow) and flow.AdmissionFailed,
             battlePhase = isvalid(battle) and battle.Phase or "",
-            battleAuthorized = not isvalid(battle) or battle.MatchKey == "" or (battle.MatchKey == ticket.data.matchKey and battle:ParticipantSide(ticket.data.profile) ~= ""),
-            result = isvalid(battle) and battle:ResultForProfile(ticket.data.profile) or "",
-            failure = self._T.failures[userId], snapshot = { eventCode = message, reasonCode = message,
-                started = started, players = count, sourceRoom = _RoomService.RoomKey,
-                busy = self._T.busy[userId] == true or self._T.moving[userId] ~= nil, summary = summary,
+            battleAuthorized = not isvalid(battle) or battle.MatchKey == "" or (battle.MatchKey == phase.handoff.data.matchKey and battle:ParticipantSide(phase.handoff.data.profile) ~= ""),
+            result = isvalid(battle) and battle:ResultForProfile(phase.handoff.data.profile) or "",
+            failure = playerFlow.failure, snapshot = { eventCode = message, reasonCode = message,
+                started = started, players = count, sourceRoom = self:Runtime():RoomKey(),
+                busy = playerFlow.busy == true or playerFlow.moving ~= nil, summary = summary,
                 attempt = attempt, origin = origin, target = target, guardAt = guardAt,
-                opponentFound = self:OpponentFound(ticket), entryDeadline = self:EntryDeadline(ticket), entryFailed = entryFailed,
+                opponentFound = self:OpponentFound(phase), entryDeadline = self:EntryDeadline(phase), entryFailed = entryFailed,
                 waitDeadline = isvalid(flow) and flow.WaitDeadline or 0 } })
     end
 
@@ -219,11 +299,12 @@ script MatchFlow extends Logic
     @ExecSpace("Server")
     method void RequestQueue(string commandId)
         -- Freeze the valid saved active formation; the test never supplies client-authored opponents or stats.
+        local playerFlow = self:PlayerFlow(senderUserId)
         if #commandId ~= 32 or not string.match(commandId, "^%x+$") then return end
-        local commands = self._T.queueCommands[senderUserId] or {}
+        local commands = playerFlow.commands or {}
         if commands[commandId] then self:PublishState(senderUserId, "DUPLICATE_START") return end
         commands[commandId] = true
-        self._T.queueCommands[senderUserId] = commands
+        playerFlow.commands = commands
         self:QueueForUser(senderUserId)
     end
 
@@ -233,21 +314,9 @@ script MatchFlow extends Logic
         return _FormationHandoff:IsLockedForUser(userId)
     end
 
-    @ExecSpace("ServerOnly")
-    method boolean Settled(string userId, table ticket)
-        -- A landed candidate is adopted here. Unchanged bytes stay pending, so false must not start another write.
-        local ok = ticket ~= nil and _FormationHandoff:Reconcile(userId, ticket) == true
-        if not ok then log("[VRF][MatchFlow] pending unconfirmed") end
-        return ok
-    end
 
-    @ExecSpace("ServerOnly")
-    method boolean Finish(string userId, table ticket, string doneState, any attempt)
-        -- Reconcile a previous candidate, then issue one intent. An explicit failure stays visible.
-        if not self:Settled(userId, ticket) then return false end
-        if ticket.data ~= nil and ticket.data.state == doneState then return true end
-        return attempt()
-    end
+
+
 
     @ExecSpace("ServerOnly")
     method void QueueForUser(string userId)
@@ -270,86 +339,89 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method void QueueTicket(string userId, any war)
         -- Freeze the active formation and enter the queue; war carries the optional origin and target towns.
+        local playerFlow = self:PlayerFlow(userId)
         local player = self:Player(userId)
         if player == nil then return end
         if not self:QueueAdapter():Configured(self.LeaderboardId) then self:Report(userId, { code = "MATCHMAKING_NOT_CONFIGURED" }) return end
-        if _RoomService:IsInstanceRoom() or self._T.busy[userId] or self._T.records[userId] ~= nil then return end
-        self._T.busy[userId] = true
-        local ticket = _FormationHandoff:OpenForUser(userId)
-        if ticket == nil or not self:Settled(userId, ticket) then
-            self._T.busy[userId] = nil
-            self:Report(userId, { code = ticket == nil and "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" or "RESERVATION_SAVE_FAILED" })
+        if self:Runtime():IsInstanceRoom() or playerFlow.busy or playerFlow.phase ~= nil then return end
+        playerFlow.busy = true
+        local phase = self:OpenPhase(userId)
+        if phase == nil or not _FormationHandoff:Ready(userId, phase.handoff) then
+            playerFlow.busy = nil
+            self:Report(userId, { code = phase == nil and "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" or "RESERVATION_SAVE_FAILED" })
             return
         end
-        if ticket.data ~= nil and ticket.data.state ~= "RETURNED" and ticket.data.state ~= "CANCELLED" then
-            self._T.records[userId] = ticket
-            self._T.busy[userId] = nil
+        if self:Player(userId) == nil then playerFlow.busy = nil return end
+        if phase.handoff.data ~= nil and phase.handoff.data.state ~= "RETURNED" and phase.handoff.data.state ~= "CANCELLED" then
+            playerFlow.phase = phase
+            playerFlow.busy = nil
             self:Recover(userId)
             self:Report(userId, { code = "EXISTING_TICKET_USE_STATUS_OR_CANCEL" })
             return
         end
-        local request = { attempt = _UtilLogic:NewGuid(), requestId = _UtilLogic:NewGuid(), source = _WorldInstanceService.WorldInstanceId, adapter = self:QueueAdapter():Kind(),
+        local request = { attempt = _UtilLogic:NewGuid(), requestId = _UtilLogic:NewGuid(), source = self:Runtime():WorldId(), adapter = self:QueueAdapter():Kind(),
             origin = war ~= nil and war.origin or "", target = war ~= nil and war.target or "" }
-        self._T.records[userId] = ticket
-        if not self:Finish(userId, ticket, "QUEUED", function() return _FormationHandoff:Reserve(userId, ticket, request) end) then
-            if ticket.failure ~= "RESERVATION_SAVE_FAILED" then self._T.records[userId] = nil end
-            self._T.busy[userId] = nil
-            self:Report(userId, { code = ticket.failure or "RESERVATION_SAVE_FAILED" })
+        playerFlow.phase = phase
+        if not _FormationHandoff:Reserve(userId, phase.handoff, request) then
+            if phase.handoff.failure ~= "RESERVATION_SAVE_FAILED" then self:ReleasePhase(userId, phase) end
+            playerFlow.busy = nil
+            self:Report(userId, { code = phase.handoff.failure or "RESERVATION_SAVE_FAILED" })
             return
         end
-        if self._T.records[userId] ~= ticket or self:Player(userId) == nil or ticket.data.state ~= "QUEUED" then self._T.busy[userId] = nil return end
-        self._T.busy[userId] = nil
-        self:SubmitQueue(userId, ticket)
+        if playerFlow.phase ~= phase or self:Player(userId) == nil or phase.handoff.data.state ~= "QUEUED" then playerFlow.busy = nil return end
+        playerFlow.busy = nil
+        self:SubmitQueue(userId, phase)
     end
 
     @ExecSpace("ServerOnly")
-    method void SubmitQueue(string userId, table ticket)
+    method void SubmitQueue(string userId, table phase)
         -- Own one registration until the adapter accepts it; map changes never submit a second request.
-        if self._T.records[userId] ~= ticket or ticket.data.state ~= "QUEUED" or ticket.submitting then return end
-        local requestId = ticket.data.requestId
-        local request = { userId = userId, profile = ticket.data.profile, requestId = requestId, attempt = ticket.data.attempt,
-            source = ticket.data.source, leaderboardId = self.LeaderboardId, queueName = self.QueueName,
-            origin = ticket.data.origin or "", target = ticket.data.target or "",
+        local playerFlow = self:PlayerFlow(userId)
+        if playerFlow.phase ~= phase or phase.handoff.data.state ~= "QUEUED" or phase.submitting then return end
+        local requestId = phase.handoff.data.requestId
+        local request = { userId = userId, profile = phase.handoff.data.profile, requestId = requestId, attempt = phase.handoff.data.attempt,
+            source = phase.handoff.data.source, leaderboardId = self.LeaderboardId, queueName = self.QueueName,
+            origin = phase.handoff.data.origin or "", target = phase.handoff.data.target or "",
             live = function()
-                return self._T.records[userId] == ticket and ticket.data ~= nil and ticket.data.state == "QUEUED" and not ticket.guarding and not ticket.cancelConfirmed and self:Player(userId) ~= nil
+                return playerFlow.phase == phase and phase.handoff.data ~= nil and phase.handoff.data.state == "QUEUED" and not phase.guarding and not phase.cancelConfirmed and self:Player(userId) ~= nil
             end }
-        ticket.submitting = true
+        phase.submitting = true
         self:Report(userId, { code = "SUBMITTING" })
         local submitted = self:QueueAdapter():Enqueue(request, function(outcome, code)
-            self:QueueResult(userId, ticket, requestId, outcome, code)
+            self:QueueResult(userId, phase, requestId, outcome, code)
         end)
-        ticket.submitting = false
-        if self._T.records[userId] ~= ticket or ticket.data.requestId ~= requestId or ticket.data.state ~= "QUEUED" then return end
+        phase.submitting = false
+        if playerFlow.phase ~= phase or phase.handoff.data == nil or phase.handoff.data.requestId ~= requestId or phase.handoff.data.state ~= "QUEUED" then return end
         if not submitted.accepted then
-            self:QueueResult(userId, ticket, requestId, submitted.outcome, submitted.code)
+            self:QueueResult(userId, phase, requestId, submitted.outcome, submitted.code)
             return
         end
-        self:StartGuardClock(userId, ticket)
+        self:StartGuardClock(userId, phase)
         self:Report(userId, { code = submitted.report })
         -- An in-process adapter pairs here; a pushing adapter answers false and reports through its callback instead.
         if self:QueueAdapter():Poll() then self:AdvancePending() end
     end
 
     @ExecSpace("ServerOnly")
-    method boolean IsGuard(any ticket)
+    method boolean IsGuard(any phase)
         -- A ticket is a guard match from the moment the guard claims it, and for good once the pairing is stored.
-        if ticket == nil then return false end
-        if ticket.guardPairing ~= nil then return true end
-        local pairing = ticket.data ~= nil and ticket.data.match or nil
+        if phase == nil then return false end
+        if phase.guardPairing ~= nil then return true end
+        local pairing = phase.handoff.data ~= nil and phase.handoff.data.match or nil
         return type(pairing) == "table" and pairing.guard == true
     end
 
-    method boolean OpponentFound(any ticket)
+    method boolean OpponentFound(any phase)
         -- A live claim or a persisted handoff owns the player before any commit write can yield.
-        return ticket ~= nil and ticket.data ~= nil and (ticket.entryDeadline ~= nil or ticket.guardPairing ~= nil
-            or _MatchFlowState:IsEntering(ticket.data.state))
+        return phase ~= nil and phase.handoff.data ~= nil and (phase.entryDeadline ~= nil or phase.guardPairing ~= nil
+            or _MatchFlowState:IsEntering(phase.handoff.data.state))
     end
 
-    method number EntryDeadline(any ticket)
+    method number EntryDeadline(any phase)
         -- The first recognition time survives commit and room recovery. Old capsules keep legacy room timeout/recovery.
-        if ticket == nil or ticket.data == nil then return 0 end
-        local matched = ticket.data.match
-        return ticket.entryDeadline or (type(matched) == "table" and tonumber(matched.entryDeadline)) or 0
+        if phase == nil or phase.handoff.data == nil then return 0 end
+        local matched = phase.handoff.data.match
+        return phase.entryDeadline or (type(matched) == "table" and tonumber(matched.entryDeadline)) or 0
     end
 
     @ExecSpace("ServerOnly")
@@ -362,208 +434,206 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method void ClearGuardClock(string userId)
         -- A matched, cancelled or departed ticket no longer waits for the guard.
-        local timer = self._T.guardTimers[userId]
-        if timer ~= nil then _TimerService:ClearTimer(timer) self._T.guardTimers[userId] = nil end
+        self:CancelPlayerTimer(userId, "guard")
     end
 
     @ExecSpace("ServerOnly")
-    method void ScheduleGuard(string userId, table ticket, number seconds)
+    method void ScheduleGuard(string userId, table phase, number seconds)
         -- One live timer per player; whatever the previous one waited for is replaced.
-        self:ClearGuardClock(userId)
-        self._T.guardTimers[userId] = _TimerService:SetTimerOnce(function()
-            self._T.guardTimers[userId] = nil
-            self:GuardFire(userId, ticket)
-        end, seconds)
+        self:AfterPlayer(userId, "guard", seconds, function() self:GuardFire(userId, phase) end)
     end
 
     @ExecSpace("ServerOnly")
-    method void StartGuardClock(string userId, table ticket)
+    method void StartGuardClock(string userId, table phase)
         -- A war ticket waits for a human once; a renewed queue request keeps the original clock.
-        if (ticket.data.origin or "") == "" or ticket.guardStarted ~= nil then return end
-        ticket.guardStarted = DateTime.UtcNow.Elapsed
-        self:ScheduleGuard(userId, ticket, _FactionWarGuard.WaitSeconds)
-        log("[VRF][Guard] clock started target=" .. tostring(ticket.data.target))
+        if (phase.handoff.data.origin or "") == "" or phase.guardStarted ~= nil then return end
+        phase.guardStarted = self:Runtime():Now()
+        self:ScheduleGuard(userId, phase, _FactionWarGuard.WaitSeconds)
+        log("[VRF][Guard] clock started target=" .. tostring(phase.handoff.data.target))
     end
 
     @ExecSpace("ServerOnly")
-    method void GuardFire(string userId, table ticket)
+    method void GuardFire(string userId, table phase)
         -- The wait is over: a ticket that is still waiting for a human is taken out of the human pool, then fights the guard.
-        if self._T.ended or self._T.records[userId] ~= ticket or ticket.data == nil or self:Player(userId) == nil then return end
-        local state = ticket.data.state
-        if (state ~= "QUEUED" and state ~= "RENEWING") or ticket.guarding or ticket.matchPending or self:OpponentFound(ticket) then return end
-        if ticket.cancelling or ticket.submitting or self._T.busy[userId] or state == "RENEWING" then
-            self:ScheduleGuard(userId, ticket, _FactionWarGuard.RetrySeconds)
+        local playerFlow = self:PlayerFlow(userId)
+        if self._T.ended or playerFlow.phase ~= phase or phase.handoff.data == nil or self:Player(userId) == nil then return end
+        local state = phase.handoff.data.state
+        if (state ~= "QUEUED" and state ~= "RENEWING") or phase.guarding or phase.matchPending or self:OpponentFound(phase) then return end
+        if phase.cancelling or phase.submitting or playerFlow.busy or state == "RENEWING" then
+            self:ScheduleGuard(userId, phase, _FactionWarGuard.RetrySeconds)
             return
         end
-        local origin, target = ticket.data.origin or "", ticket.data.target or ""
+        local origin, target = phase.handoff.data.origin or "", phase.handoff.data.target or ""
         if origin == "" or _FactionWarGuard.Rosters[target] == nil then
             log("[VRF][Guard] no guard for target=" .. target .. "; ticket keeps waiting")
             return
         end
         -- From here a human result is deferred; the adapter decides whether the ticket really left its pool.
-        ticket.guarding = true
-        self._T.busy[userId] = true
-        local removed = self:CancelMatching(ticket.data.profile)
-        self._T.busy[userId] = nil
-        if self._T.ended or self._T.records[userId] ~= ticket or self:Player(userId) == nil then
-            ticket.guarding = nil
+        phase.guarding = true
+        playerFlow.busy = true
+        local removed = self:CancelMatching(phase.handoff.data.profile)
+        playerFlow.busy = nil
+        if self._T.ended or playerFlow.phase ~= phase or self:Player(userId) == nil then
+            phase.guarding = nil
             log("[VRF][Guard] claim dropped; ticket gone during withdrawal")
             return
         end
         -- A human result that already arrived, or a pairing the adapter still holds for this attempt, wins over the guard.
-        local human = ticket.matchPending == true
+        local human = phase.matchPending == true
         if (removed == true or removed == "MATCHED") and not human then
-            local held = self:QueueAdapter():Lookup(ticket.data.profile)
-            human = held ~= nil and self:Belongs(ticket.data, held)
+            local held = self:QueueAdapter():Lookup(phase.handoff.data.profile)
+            human = held ~= nil and self:Belongs(phase.handoff.data, held)
         end
         if human then
-            ticket.guarding = nil
-            ticket.matchPending = nil
+            phase.guarding = nil
+            phase.matchPending = nil
             log("[VRF][Guard] a human match stands; no guard fight")
-            self:Matched(userId, ticket, nil)
+            self:Matched(userId, phase, nil)
             return
         end
         if removed ~= true then
             -- The adapter could not confirm the withdrawal; the ticket keeps waiting and the guard tries again.
             log("[VRF][Guard] withdrawal unconfirmed; retry")
-            ticket.guarding = nil
-            self:ScheduleGuard(userId, ticket, _FactionWarGuard.RetrySeconds)
+            phase.guarding = nil
+            self:ScheduleGuard(userId, phase, _FactionWarGuard.RetrySeconds)
             return
         end
-        local requestId = ticket.data.requestId
-        local pairing = { key = "guard-" .. _UtilLogic:NewGuid(), home = ticket.data.profile, away = _FactionWarGuard:Profile(target),
-            homeAttempt = requestId, awayAttempt = "guard", homeSource = ticket.data.source, awaySource = ticket.data.source,
+        local requestId = phase.handoff.data.requestId
+        local pairing = { key = "guard-" .. _UtilLogic:NewGuid(), home = phase.handoff.data.profile, away = _FactionWarGuard:Profile(target),
+            homeAttempt = requestId, awayAttempt = "guard", homeSource = phase.handoff.data.source, awaySource = phase.handoff.data.source,
             differentSources = false, homeOrigin = origin, awayOrigin = target, guard = true }
-        ticket.guardPairing = pairing
-        ticket.matchPending = nil
+        phase.guardPairing = pairing
+        phase.matchPending = nil
         log("[VRF][Guard] ticket claimed by the " .. target .. " guard match=" .. pairing.key)
-        self:Matched(userId, ticket, pairing)
-        ticket.guarding = nil
-        if self._T.records[userId] == ticket and ticket.data ~= nil and ticket.data.state == "QUEUED" then
+        self:Matched(userId, phase, pairing)
+        phase.guarding = nil
+        if playerFlow.phase == phase and phase.handoff.data ~= nil and phase.handoff.data.state == "QUEUED" then
             -- The claim failed before the handoff left the queue; wait again instead of stranding the ticket.
             log("[VRF][Guard] claim failed before handoff; retry")
-            ticket.guardPairing = nil
-            self:ScheduleGuard(userId, ticket, _FactionWarGuard.RetrySeconds)
+            phase.guardPairing = nil
+            self:ScheduleGuard(userId, phase, _FactionWarGuard.RetrySeconds)
         end
     end
 
     @ExecSpace("ServerOnly")
-    method void ResumeRenew(string userId, table ticket, string expiredRequestId)
+    method void ResumeRenew(string userId, table phase, string expiredRequestId)
         -- Reconcile first. A partial renew keeps its request id; only a still-expired queue mints one.
-        if self._T.records[userId] ~= ticket or ticket.data == nil or self._T.busy[userId] then return end
-        if ticket.data.state ~= "QUEUED" and ticket.data.state ~= "RENEWING" then return end
-        self._T.busy[userId] = true
+        local playerFlow = self:PlayerFlow(userId)
+        if playerFlow.phase ~= phase or phase.handoff.data == nil or playerFlow.busy then return end
+        if phase.handoff.data.state ~= "QUEUED" and phase.handoff.data.state ~= "RENEWING" then return end
+        playerFlow.busy = true
         self:PublishState(userId, "QUEUE_RENEWING")
-        if not self:Settled(userId, ticket) or ticket.data == nil then
-            self._T.busy[userId] = nil
+        if not _FormationHandoff:Ready(userId, phase.handoff) or phase.handoff.data == nil then
+            playerFlow.busy = nil
             self:Report(userId, { code = "QUEUE_RENEW_SAVE_FAILED" })
             return
         end
-        local requestId = ticket.renewRequestId or ticket.data.requestId
-        if ticket.data.state == "QUEUED" and ((ticket.renewRequestId ~= nil and ticket.data.requestId == requestId) or (ticket.renewRequestId == nil and (expiredRequestId == "" or requestId ~= expiredRequestId))) then
-            ticket.renewRequestId = nil
-            self._T.busy[userId] = nil
+        local requestId = phase.renewRequestId or phase.handoff.data.requestId
+        if phase.handoff.data.state == "QUEUED" and ((phase.renewRequestId ~= nil and phase.handoff.data.requestId == requestId) or (phase.renewRequestId == nil and (expiredRequestId == "" or requestId ~= expiredRequestId))) then
+            phase.renewRequestId = nil
+            playerFlow.busy = nil
             log("[VRF][Queue] renewed; original clock and fixed formation retained")
-            self:SubmitQueue(userId, ticket)
+            self:SubmitQueue(userId, phase)
             return
         end
-        if ticket.renewRequestId == nil and (ticket.data.state ~= "RENEWING" or type(requestId) ~= "string" or requestId == "") then requestId = _UtilLogic:NewGuid() end
-        ticket.renewRequestId = requestId
-        local stored = _FormationHandoff:Renew(userId, ticket, requestId)
-        if ticket.data ~= nil and ticket.data.requestId == requestId and ticket.data.state == "QUEUED" then stored = true end
-        self._T.busy[userId] = nil
+        if phase.renewRequestId == nil and (phase.handoff.data.state ~= "RENEWING" or type(requestId) ~= "string" or requestId == "") then requestId = _UtilLogic:NewGuid() end
+        phase.renewRequestId = requestId
+        local stored = _FormationHandoff:Renew(userId, phase.handoff, requestId)
+        if phase.handoff.data ~= nil and phase.handoff.data.requestId == requestId and phase.handoff.data.state == "QUEUED" then stored = true end
+        playerFlow.busy = nil
         if not stored then self:Report(userId, { code = "QUEUE_RENEW_SAVE_FAILED" }) return end
-        ticket.renewRequestId = nil
+        phase.renewRequestId = nil
         log("[VRF][Queue] renewed; original clock and fixed formation retained")
-        self:SubmitQueue(userId, ticket)
+        self:SubmitQueue(userId, phase)
     end
 
     @ExecSpace("ServerOnly")
-    method void QueueResult(string userId, table ticket, string requestId, string outcome, string code)
+    method void QueueResult(string userId, table phase, string requestId, string outcome, string code)
         -- Ignore stale generations and duplicate completion; expiry renews the same frozen game attempt.
-        if self._T.records[userId] ~= ticket or ticket.data.requestId ~= requestId or ticket.data.state ~= "QUEUED" then return end
+        local playerFlow = self:PlayerFlow(userId)
+        if playerFlow.phase ~= phase or phase.handoff.data == nil or phase.handoff.data.requestId ~= requestId or phase.handoff.data.state ~= "QUEUED" then return end
         if outcome == "MATCHED" then
-            self:Matched(userId, ticket, nil)
+            self:Matched(userId, phase, nil)
         elseif outcome == "REJECTED" then
             -- The adapter refused this ticket; close it so the player can start over, and say why.
-            if self:Finish(userId, ticket, "CANCELLED", function() return _FormationHandoff:Close(userId, ticket, "CANCELLED") end) then self._T.records[userId] = nil end
+            if _FormationHandoff:Close(userId, phase.handoff, "CANCELLED") then self:ReleasePhase(userId, phase) end
             self:Report(userId, { code = code })
         elseif outcome == "EXPIRED" then
             self:Report(userId, { code = "QUEUE_RENEWING" })
             local expiredRequestId = requestId
-            self._T.queueTimers[userId] = _TimerService:SetTimerOnce(function()
-                self._T.queueTimers[userId] = nil
-                if self._T.records[userId] ~= ticket or ticket.data == nil then return end
-                ticket.renewPending = true
-                while ticket.submitting or ticket.cancelling or self._T.busy[userId] do
-                    wait(0.1)
-                    if self._T.records[userId] ~= ticket or ticket.data == nil then ticket.renewPending = nil return end
+            self:AfterPlayer(userId, "queue", 1, function()
+                if playerFlow.phase ~= phase or phase.handoff.data == nil then return end
+                phase.renewPending = true
+                while phase.submitting or phase.cancelling or playerFlow.busy do
+                    self:Runtime():Pause(0.1)
+                    if playerFlow.phase ~= phase or phase.handoff.data == nil then phase.renewPending = nil return end
                 end
-                ticket.renewPending = nil
-                if ticket.data.state == "QUEUED" and ticket.data.requestId ~= expiredRequestId then return end
-                if ticket.data.state ~= "QUEUED" and ticket.data.state ~= "RENEWING" then return end
-                self:ResumeRenew(userId, ticket, expiredRequestId)
-            end, 1)
+                phase.renewPending = nil
+                if phase.handoff.data.state == "QUEUED" and phase.handoff.data.requestId ~= expiredRequestId then return end
+                if phase.handoff.data.state ~= "QUEUED" and phase.handoff.data.state ~= "RENEWING" then return end
+                self:ResumeRenew(userId, phase, expiredRequestId)
+            end)
         else
-            self._T.busy[userId] = true
-            self:Finish(userId, ticket, "QUEUE_ERROR", function() return _FormationHandoff:FailQueue(userId, ticket) end)
-            self._T.busy[userId] = nil
+            playerFlow.busy = true
+            _FormationHandoff:FailQueue(userId, phase.handoff)
+            playerFlow.busy = nil
             self:Report(userId, { code = "QUEUE_SERVICE_FAILED", details = { serviceCode = code } })
         end
     end
 
     @ExecSpace("ServerOnly")
-    method void Matched(string userId, table ticket, any pairing)
+    method void Matched(string userId, table phase, any pairing)
         -- Seal the handoff with confirmed content only; matching never saves, and the queue-time roster stays fixed (#50).
         -- A guard match arrives as pairing; every human match reads its pairing from the queue adapter instead.
-        if self._T.records[userId] ~= ticket or ticket.data == nil then return end
-        if ticket.data.state ~= "QUEUED" and ticket.data.state ~= "SAVING" then return end
-        ticket.entryDeadline = ticket.entryDeadline or DateTime.UtcNow.Elapsed + self.EntryTimeoutSeconds * 1000
-        if pairing == nil and ticket.guarding then
-            ticket.matchPending = true
+        local playerFlow = self:PlayerFlow(userId)
+        if playerFlow.phase ~= phase or phase.handoff.data == nil then return end
+        if phase.handoff.data.state ~= "QUEUED" and phase.handoff.data.state ~= "SAVING" then return end
+        phase.entryDeadline = phase.entryDeadline or self:Runtime():Now() + self.EntryTimeoutSeconds * 1000
+        if pairing == nil and phase.guarding then
+            phase.matchPending = true
             log("[VRF][Guard] human result deferred until the guard claim settles")
             return
         end
         self:ClearGuardClock(userId)
         self:PublishState(userId, "OPPONENT_FOUND")
-        if ticket.data.state == "QUEUED" then
-            if not self:Settled(userId, ticket) then self:Report(userId, { code = "HANDOFF_SAVE_FAILED" }) return end
-            if not _FormationHandoff:BeginSave(userId, ticket, function()
-                return self._T.records[userId] == ticket and self:Player(userId) ~= nil
-            end) then return end
-        elseif ticket.data.state ~= "SAVING" then
-            return
-        elseif not self:Settled(userId, ticket) then
-            self:Report(userId, { code = "HANDOFF_SAVE_FAILED" })
-            return
+        if phase.handoff.data.state == "QUEUED" then
+            if not _FormationHandoff:BeginSave(userId, phase.handoff, function()
+                return playerFlow.phase == phase and self:Player(userId) ~= nil
+            end) then
+                if playerFlow.phase == phase and self:Player(userId) ~= nil then
+                    self:Report(userId, { code = "HANDOFF_SAVE_FAILED" })
+                end
+                return
+            end
         end
         -- The pairing is looked up and the war board read first (BeginSave only flipped an in-memory state): every wait that follows, a cancellation that is still
         -- answering and the seal and commit writes, falls after the reading, so a town that changes hands during them is seen. A deferred match that resumes keeps its first reading.
-        local matched = pairing or self:QueueAdapter():Lookup(ticket.data.profile)
-        if matched ~= nil and self:Belongs(ticket.data, matched) and matched.guard ~= true then
+        local matched = pairing or self:QueueAdapter():Lookup(phase.handoff.data.profile)
+        if matched ~= nil and self:Belongs(phase.handoff.data, matched) and matched.guard ~= true then
             -- The local FIFO (and same-source native pairs) may deliver the second callback after this one yields.
-            for peerId, peer in pairs(self._T.records) do
-                if peer ~= ticket and peer.data ~= nil and peer.data.state == "QUEUED" and peer.entryDeadline == nil
-                    and self:Belongs(peer.data, matched) then
-                    peer.entryDeadline = ticket.entryDeadline
+            for peerId, state in pairs(self._T.players) do
+                local peer = state.phase
+                if peer ~= nil and peer ~= phase and peer.handoff.data ~= nil and peer.handoff.data.state == "QUEUED" and peer.entryDeadline == nil
+                    and self:Belongs(peer.handoff.data, matched) then
+                    peer.entryDeadline = phase.entryDeadline
                     self:PublishState(peerId, "OPPONENT_FOUND")
                 end
             end
         end
-        if matched ~= nil and ticket.snapshot == nil then ticket.snapshot = _FactionWarAttack:Snapshot(matched) end
+        if matched ~= nil and phase.snapshot == nil then phase.snapshot = _FactionWarAttack:Snapshot(matched) end
         -- The reading yields, so the ticket may have been cancelled, replaced or left meanwhile.
-        if self._T.records[userId] ~= ticket or ticket.data == nil or ticket.data.state ~= "SAVING" then return end
-        if ticket.cancelling then
-            ticket.matchPending = true
+        if playerFlow.phase ~= phase or phase.handoff.data == nil or phase.handoff.data.state ~= "SAVING" then return end
+        if phase.cancelling then
+            phase.matchPending = true
             log("[VRF][MatchCancel] matched response deferred until cancellation settles")
             return
         end
-        self._T.failures[userId] = nil
-        if matched == nil or not self:Belongs(ticket.data, matched) then
-            ticket.entryDeadline = nil
-            self._T.busy[userId] = true
-            self:Finish(userId, ticket, "QUEUE_ERROR", function() return _FormationHandoff:FailQueue(userId, ticket) end)
-            self._T.busy[userId] = nil
+        playerFlow.failure = nil
+        if matched == nil or not self:Belongs(phase.handoff.data, matched) then
+            phase.entryDeadline = nil
+            playerFlow.busy = true
+            _FormationHandoff:FailQueue(userId, phase.handoff)
+            playerFlow.busy = nil
             self:Report(userId, { code = "QUEUE_RESULT_INVALID" })
             return
         end
@@ -572,29 +642,27 @@ script MatchFlow extends Logic
         local pairingCopy = {}
         for key, value in pairs(matched) do pairingCopy[key] = value end
         matched = pairingCopy
-        matched.entryDeadline = ticket.entryDeadline
-        matched = _FactionWarAttack:Stamped(matched, ticket.snapshot)
-        if self.SaveDelaySeconds > 0 then wait(math.min(120, self.SaveDelaySeconds)) end
-        if self._T.records[userId] ~= ticket or ticket.data.state ~= "SAVING" or self._T.busy[userId] then return end
-        if self:Player(userId) == nil then ticket.matchPending = true return end
-        if self:EntryDeadline(ticket) <= DateTime.UtcNow.Elapsed then return end
-        local sealed = _FormationHandoff:Seal(userId, ticket, function()
-            return self._T.records[userId] == ticket and ticket.data ~= nil and ticket.data.state == "SAVING"
-                and not self._T.busy[userId] and self:Player(userId) ~= nil and DateTime.UtcNow.Elapsed < self:EntryDeadline(ticket)
+        matched.entryDeadline = phase.entryDeadline
+        matched = _FactionWarAttack:Stamped(matched, phase.snapshot)
+        if self.SaveDelaySeconds > 0 then self:Runtime():Pause(math.min(120, self.SaveDelaySeconds)) end
+        if playerFlow.phase ~= phase or phase.handoff.data.state ~= "SAVING" or playerFlow.busy then return end
+        if self:Player(userId) == nil then phase.matchPending = true return end
+        if self:EntryDeadline(phase) <= self:Runtime():Now() then return end
+        local sealed = _FormationHandoff:Seal(userId, phase.handoff, function()
+            return playerFlow.phase == phase and phase.handoff.data ~= nil and phase.handoff.data.state == "SAVING"
+                and not playerFlow.busy and self:Player(userId) ~= nil and self:Runtime():Now() < self:EntryDeadline(phase)
         end)
-        if self._T.records[userId] ~= ticket or ticket.data.state ~= "SAVING" or self._T.busy[userId] then return end
-        if self:Player(userId) == nil then ticket.matchPending = true return end
+        if playerFlow.phase ~= phase or phase.handoff.data.state ~= "SAVING" or playerFlow.busy then return end
+        if self:Player(userId) == nil then phase.matchPending = true return end
         if not sealed then self:Report(userId, { code = "HANDOFF_SEAL_FAILED" }) return end
-        self._T.failures[userId] = nil
+        playerFlow.failure = nil
         -- Cancellation was already closed at recognition, before sealing or committing.
-        self._T.busy[userId] = true
+        playerFlow.busy = true
         self:PublishState(userId, "COMMITTING")
-        local committed = self:Finish(userId, ticket, "TRANSFER", function()
-            return _FormationHandoff:Commit(userId, ticket, matched, self.TransferLifetimeSeconds)
-        end)
-        self._T.busy[userId] = nil
+        local committed = _FormationHandoff:Commit(userId, phase.handoff, matched, self.TransferLifetimeSeconds)
+        playerFlow.busy = nil
         if not committed then self:Report(userId, { code = "HANDOFF_SAVE_FAILED" }) return end
-        if self._T.records[userId] ~= ticket or self:Player(userId) == nil then return end
+        if playerFlow.phase ~= phase or self:Player(userId) == nil then return end
         self:Report(userId, { code = "SEALED", details = { matchKey = matched.key, differentSources = matched.differentSources } })
         self:NotifyReady(matched)
         self:Recover(userId)
@@ -614,17 +682,14 @@ script MatchFlow extends Logic
     method void SendReady(string matchKey, string destination, integer attempt)
         -- Retry failed native event delivery at most three times before letting entry time out.
         if self._T.ended or self._T.closedMatches[matchKey] then return end
-        local event = MatchTransferReadyEvent()
-        event.MatchKey = matchKey
-        _WorldInstanceService:RequestSendEventToWorldInstanceAsync(event, destination, function(code)
-            if self._T.ended or self._T.closedMatches[matchKey] then return end
-            if code == SendEventRequestResultCode.OK then return end
+        self:Runtime():SendReady(matchKey, destination, function(ok)
+            if self._T.ended or self._T.closedMatches[matchKey] or ok then return end
             if attempt < 2 then
-                local timer = _TimerService:SetTimerOnce(function() self:SendReady(matchKey, destination, attempt + 1) end, 1 + attempt)
-                table.insert(self._T.notifyTimers, timer)
+                self:AfterRoom(1 + attempt, function() self:SendReady(matchKey, destination, attempt + 1) end)
             else
-                for userId, ticket in pairs(self._T.records) do
-                    if ticket.data.matchKey == matchKey and ticket.data.state == "TRANSFER" then self:Report(userId, { code = "READINESS_FAILED" }) end
+                for userId, state in pairs(self._T.players) do
+                    local phase = state.phase
+                    if phase ~= nil and phase.handoff.data ~= nil and phase.handoff.data.matchKey == matchKey and phase.handoff.data.state == "TRANSFER" then self:Report(userId, { code = "READINESS_FAILED" }) end
                 end
             end
         end)
@@ -633,12 +698,12 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method void AdvancePending()
         -- Advance connected participants on readiness and arrival, without recurring storage polling.
-        if _RoomService:IsInstanceRoom() then
-            for _, user in ipairs(_UserService.UserEntities.Values) do self:PublishState(user.PlayerComponent.UserId, "ARRIVED") end
+        if self:Runtime():IsInstanceRoom() then
+            for _, user in ipairs(self:Runtime():Users()) do self:PublishState(user.PlayerComponent.UserId, "ARRIVED") end
             return
         end
         local ids = {}
-        for _, user in ipairs(_UserService.UserEntities.Values) do table.insert(ids, user.PlayerComponent.UserId) end
+        for _, user in ipairs(self:Runtime():Users()) do table.insert(ids, user.PlayerComponent.UserId) end
         for _, userId in ipairs(ids) do self:Recover(userId) end
     end
 
@@ -646,8 +711,9 @@ script MatchFlow extends Logic
     @EventSender("Service", "WorldInstanceService")
     handler HandleMatchTransferReadyEvent(MatchTransferReadyEvent event)
         -- Only an active matching ticket can turn an external readiness hint into a recovery read.
-        for _, ticket in pairs(self._T.records) do
-            if ticket.data.matchKey == event.MatchKey and ticket.data.state == "TRANSFER" then self:AdvancePending() return end
+        for _, state in pairs(self._T.players) do
+            local phase = state.phase
+            if phase ~= nil and phase.handoff.data ~= nil and phase.handoff.data.matchKey == event.MatchKey and phase.handoff.data.state == "TRANSFER" then self:AdvancePending() return end
         end
     end
 
@@ -655,12 +721,10 @@ script MatchFlow extends Logic
     @EventSender("Service", "UserService")
     handler HandleUserEnterEvent(UserEnterEvent event)
         -- Native world and room arrivals automatically resume admission or restore the returning session.
-        if _RoomService:IsInstanceRoom() and self:MatchMap() == nil then return end
-        self._T.offline[event.UserId] = nil
-        local previous = self._T.arrivalTimers[event.UserId]
-        if previous ~= nil then _TimerService:ClearTimer(previous) end
-        self._T.arrivalTimers[event.UserId] = _TimerService:SetTimerOnce(function()
-            self._T.arrivalTimers[event.UserId] = nil
+        local playerFlow = self:PlayerFlow(event.UserId)
+        if self:Runtime():IsInstanceRoom() and self:MatchMap() == nil then return end
+        playerFlow.offline = nil
+        self:AfterPlayer(event.UserId, "arrival", 0.5, function()
             if self._T.ended or self:Player(event.UserId) == nil then return end
             self:Recover(event.UserId)
             self:AdvancePending()
@@ -668,20 +732,21 @@ script MatchFlow extends Logic
             self:PlaceAtLogin(event.UserId, "enter")
             -- A match that settled while this player was away is shown after the landing (#122), so reading its record never delays where the player stands.
             _AbsentResult:Deliver(event.UserId)
-        end, 0.5)
+        end)
     end
 
     @ExecSpace("ServerOnly")
     method void PlaceAtLogin(string userId, string cause)
         -- Hand a login to the war once the ticket has had its say: a player a ticket still owns (a queue, a match room, a return) is left to it.
-        if _RoomService:IsInstanceRoom() then return end
-        local settled = _FactionWarLanding:WaitWhile(function() return self._T.busy[userId] or self._T.pendingRecover[userId] end, _FactionWarLanding.LoginReadySeconds)
+        local playerFlow = self:PlayerFlow(userId)
+        if self:Runtime():IsInstanceRoom() then return end
+        local settled = _FactionWarLanding:WaitWhile(function() return playerFlow.busy or playerFlow.pendingRecover end, _FactionWarLanding.LoginReadySeconds)
         if self._T.ended or self:Player(userId) == nil then
             log("[VRF][MatchFlow] login placement skipped user=" .. userId .. " cause=" .. cause .. "; the player is not available")
             return
         end
         -- A ticket, a hint left by the recovery, or a handoff that still locks the profile each mean the ticket has the player.
-        local owned = self._T.records[userId] ~= nil or self._T.arrival[userId] == true or _FormationHandoff:IsLockedForUser(userId) or _TestBattleService:ConsumeLobbyReturn(userId)
+        local owned = playerFlow.phase ~= nil or playerFlow.arrival == true or _FormationHandoff:IsLockedForUser(userId) or _TestBattleService:ConsumeLobbyReturn(userId)
         if not settled then
             -- The recovery has not finished, so what it will say is not known: leave the player to it instead of judging on a half-read state.
             log("[VRF][MatchFlow] login placement user=" .. userId .. " cause=" .. cause .. "; the recovery is still running after " .. tostring(_FactionWarLanding.LoginReadySeconds) .. "s, treated as owned")
@@ -693,8 +758,9 @@ script MatchFlow extends Logic
     @ExecSpace("Server")
     method void RequestCancel(string expectedAttempt)
         -- Only the observed attempt can request cancellation; CancelForUser owns the yielding confirmation.
-        local ticket = self._T.records[senderUserId]
-        if ticket == nil or ticket.data == nil or ticket.data.attempt ~= expectedAttempt then return end
+        local playerFlow = self:PlayerFlow(senderUserId)
+        local phase = playerFlow.phase
+        if phase == nil or phase.handoff.data == nil or phase.handoff.data.attempt ~= expectedAttempt then return end
         self:CancelForUser(senderUserId)
     end
 
@@ -707,80 +773,81 @@ script MatchFlow extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void ResumeDeferredMatch(string userId, table ticket)
+    method void ResumeDeferredMatch(string userId, table phase)
         -- A match that wins a cancellation race (or pauses on disconnect) resumes on the same ticket.
-        if not ticket.matchPending or ticket.data == nil or ticket.data.state ~= "SAVING" then return end
-        ticket.matchPending = nil
+        if not phase.matchPending or phase.handoff.data == nil or phase.handoff.data.state ~= "SAVING" then return end
+        phase.matchPending = nil
         log("[VRF][MatchCancel] resume pending match")
         -- A deferred guard claim resumes with its own pairing; a human match reads it from the adapter.
-        self:Matched(userId, ticket, ticket.guardPairing)
+        self:Matched(userId, phase, phase.guardPairing)
     end
 
     @ExecSpace("ServerOnly")
     method void CancelForUser(string userId)
         -- Cancel the actual selected adapter while preserving the common attempt and tombstone guards.
+        local playerFlow = self:PlayerFlow(userId)
         if self:Player(userId) == nil then return end
-        local ticket = self._T.records[userId]
-        if self:OpponentFound(ticket) then self:Report(userId, { code = "CANCEL_MATCH_FOUND" }) return end
-        if self._T.busy[userId] then self:PublishState(userId, "STATUS") return end
-        if ticket == nil then
-            self._T.busy[userId] = true
-            ticket = _FormationHandoff:OpenForUser(userId)
-            self._T.busy[userId] = nil
+        local phase = playerFlow.phase
+        if self:OpponentFound(phase) then self:Report(userId, { code = "CANCEL_MATCH_FOUND" }) return end
+        if playerFlow.busy then self:PublishState(userId, "STATUS") return end
+        if phase == nil then
+            playerFlow.busy = true
+            phase = self:OpenPhase(userId)
+            playerFlow.busy = nil
         end
-        if ticket == nil or ticket.data == nil then return end
+        if phase == nil or phase.handoff.data == nil or self:Player(userId) == nil then return end
         -- A reconnected player cannot join Depart's in-flight cancellation; that cleanup owns this ticket.
-        if ticket.cancelling then log("[VRF][MatchCancel] cleanup owns cancellation") return end
-        if not self:IsWaiting(ticket) or not _FormationHandoff:CanCancel(ticket) then
+        if phase.cancelling then log("[VRF][MatchCancel] cleanup owns cancellation") return end
+        if not self:IsWaiting(phase) or not _FormationHandoff:CanCancel(phase.handoff) then
             self:Report(userId, { code = "CANCEL_MATCH_FOUND" })
             return
         end
-        local state = ticket.data.state
+        local state = phase.handoff.data.state
         log("[VRF][MatchCancel] requested state=" .. state)
-        ticket.cancelling = true
-        self._T.busy[userId] = true
-        self._T.failures[userId] = nil
+        phase.cancelling = true
+        playerFlow.busy = true
+        playerFlow.failure = nil
         self:PublishState(userId, "CANCELLING")
-        while ticket.submitting do wait(0.1) end
+        while phase.submitting do self:Runtime():Pause(0.1) end
         -- FIFO installs both pairings before delivering either callback; native lookup can also beat delivery.
-        local held = state ~= "CANCELLED" and not self:OpponentFound(ticket) and self:QueueAdapter():Lookup(ticket.data.profile) or nil
-        local found = self:OpponentFound(ticket) or (held ~= nil and self:Belongs(ticket.data, held))
-        local outcome = not found and (state == "CANCELLED" or ticket.cancelConfirmed == true or self:CancelMatching(ticket.data.profile))
+        local held = state ~= "CANCELLED" and not self:OpponentFound(phase) and self:QueueAdapter():Lookup(phase.handoff.data.profile) or nil
+        local found = self:OpponentFound(phase) or (held ~= nil and self:Belongs(phase.handoff.data, held))
+        local outcome = not found and (state == "CANCELLED" or phase.cancelConfirmed == true or self:CancelMatching(phase.handoff.data.profile))
         local cancelled = outcome == true
         -- The adapter may have paired while a cancel was still yielding.
-        if cancelled and state ~= "CANCELLED" and not ticket.cancelConfirmed then
-            held = self:QueueAdapter():Lookup(ticket.data.profile)
-            found = held ~= nil and self:Belongs(ticket.data, held)
+        if cancelled and state ~= "CANCELLED" and not phase.cancelConfirmed then
+            held = self:QueueAdapter():Lookup(phase.handoff.data.profile)
+            found = held ~= nil and self:Belongs(phase.handoff.data, held)
         end
         -- A durable-only ticket has no live record; only a different live ticket supersedes this cancellation.
-        local current = self._T.records[userId]
-        if self._T.ended or (current ~= nil and current ~= ticket) then
+        local current = playerFlow.phase
+        if self._T.ended or (current ~= nil and current ~= phase) then
             log("[VRF][MatchCancel] superseded by a newer ticket")
-            self._T.busy[userId] = nil
+            playerFlow.busy = nil
             return
         end
-        if found or outcome == "MATCHED" or self:OpponentFound(ticket) then
-            ticket.entryDeadline = ticket.entryDeadline or DateTime.UtcNow.Elapsed + self.EntryTimeoutSeconds * 1000
-            ticket.cancelling = nil
-            self._T.busy[userId] = nil
+        if found or outcome == "MATCHED" or self:OpponentFound(phase) then
+            phase.entryDeadline = phase.entryDeadline or self:Runtime():Now() + self.EntryTimeoutSeconds * 1000
+            phase.cancelling = nil
+            playerFlow.busy = nil
             self:Report(userId, { code = "CANCEL_MATCH_FOUND" })
-            self:ResumeDeferredMatch(userId, ticket)
+            self:ResumeDeferredMatch(userId, phase)
             return
         end
         if not cancelled then
-            ticket.cancelling = nil
-            self._T.busy[userId] = nil
+            phase.cancelling = nil
+            playerFlow.busy = nil
             self:Report(userId, { code = "CANCEL_FAILED" })
-            if self:Player(userId) ~= nil then self:ResumeDeferredMatch(userId, ticket) end
+            if self:Player(userId) ~= nil then self:ResumeDeferredMatch(userId, phase) end
             return
         end
-        ticket.cancelConfirmed = true
-        ticket.matchPending = nil
+        phase.cancelConfirmed = true
+        phase.matchPending = nil
         self:ClearGuardClock(userId)
-        local stored = self:Finish(userId, ticket, "CANCELLED", function() return _FormationHandoff:Close(userId, ticket, "CANCELLED") end)
-        ticket.cancelling = nil
-        self._T.busy[userId] = nil
-        if stored or self:Player(userId) == nil then self._T.records[userId] = nil end
+        local stored = _FormationHandoff:Close(userId, phase.handoff, "CANCELLED")
+        phase.cancelling = nil
+        playerFlow.busy = nil
+        if stored or self:Player(userId) == nil then self:ReleasePhase(userId, phase) end
         self:Report(userId, { code = "CANCEL_OBSERVED", details = { stored = stored } })
         self:Report(userId, { code = stored and "CANCELLED" or "CANCEL_SAVE_FAILED" })
     end
@@ -788,77 +855,81 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method void Recover(string userId)
         -- Resolve server-persisted tickets after native warp, room entry, lobby reconnect and disconnect cleanup.
-        if _RoomService:IsInstanceRoom() and self:MatchMap() == nil then return end
+        local playerFlow = self:PlayerFlow(userId)
+        if self:Runtime():IsInstanceRoom() and self:MatchMap() == nil then return end
         local player = self:Player(userId)
         if player == nil then return end
-        if self._T.busy[userId] then self._T.pendingRecover[userId] = true return end
-        local current = self._T.records[userId]
+        if playerFlow.busy then playerFlow.pendingRecover = true return end
+        local current = playerFlow.phase
         -- Disconnect cleanup recovers once its cancellation settles; reading now could replace its ticket.
         if current ~= nil and current.cancelling then log("[VRF][MatchCancel] recovery waits for cleanup") return end
         -- A reply deferred while offline continues now that its failed cancellation left the match valid.
         if current ~= nil and current.matchPending then self:ResumeDeferredMatch(userId, current) return end
         -- Until commit, an observed matchup or guard claim owns the live callback, not a stale stored reservation.
         -- A ticket already returning (Stop Entry) has given that claim up, and its restore is exactly what this call must reach.
-        if current ~= nil and current.data ~= nil and current.data.state ~= "RETURNING" and (current.guarding or self:OpponentFound(current))
-            and (current.data.matchKey or "") == "" then return end
+        if current ~= nil and current.handoff.data ~= nil and current.handoff.data.state ~= "RETURNING" and (current.guarding or self:OpponentFound(current))
+            and (current.handoff.data.matchKey or "") == "" then return end
         -- A war ticket that was still waiting for an opponent when its owner left, and whose cleanup could not finish then, is not resumed:
         -- the player re-chooses their attack, and the guard countdown starts again with that choice.
-        if current ~= nil and current.data ~= nil and current.departFailed and (current.data.origin or "") ~= "" and self:IsWaiting(current) and _FormationHandoff:CanCancel(current) then
-            log("[VRF][MatchFlow] war ticket whose leave cleanup failed is cancelled again, not resumed user=" .. userId .. " state=" .. current.data.state)
+        if current ~= nil and current.handoff.data ~= nil and current.departFailed and (current.handoff.data.origin or "") ~= "" and self:IsWaiting(current) and _FormationHandoff:CanCancel(current.handoff) then
+            log("[VRF][MatchFlow] war ticket whose leave cleanup failed is cancelled again, not resumed user=" .. userId .. " state=" .. current.handoff.data.state)
             self:CancelForUser(userId)
             return
         end
-        if current ~= nil and (current.data.state == "QUEUED" or current.data.state == "SAVING" or current.data.state == "RENEWING" or current.data.state == "QUEUE_ERROR") then
-            if self:QueueAdapter():Reclaim(userId, current.data, true) == "HELD" then
-                if (current.data.state == "RENEWING" or current.renewRequestId ~= nil) and not current.renewPending and self._T.queueTimers[userId] == nil then self:ResumeRenew(userId, current, "") end
+        if current ~= nil and current.handoff.data ~= nil and (current.handoff.data.state == "QUEUED" or current.handoff.data.state == "SAVING" or current.handoff.data.state == "RENEWING" or current.handoff.data.state == "QUEUE_ERROR") then
+            if self:QueueAdapter():Reclaim(userId, current.handoff.data, true) == "HELD" then
+                if (current.handoff.data.state == "RENEWING" or current.renewRequestId ~= nil) and not current.renewPending and playerFlow.timers.queue == nil then self:ResumeRenew(userId, current, "") end
                 return
             end
             -- The adapter no longer holds this live ticket; reload storage and settle it from there.
         end
-        self._T.busy[userId] = true
-        local ticket = _FormationHandoff:OpenForUser(userId)
-        if ticket ~= nil and ticket.data ~= nil and not self:Settled(userId, ticket) then
-            self._T.records[userId] = ticket
-            self._T.busy[userId] = nil
+        playerFlow.busy = true
+        local phase = self:OpenPhase(userId)
+        if phase ~= nil and phase.handoff.data ~= nil and not _FormationHandoff:Ready(userId, phase.handoff) then
+            playerFlow.phase = phase
+            playerFlow.busy = nil
             self:Report(userId, { code = "HANDOFF_SAVE_FAILED" })
             return
         end
-        if ticket ~= nil and ticket.data ~= nil then
-            local data = ticket.data
+        if phase ~= nil and phase.handoff.data ~= nil then
+            local data = phase.handoff.data
             if data.state == "CANCELLED" or data.state == "RETURNED" then
-                self._T.records[userId] = nil
-                self._T.arrival[userId] = nil
-                self._T.busy[userId] = nil
-                self._T.pendingRecover[userId] = nil
+                self:ReleasePhase(userId, current)
+                playerFlow.arrival = nil
+                playerFlow.busy = nil
+                playerFlow.pendingRecover = nil
                 self:PublishState(userId, data.state)
                 return
             end
-            if current ~= nil and current.data ~= nil and current.data.attempt == data.attempt then
-                ticket.entryFailed = current.entryFailed
+            if current ~= nil and current.handoff.data ~= nil and current.handoff.data.attempt == data.attempt then
+                phase.entryFailed = current.entryFailed
+                phase.restoreAttempts = current.restoreAttempts
+            elseif current ~= nil then
+                self:ReleasePhase(userId, current)
             end
-            self._T.records[userId] = ticket
+            playerFlow.phase = phase
             -- A live ticket owns the arriving player (war or lobby alike): a login is placed in a town only when none does.
-            self._T.arrival[userId] = true
+            playerFlow.arrival = true
             -- The adapter knows whether anything still stands behind a stored reservation or match.
             -- The adapter never held a guard match, so it has no opinion on one.
             local verdict = nil
-            if not self:IsGuard(ticket) then verdict = self:QueueAdapter():Reclaim(userId, data, false) end
+            if not self:IsGuard(phase) then verdict = self:QueueAdapter():Reclaim(userId, data, false) end
             if self:AbsentResultEndsTicket(userId, data) then
                 -- #122: the match this ticket was sealed for already settled without this player, who gets its result as a window instead of waiting for the ticket to expire.
-                self:ReturnTicket(userId, ticket, "ABSENT_RESULT_SETTLED", "RETURN_SAVE_FAILED")
+                self:ReturnTicket(userId, phase, "ABSENT_RESULT_SETTLED", "RETURN_SAVE_FAILED")
             elseif verdict == "RENEW" then
-                self._T.busy[userId] = nil
-                self:ResumeRenew(userId, ticket, "")
+                playerFlow.busy = nil
+                self:ResumeRenew(userId, phase, "")
                 return
             elseif verdict == "FAIL" then
                 -- A restored reservation has no live callback owner; never present it as a healthy queue.
-                if not self:Finish(userId, ticket, "QUEUE_ERROR", function() return _FormationHandoff:FailQueue(userId, ticket) end) then self._T.busy[userId] = nil self:Report(userId, { code = "QUEUE_SERVICE_FAILED" }) return end
+                if not _FormationHandoff:FailQueue(userId, phase.handoff) then playerFlow.busy = nil self:Report(userId, { code = "QUEUE_SERVICE_FAILED" }) return end
                 self:Report(userId, { code = "QUEUE_OWNER_LOST" })
             elseif verdict == "CANCEL" then
                 -- The adapter's queue died with its session, so a stale queue reservation cannot resume.
-                if self:Finish(userId, ticket, "CANCELLED", function() return _FormationHandoff:Close(userId, ticket, "CANCELLED") end) then
-                    self._T.records[userId] = nil
-                    self._T.arrival[userId] = nil
+                if _FormationHandoff:Close(userId, phase.handoff, "CANCELLED") then
+                    self:ReleasePhase(userId, phase)
+                    playerFlow.arrival = nil
                     log("[VRF][MatchFlow] stale local queue cancelled=true")
                     self:Report(userId, { code = "CANCELLED" })
                 else
@@ -866,128 +937,132 @@ script MatchFlow extends Logic
                 end
             elseif verdict == "RETURN" then
                 -- The adapter lost the match this ticket was sealed for, so send the player back with their saved formation.
-                self:ReturnTicket(userId, ticket, "STALE_MATCH_RECOVERY", "STALE_MATCH_RECOVERY_SAVE_FAILED")
-            elseif (data.state == "TRANSFER" or data.state == "COMMITTING") and data.expires <= DateTime.UtcNow.Elapsed and not _RoomService:IsInstanceRoom() then
-                self:ReturnTicket(userId, ticket, "TRANSFER_EXPIRED", "RETURN_SAVE_FAILED")
-            elseif (data.state == "COMMITTING" or data.state == "TRANSFER" or data.state == "IN_ROOM") and not _RoomService:IsInstanceRoom()
-                and (data.state ~= "IN_ROOM" or (current ~= nil and current.data ~= nil and current.data.attempt == data.attempt and self._T.failures[userId] ~= nil))
-                and _MatchFlowState:EntryFailed(self:StateSnapshot(userId, ""), DateTime.UtcNow.Elapsed) and not self:LateEntryOpen(userId, ticket) then
+                self:ReturnTicket(userId, phase, "STALE_MATCH_RECOVERY", "STALE_MATCH_RECOVERY_SAVE_FAILED")
+            elseif (data.state == "TRANSFER" or data.state == "COMMITTING") and data.expires <= self:Runtime():Now() and not self:Runtime():IsInstanceRoom() then
+                self:ReturnTicket(userId, phase, "TRANSFER_EXPIRED", "RETURN_SAVE_FAILED")
+            elseif (data.state == "COMMITTING" or data.state == "TRANSFER" or data.state == "IN_ROOM") and not self:Runtime():IsInstanceRoom()
+                and (data.state ~= "IN_ROOM" or (current ~= nil and current.handoff.data ~= nil and current.handoff.data.attempt == data.attempt and playerFlow.failure ~= nil))
+                and _MatchFlowState:EntryFailed(self:StateSnapshot(userId, ""), self:Runtime():Now()) and not self:LateEntryOpen(userId, phase) then
                 -- Leave the failed admission available for Stop Entry instead of retrying movement behind it.
                 self:PublishState(userId, "ENTRY_FAILED")
-            elseif data.state == "COMMITTING" and data.expires > DateTime.UtcNow.Elapsed and not _RoomService:IsInstanceRoom() then
+            elseif data.state == "COMMITTING" and data.expires > self:Runtime():Now() and not self:Runtime():IsInstanceRoom() then
                 local matched = self:Pairing(data)
                 if matched ~= nil and self:Belongs(data, matched) and data.matchKey == matched.key then
-                    if _FormationHandoff:Commit(userId, ticket, matched, self.TransferLifetimeSeconds) then
-                        self:Rendezvous(userId, ticket, matched)
+                    if _FormationHandoff:Commit(userId, phase.handoff, matched, self.TransferLifetimeSeconds) then
+                        self:Rendezvous(userId, phase, matched)
                     else
                         self:Report(userId, { code = "HANDOFF_SAVE_FAILED" })
                     end
                 end
-            elseif data.state == "TRANSFER" and data.expires > DateTime.UtcNow.Elapsed and not _RoomService:IsInstanceRoom() then
+            elseif data.state == "TRANSFER" and data.expires > self:Runtime():Now() and not self:Runtime():IsInstanceRoom() then
                 local matched = self:Pairing(data)
                 if matched ~= nil and self:Belongs(data, matched) and data.matchKey == matched.key then
-                    self:Rendezvous(userId, ticket, matched)
+                    self:Rendezvous(userId, phase, matched)
                 end
-            elseif data.state == "IN_ROOM" and _RoomService.RoomKey == data.matchKey then
+            elseif data.state == "IN_ROOM" and self:Runtime():RoomKey() == data.matchKey then
                 -- Retain durable authority for battle admission and later lobby restoration.
-                local count = #_UserService.UserEntities.Values
+                local count = #self:Runtime():Users()
                 self:Report(userId, { code = "ARRIVED", details = { matchKey = data.matchKey, players = count } })
-            elseif data.state == "IN_ROOM" and not _RoomService:IsInstanceRoom() then
+            elseif data.state == "IN_ROOM" and not self:Runtime():IsInstanceRoom() then
                 -- The player's entity is gone (a real leave) but their match room may still run: go back into it, and let that room's own coordinator take over.
                 if self:Rejoin(userId, data) then
                     self:Report(userId, { code = "REJOIN_MATCH", details = { matchKey = data.matchKey } })
                 else
                     -- A prior Maker session or room exit left a durable ticket behind (or the room is gone); restore it in the lobby.
-                    self:ReturnTicket(userId, ticket, "STALE_ROOM_RECOVERY", "STALE_ROOM_RECOVERY_SAVE_FAILED")
+                    self:ReturnTicket(userId, phase, "STALE_ROOM_RECOVERY", "STALE_ROOM_RECOVERY_SAVE_FAILED")
                 end
             elseif data.state == "IN_ROOM" then
                 -- A visible retry can send a stale room ticket back to a safe lobby before restoring it.
                 self:Report(userId, { code = "ROOM_MISMATCH" })
-            elseif data.state == "RETURNING" and not _RoomService:IsInstanceRoom() then
-                self:RestoreReturning(userId, ticket)
+            elseif data.state == "RETURNING" and not self:Runtime():IsInstanceRoom() then
+                self:RestoreReturning(userId, phase)
             end
-        elseif ticket ~= nil then
+        elseif phase ~= nil then
             -- No stored ticket at all: nothing owns this player.
-            self._T.arrival[userId] = nil
+            self:ReleasePhase(userId, current)
+            playerFlow.arrival = nil
         end
-        self._T.busy[userId] = nil
+        playerFlow.busy = nil
         self:PublishState(userId, "STATUS")
-        self:RetryLateEntry(userId, ticket)
-        if self._T.pendingRecover[userId] then
-            self._T.pendingRecover[userId] = nil
-            self._T.recoveryTimers[userId] = _TimerService:SetTimerOnce(function() self:Recover(userId) end, 0.1)
+        self:RetryLateEntry(userId, phase)
+        if playerFlow.pendingRecover then
+            playerFlow.pendingRecover = nil
+            self:AfterPlayer(userId, "recovery", 0.1, function() self:Recover(userId) end)
         end
     end
 
     @ExecSpace("ServerOnly")
-    method void ReturnTicket(string userId, table ticket, string okCode, string failCode)
+    method void ReturnTicket(string userId, table phase, string okCode, string failCode)
         -- End a ticket nobody is going to finish: its sealed formation goes back to the owner, and the player lands by the origin rule (ADR 0016).
-        if self:Finish(userId, ticket, "RETURNING", function() return _FormationHandoff:BeginReturn(userId, ticket) end) then
+        if _FormationHandoff:BeginReturn(userId, phase.handoff) then
             self:Report(userId, { code = okCode })
-            self:RestoreReturning(userId, ticket)
+            self:RestoreReturning(userId, phase)
         else
             self:Report(userId, { code = failCode })
         end
     end
 
     @ExecSpace("ServerOnly")
-    method void RetryLateEntry(string userId, any ticket)
+    method void RetryLateEntry(string userId, any phase)
         -- ADR 0017: a walk-in whose move failed is tried again a few times, so a slow client gets into a fight that already runs without anybody pressing anything.
         -- Stop Entry, a closed or gone room, a broken handoff, a newer attempt and LateEntryRetries tries end it; the status poll and a login still recover by themselves.
-        if self._T.ended or ticket == nil or ticket.data == nil or _RoomService:IsInstanceRoom() or self._T.lateTimers[userId] ~= nil then return end
-        local failure = self._T.failures[userId]
-        if failure == nil or failure.code ~= "ROOM_MOVE_FAILED" or failure.attempt ~= ticket.data.attempt then return end
-        if not self:LateEntryOpen(userId, ticket) then return end
-        local tries = self._T.lateRetries[userId]
-        if tries == nil or tries.attempt ~= ticket.data.attempt then
-            tries = { attempt = ticket.data.attempt, count = 0 }
-            self._T.lateRetries[userId] = tries
+        local playerFlow = self:PlayerFlow(userId)
+        if self._T.ended or phase == nil or phase.handoff.data == nil or self:Runtime():IsInstanceRoom() or playerFlow.timers.late ~= nil then return end
+        local failure = playerFlow.failure
+        if failure == nil or failure.code ~= "ROOM_MOVE_FAILED" or failure.attempt ~= phase.handoff.data.attempt then return end
+        if not self:LateEntryOpen(userId, phase) then return end
+        local tries = playerFlow.lateRetries
+        if tries == nil or tries.attempt ~= phase.handoff.data.attempt then
+            tries = { attempt = phase.handoff.data.attempt, count = 0 }
+            playerFlow.lateRetries = tries
         end
         if tries.count >= self.LateEntryRetries then return end
         tries.count = tries.count + 1
-        local attempt = ticket.data.attempt
-        self._T.lateTimers[userId] = _TimerService:SetTimerOnce(function()
-            self._T.lateTimers[userId] = nil
+        local attempt = phase.handoff.data.attempt
+        self:AfterPlayer(userId, "late", self.LateEntryRetrySeconds, function()
             if self._T.ended or self:Player(userId) == nil then return end
             -- A ticket that ended (Stop Entry, a return) or a newer attempt in the meantime is none of this retry's business.
-            local current = self._T.records[userId]
-            if current == nil or current.data == nil or current.data.attempt ~= attempt or current.entryFailed == true then return end
+            local current = playerFlow.phase
+            if current == nil or current.handoff.data == nil or current.handoff.data.attempt ~= attempt or current.entryFailed == true then return end
             log("[VRF][MatchFlow] late entry retry user=" .. userId .. " try=" .. tostring(tries.count))
             self:Recover(userId)
-        end, self.LateEntryRetrySeconds)
+        end)
     end
 
     @ExecSpace("ServerOnly")
     method void HintSettled(string userId)
         -- The absent-result record of this player was just written: the next recovery looks for it without waiting for the check interval.
-        self._T.settledHint[userId] = true
+        local playerFlow = self:PlayerFlow(userId)
+        playerFlow.settledHint = true
     end
 
     @ExecSpace("ServerOnly")
     method boolean AbsentResultEndsTicket(string userId, table data)
         -- #122: a ticket whose match is in the player's absent-result record (written when the room settled without them) is over.
         -- The record is read at most once per interval unless a fresh write hinted it, so a ticket that is merely waiting does not cost a read per recovery.
-        if _RoomService:IsInstanceRoom() then return false end
+        local playerFlow = self:PlayerFlow(userId)
+        if self:Runtime():IsInstanceRoom() then return false end
         if data.state ~= "TRANSFER" and data.state ~= "COMMITTING" and data.state ~= "IN_ROOM" then return false end
-        local now = DateTime.UtcNow.Elapsed
-        local hinted = self._T.settledHint[userId] == true
-        self._T.settledHint[userId] = nil
-        local last = self._T.absentChecked[userId]
+        local now = self:Runtime():Now()
+        local hinted = playerFlow.settledHint == true
+        playerFlow.settledHint = nil
+        local last = playerFlow.absentChecked
         if not hinted and last ~= nil and now - last < self.AbsentCheckSeconds * 1000 then return false end
-        self._T.absentChecked[userId] = now
+        playerFlow.absentChecked = now
         local standing = _AbsentResult:Standing(data.profile, data.matchKey or "")
         -- A record already seen or confirmed ends a ticket that never entered too (its return failed before the 確定); a ticket inside the room is the room's to end.
         return standing == "PENDING" or (standing == "CLEARED" and data.state ~= "IN_ROOM")
     end
 
     @ExecSpace("ServerOnly")
-    method boolean LateEntryOpen(string userId, table ticket)
+    method boolean LateEntryOpen(string userId, table phase)
         -- ADR 0017: the match room runs without its absent side, so a side whose entry time ran out (or whose move failed) may still walk in while the room lives and its ticket is open.
         -- Pressing Stop Entry, a known closed room and a broken sealed handoff are final.
-        local data = ticket.data
-        if data == nil or (data.state ~= "TRANSFER" and data.state ~= "COMMITTING") or ticket.entryFailed == true then return false end
+        local playerFlow = self:PlayerFlow(userId)
+        local data = phase.handoff.data
+        if data == nil or (data.state ~= "TRANSFER" and data.state ~= "COMMITTING") or phase.entryFailed == true then return false end
         if (data.matchKey or "") == "" or self._T.closedMatches[data.matchKey] then return false end
-        local failure = self._T.failures[userId]
+        local failure = playerFlow.failure
         local code = failure ~= nil and failure.attempt == data.attempt and failure.code or ""
         if _MatchFlowState:IsBrokenEntry(code) then return false end
         return self:TransferAdapter():FindRoom(data.matchKey) ~= nil
@@ -997,7 +1072,8 @@ script MatchFlow extends Logic
     method boolean Rejoin(string userId, table data)
         -- A player whose entity is gone but whose match room still runs in this world instance goes back into it; the room's own coordinator takes over on their arrival.
         -- The static room cannot read another room's battle phase, so a finished battle is rejoined too: the room shows its result and judges origin ownership on return.
-        if self._T.moving[userId] ~= nil then
+        local playerFlow = self:PlayerFlow(userId)
+        if playerFlow.moving ~= nil then
             log("[VRF][MatchFlow] rejoin skipped match=" .. data.matchKey .. "; an admission is moving the player")
             return false
         end
@@ -1012,69 +1088,64 @@ script MatchFlow extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void RestoreReturning(string userId, table ticket)
+    method void RestoreReturning(string userId, table phase)
         -- Restore from cached authority with bounded retries while catalog or prior saves become ready.
-        if self._T.ended or self._T.records[userId] ~= ticket or self:Player(userId) == nil or ticket.data.state ~= "RETURNING" then return end
-        if _FormationHandoff:Restore(userId, ticket.id) then
+        local playerFlow = self:PlayerFlow(userId)
+        if self._T.ended or playerFlow.phase ~= phase or self:Player(userId) == nil or phase.handoff.data.state ~= "RETURNING" then return end
+        if _FormationHandoff:Restore(userId, phase.handoff.id) then
             -- After closing the ticket, judge live ownership of the origin and use the match key to rebuild the arrival notice.
-            local landing = { kind = "RESTORE", origin = ticket.data.origin or "", matchKey = ticket.data.matchKey or "" }
-            local stored = self:Finish(userId, ticket, "RETURNED", function() return _FormationHandoff:Close(userId, ticket, "RETURNED") end)
-            if self._T.records[userId] ~= ticket or self:Player(userId) == nil then return end
+            local landing = { kind = "RESTORE", origin = phase.handoff.data.origin or "", matchKey = phase.handoff.data.matchKey or "" }
+            local stored = _FormationHandoff:Close(userId, phase.handoff, "RETURNED")
+            if playerFlow.phase ~= phase or self:Player(userId) == nil then return end
             if stored then
-                self._T.records[userId] = nil
-                self:QueueAdapter():Release(ticket.data.profile)
+                self:ReleasePhase(userId, phase)
+                self:QueueAdapter():Release(phase.handoff.data.profile)
                 self:Report(userId, { code = "RETURN_COMPLETED" })
                 _FactionWarLanding:Judge(userId, landing)
                 return
             end
         end
-        ticket.restoreAttempts = (ticket.restoreAttempts or 0) + 1
-        if ticket.restoreAttempts <= 10 then
-            self._T.recoveryTimers[userId] = _TimerService:SetTimerOnce(function()
-                if self._T.records[userId] ~= ticket or self:Player(userId) == nil then return end
-                if self._T.busy[userId] then self._T.pendingRecover[userId] = true return end
-                self._T.busy[userId] = true
-                self:RestoreReturning(userId, ticket)
-                self._T.busy[userId] = nil
+        phase.restoreAttempts = (phase.restoreAttempts or 0) + 1
+        if phase.restoreAttempts <= 10 then
+            self:AfterPlayer(userId, "restore", 1, function()
+                if playerFlow.phase ~= phase or self:Player(userId) == nil then return end
+                if playerFlow.busy then playerFlow.pendingRecover = true return end
+                playerFlow.busy = true
+                self:RestoreReturning(userId, phase)
+                playerFlow.busy = nil
                 self:PublishState(userId, "RESTORE_PENDING")
-            end, 1)
+            end)
         else
             self:Report(userId, { code = "RESTORE_RETRY_REQUIRED" })
         end
     end
 
     @ExecSpace("ServerOnly")
-    method void Rendezvous(string userId, table ticket, table matched)
+    method void Rendezvous(string userId, table phase, table matched)
         -- Both durable capsules must be ready before any native warp can remove either source session.
-        if self:Player(userId) == nil or self._T.records[userId] ~= ticket or ticket.data.state ~= "TRANSFER" or self._T.closedMatches[matched.key] then return end
+        local playerFlow = self:PlayerFlow(userId)
+        if self:Player(userId) == nil or playerFlow.phase ~= phase or phase.handoff.data.state ~= "TRANSFER" or self._T.closedMatches[matched.key] then return end
         -- A guard match has no peer capsule to wait for.
-        if matched.guard == true then self:Admit(userId, ticket, matched) return end
-        local otherProfile = ticket.data.profile == matched.home and matched.away or matched.home
-        local peer = _FormationHandoff:Read(otherProfile)
-        if peer == nil or peer.data == nil or not self:Belongs(peer.data, matched) or peer.data.matchKey ~= matched.key then return end
-        if (peer.data.state ~= "TRANSFER" and peer.data.state ~= "IN_ROOM") or peer.data.expires <= DateTime.UtcNow.Elapsed then return end
+        if matched.guard == true then self:Admit(userId, phase, matched) return end
+        local otherProfile = phase.handoff.data.profile == matched.home and matched.away or matched.home
+        local handoff = _FormationHandoff:Read(otherProfile)
+        if handoff == nil or handoff.data == nil or not self:Belongs(handoff.data, matched) or handoff.data.matchKey ~= matched.key then return end
+        if (handoff.data.state ~= "TRANSFER" and handoff.data.state ~= "IN_ROOM") or handoff.data.expires <= self:Runtime():Now() then return end
         local peerHere = false
-        for _, user in ipairs(_UserService.UserEntities.Values) do
+        for _, user in ipairs(self:Runtime():Users()) do
             if isvalid(user) and user.PlayerComponent.ProfileCode == otherProfile then peerHere = true end
         end
         if peerHere or self._T.rooms[matched.key] ~= nil then
-            self:Admit(userId, ticket, matched)
-        elseif ticket.data.profile == matched.home then
+            self:Admit(userId, phase, matched)
+        elseif phase.handoff.data.profile == matched.home then
             -- Persist the one-shot marker before dispatch; status never retries an ambiguous native warp.
-            if not self:Settled(userId, ticket) then return end
-            if ticket.data.warpIssued then self:Report(userId, { code = "WARP_ALREADY_ISSUED_WAIT_OR_RETURN" }) return end
-            if not _FormationHandoff:MarkWarp(userId, ticket) then
-                if ticket.data ~= nil and ticket.data.warpIssued then self:Report(userId, { code = "WARP_ALREADY_ISSUED_WAIT_OR_RETURN" }) end
+            if not _FormationHandoff:MarkWarp(userId, phase.handoff) then
+                if phase.handoff.data ~= nil and phase.handoff.data.warpIssued then self:Report(userId, { code = "WARP_ALREADY_ISSUED_WAIT_OR_RETURN" }) end
                 return
             end
-            local code = self:QueueAdapter():Warp(ticket.data.profile)
+            local code = self:QueueAdapter():Warp(phase.handoff.data.profile)
             self:Report(userId, { code = "WARP", details = { serviceCode = code, matchKey = matched.key } })
-            local timer = 0
-            timer = _TimerService:SetTimerOnce(function()
-                self._T.progressTimers[timer] = nil
-                if not self._T.ended then self:AdvancePending() end
-            end, 1)
-            self._T.progressTimers[timer] = true
+            self:AfterRoom(1, function() self:AdvancePending() end)
         else
             self:Report(userId, { code = "WAIT_HOME_STATUS" })
         end
@@ -1098,8 +1169,9 @@ script MatchFlow extends Logic
     @EventSender("Service", "UserService")
     handler HandleUserReconnectEvent(UserReconnectEvent event)
         -- Reconnect recovers the ticket but never re-admits a retained entity. MatchedBattle re-arms result receipts.
-        self._T.offline[event.UserId] = nil
-        if _RoomService:IsInstanceRoom() then
+        local playerFlow = self:PlayerFlow(event.UserId)
+        playerFlow.offline = nil
+        if self:Runtime():IsInstanceRoom() then
             if self:MatchMap() == nil then return end
             log("[VRF][MatchDisconnect] match room reconnect recovers ticket")
             self:Recover(event.UserId)
@@ -1117,178 +1189,187 @@ script MatchFlow extends Logic
     method void Depart(string userId, any reason)
         -- Invalidate callbacks before yielding, then settle queue cleanup; combat actors remain owned by BattleSession.
         -- reason is the leave reason for the log only: the leave handler passes the engine's, the disconnect handler "Disconnect", a probe "Probe" (older probes pass nothing).
-        self._T.offline[userId] = true
-        self._T.arrival[userId] = nil
-        for _, timers in ipairs({ self._T.arrivalTimers, self._T.recoveryTimers, self._T.queueTimers, self._T.guardTimers, self._T.lateTimers }) do
-            if timers[userId] ~= nil then _TimerService:ClearTimer(timers[userId]) timers[userId] = nil end
-        end
-        self._T.pendingRecover[userId] = nil
-        self._T.settledHint[userId] = nil
-        self._T.absentChecked[userId] = nil
-        self._T.lateRetries[userId] = nil
-        self._T.failures[userId] = nil
+        local playerFlow = self:PlayerFlow(userId)
+        playerFlow.offline = true
+        playerFlow.arrival = nil
+        self:CancelPlayerTimers(userId)
+        playerFlow.pendingRecover = nil
+        playerFlow.settledHint = nil
+        playerFlow.absentChecked = nil
+        playerFlow.lateRetries = nil
+        playerFlow.failure = nil
         self:QueueAdapter():Withdraw(userId)
-        self._T.queueCommands[userId] = nil
-        local ticket = self._T.records[userId]
-        if ticket == nil then
+        playerFlow.commands = nil
+        local phase = playerFlow.phase
+        if phase == nil then
             log("[VRF][MatchDisconnect] user=" .. userId .. " no ticket reason=" .. tostring(reason or ""))
             return
         end
-        if ticket.cancelling then return end
+        if phase.cancelling then return end
         -- Let an in-memory save/claim finish (or resume on reconnect), never tombstone its matchup.
-        if self:OpponentFound(ticket) and (ticket.data.matchKey or "") == "" then return end
-        if ticket.data ~= nil and self:IsWaiting(ticket) and _FormationHandoff:CanCancel(ticket) then
-            ticket.cancelling = true
-            local held = self:QueueAdapter():Lookup(ticket.data.profile)
-            local found = self:OpponentFound(ticket) or (held ~= nil and self:Belongs(ticket.data, held))
-            local outcome = not found and self:CancelMatching(ticket.data.profile)
-            if found or outcome == "MATCHED" or self:OpponentFound(ticket) then
-                ticket.entryDeadline = ticket.entryDeadline or DateTime.UtcNow.Elapsed + self.EntryTimeoutSeconds * 1000
-                ticket.cancelling = nil
-                if self:Player(userId) ~= nil then self:ResumeDeferredMatch(userId, ticket) end
+        if self:OpponentFound(phase) and (phase.handoff.data.matchKey or "") == "" then return end
+        if phase.handoff.data ~= nil and self:IsWaiting(phase) and _FormationHandoff:CanCancel(phase.handoff) then
+            phase.cancelling = true
+            local held = self:QueueAdapter():Lookup(phase.handoff.data.profile)
+            local found = self:OpponentFound(phase) or (held ~= nil and self:Belongs(phase.handoff.data, held))
+            local outcome = not found and self:CancelMatching(phase.handoff.data.profile)
+            if found or outcome == "MATCHED" or self:OpponentFound(phase) then
+                phase.entryDeadline = phase.entryDeadline or self:Runtime():Now() + self.EntryTimeoutSeconds * 1000
+                phase.cancelling = nil
+                if self:Player(userId) ~= nil then self:ResumeDeferredMatch(userId, phase) end
                 return
             end
             local cancelled = outcome == true
             local stored = false
-            if cancelled then stored = self:Finish(userId, ticket, "CANCELLED", function() return _FormationHandoff:Close(userId, ticket, "CANCELLED") end) end
-            ticket.cancelling = nil
+            if cancelled then
+                phase.cancelConfirmed = true
+                stored = _FormationHandoff:Close(userId, phase.handoff, "CANCELLED")
+            end
+            phase.cancelling = nil
             log("[VRF][MatchFlow] leave cancel=" .. tostring(cancelled) .. " tombstone=" .. tostring(stored))
             if not cancelled or not stored then
                 -- The native queue or an unconfirmed tombstone still owns this ticket; a war ticket in that state is cancelled again when its owner returns, not resumed.
-                ticket.departFailed = true
+                phase.departFailed = true
                 if self:Player(userId) ~= nil then
-                    self:Report(userId, { code = stored and "CANCEL_FAILED" or "CANCEL_SAVE_FAILED" })
-                    if not cancelled then self:ResumeDeferredMatch(userId, ticket) end
+                    self:Report(userId, { code = cancelled and "CANCEL_SAVE_FAILED" or "CANCEL_FAILED" })
+                    if not cancelled then self:ResumeDeferredMatch(userId, phase) end
                 end
                 return
             end
         end
-        if self._T.records[userId] == ticket then self._T.records[userId] = nil end
+        if playerFlow.phase == phase then self:ReleasePhase(userId, phase) end
         local online = self:Player(userId) ~= nil
-        log("[VRF][MatchDisconnect] match=" .. (ticket.data ~= nil and ticket.data.matchKey or "") .. " combatPreserved=true online=" .. tostring(online) .. " reason=" .. tostring(reason or ""))
+        log("[VRF][MatchDisconnect] match=" .. (phase.handoff.data ~= nil and phase.handoff.data.matchKey or "") .. " combatPreserved=true online=" .. tostring(online) .. " reason=" .. tostring(reason or ""))
         -- The player reconnected while cancellation yielded; resolve the durable outcome and refresh their client.
-        if online and not _RoomService:IsInstanceRoom() then self:Recover(userId) end
+        if online and not self:Runtime():IsInstanceRoom() then self:Recover(userId) end
     end
 
     @ExecSpace("ServerOnly")
-    method void Admit(string userId, table ticket, table matched)
+    method void Admit(string userId, table phase, table matched)
         -- Serialize room creation per match; move only the native-authorized connected participant.
-        if self._T.closedMatches[matched.key] or self:Player(userId) == nil or self._T.records[userId] ~= ticket or ticket.data.state ~= "TRANSFER" or ticket.data.matchKey ~= matched.key or not self:Belongs(ticket.data, matched) or ticket.data.expires <= DateTime.UtcNow.Elapsed then return end
+        local playerFlow = self:PlayerFlow(userId)
+        if self._T.closedMatches[matched.key] or self:Player(userId) == nil or playerFlow.phase ~= phase or phase.handoff.data.state ~= "TRANSFER" or phase.handoff.data.matchKey ~= matched.key or not self:Belongs(phase.handoff.data, matched) or phase.handoff.data.expires <= self:Runtime():Now() then return end
         local slot = self._T.rooms[matched.key]
         if slot == nil then
             slot = { creating = true, room = nil }
             self._T.rooms[matched.key] = slot
-            slot.room = _RoomService:CreateInstanceRoom(matched.key, { "matchprobe" }, 120)
+            slot.room = self:Runtime():CreateMatchRoom(matched.key)
             slot.creating = false
         end
-        while slot.creating do wait(0.05) end
+        while slot.creating do self:Runtime():Pause(0.05) end
         if slot.room == nil or not slot.room:IsValid() then
             self._T.closedMatches[matched.key] = true
             self._T.rooms[matched.key] = nil
             self:Report(userId, { code = "ROOM_CREATE_FAILED" })
             return
         end
-        if self:Player(userId) == nil or self._T.records[userId] ~= ticket or ticket.data.state ~= "TRANSFER" then return end
-        if not self:Finish(userId, ticket, "IN_ROOM", function() return _FormationHandoff:Admit(userId, ticket) end) then self:Report(userId, { code = "ADMISSION_SAVE_FAILED" }) return end
-        if self:Player(userId) == nil or self._T.records[userId] ~= ticket then return end
+        if self:Player(userId) == nil or playerFlow.phase ~= phase or phase.handoff.data.state ~= "TRANSFER" then return end
+        if not _FormationHandoff:Admit(userId, phase.handoff) then self:Report(userId, { code = "ADMISSION_SAVE_FAILED" }) return end
+        if self:Player(userId) == nil or playerFlow.phase ~= phase then return end
         -- A recovery that runs while the move is in flight must not send the player back into the same room.
-        self._T.moving[userId] = ticket
+        playerFlow.moving = phase
         -- The mark must not outlive the move, even when the native call raises: a stuck mark would stop every later Rejoin of this player.
         local ok, moved = pcall(function() return self:TransferAdapter():MoveToMatch(slot.room, userId) end)
-        self._T.moving[userId] = nil
+        playerFlow.moving = nil
         if not ok then
             log_error("[VRF][MatchTransfer] match=" .. matched.key .. " move raised " .. tostring(moved))
             moved = false
         end
         log("[VRF][MatchTransfer] match=" .. matched.key .. " entry=" .. tostring(moved))
-        if self._T.records[userId] ~= ticket then return end
-        if not moved then self:Finish(userId, ticket, "TRANSFER", function() return _FormationHandoff:WithdrawAdmission(userId, ticket) end) end
+        if playerFlow.phase ~= phase then return end
+        if not moved then _FormationHandoff:WithdrawAdmission(userId, phase.handoff) end
         self:Report(userId, { code = moved and "ROOM_MOVE_OK" or "ROOM_MOVE_FAILED", details = { moved = moved } })
     end
 
     @ExecSpace("Server")
     method void RequestStatus()
         -- Map transitions and visible recovery actions resume work without ongoing storage polling.
-        if _RoomService:IsInstanceRoom() and self:MatchMap() == nil then return end
+        if self:Runtime():IsInstanceRoom() and self:MatchMap() == nil then return end
         local userId = senderUserId
+        local playerFlow = self:PlayerFlow(userId)
         local player = self:Player(userId)
         if player == nil then self:Report(userId, { code = "DISABLED_OR_NOT_PUBLISHED" }) return end
         self:Recover(userId)
-        local ticket = self._T.records[userId]
-        if ticket ~= nil and ticket.data.state == "TRANSFER" then
-            local matched = self:Pairing(ticket.data)
+        local phase = playerFlow.phase
+        local data = phase ~= nil and phase.handoff.data or nil
+        if data ~= nil and data.state == "TRANSFER" then
+            local matched = self:Pairing(data)
             if matched ~= nil then self:NotifyReady(matched) end
         end
-        local state = ticket ~= nil and ticket.data.state or "IDLE"
-        local elapsed = ticket ~= nil and math.floor((DateTime.UtcNow.Elapsed - ticket.data.started) / 1000) or 0
+        local elapsed = data ~= nil and math.floor((self:Runtime():Now() - data.started) / 1000) or 0
         self:Report(userId, { code = "STATUS", details = { elapsed = elapsed } })
     end
 
     @ExecSpace("Server")
     method void RequestReturn(string expectedAttempt)
         -- Exit only the caller's authorized room and retain a retryable capsule until restore is confirmed.
-        local ticket = self._T.records[senderUserId]
-        if ticket ~= nil and (ticket.data == nil or ticket.data.attempt ~= expectedAttempt) then return end
+        local playerFlow = self:PlayerFlow(senderUserId)
+        local phase = playerFlow.phase
+        if phase ~= nil and (phase.handoff.data == nil or phase.handoff.data.attempt ~= expectedAttempt) then return end
         self:ReturnForUser(senderUserId)
     end
 
     @ExecSpace("ServerOnly")
     method void ReturnForUser(string userId)
         -- Return is shared by the visible button and authenticated server recovery, not by test rooms.
-        if _RoomService:IsInstanceRoom() and self:MatchMap() == nil then return end
+        local playerFlow = self:PlayerFlow(userId)
+        if self:Runtime():IsInstanceRoom() and self:MatchMap() == nil then return end
         local player = self:Player(userId)
         if player == nil then return end
         local snapshot = self:StateSnapshot(userId, "")
-        local ticket = self._T.records[userId]
+        local phase = playerFlow.phase
         local entering = snapshot.opponentFound and snapshot.state ~= "RETURNING"
             and snapshot.state ~= "BATTLE" and string.sub(snapshot.state, 1, 7) ~= "RESULT_"
-        if entering and not _MatchFlowState:EntryFailed(snapshot, DateTime.UtcNow.Elapsed) then
+        if entering and not _MatchFlowState:EntryFailed(snapshot, self:Runtime():Now()) then
             self:Report(userId, { code = "ENTRY_IN_PROGRESS" })
             return
         end
         if snapshot.busy then self:PublishState(userId, "STATUS") return end
         -- A failed return write must not erase the admission failure that authorized it.
-        if entering then ticket.entryFailed = true end
-        self._T.failures[userId] = nil
-        if _RoomService:IsInstanceRoom() then
+        if entering then
+            phase.entryFailed = true
+            self:CancelPlayerTimer(userId, "late")
+        end
+        playerFlow.failure = nil
+        if self:Runtime():IsInstanceRoom() then
             local battle = self:Battle()
             local profile = player.PlayerComponent.ProfileCode
             if isvalid(battle) and battle:IsBattleActive() and battle:ParticipantSide(profile) ~= "" then self:Report(userId, { code = "BATTLE_IN_PROGRESS" }) return end
-            if ticket == nil or ticket.data.state == "CANCELLED" or ticket.data.state == "RETURNED" then
-                local moved = self:MoveHome(userId, ticket)
+            if phase == nil or phase.handoff.data == nil or phase.handoff.data.state == "CANCELLED" or phase.handoff.data.state == "RETURNED" then
+                local moved = self:MoveHome(userId, phase)
                 self:Report(userId, { code = moved and "RETURN_MOVE_OK" or "RETURN_MOVE_FAILED", details = { moved = moved } })
                 return
             end
         end
-        if ticket == nil then return end
-        if not _RoomService:IsInstanceRoom() then
-            if ticket.data.state == "RETURNING" then self:Recover(userId) return end
+        if phase == nil or phase.handoff.data == nil then return end
+        if not self:Runtime():IsInstanceRoom() then
+            if phase.handoff.data.state == "RETURNING" then self:Recover(userId) return end
             if not entering then return end
-            self._T.busy[userId] = true
-            local stored = self:Finish(userId, ticket, "RETURNING", function() return _FormationHandoff:BeginReturn(userId, ticket) end)
-            self._T.busy[userId] = nil
+            playerFlow.busy = true
+            local stored = _FormationHandoff:BeginReturn(userId, phase.handoff)
+            playerFlow.busy = nil
             if stored then self:Recover(userId) end
             self:Report(userId, { code = stored and "ABORT_TRANSFER" or "RETURN_SAVE_FAILED", details = { stored = stored } })
             return
         end
-        if ticket.data.state == "RETURNING" then
+        if phase.handoff.data.state == "RETURNING" then
             -- A prior move may have failed after RETURNING was durably stored; keep the visible retry usable.
-            self._T.busy[userId] = true
-            local moved = self:MoveHome(userId, ticket)
-            self._T.busy[userId] = nil
+            playerFlow.busy = true
+            local moved = self:MoveHome(userId, phase)
+            playerFlow.busy = nil
             self:Report(userId, { code = moved and "RETURN_RETRY_MOVE_OK" or "RETURN_RETRY_MOVE_FAILED", details = { moved = moved } })
             return
         end
-        if ticket.data.state == "IN_ROOM" and _RoomService.RoomKey ~= ticket.data.matchKey then
-            self._T.busy[userId] = true
+        if phase.handoff.data.state == "IN_ROOM" and self:Runtime():RoomKey() ~= phase.handoff.data.matchKey then
+            playerFlow.busy = true
             self:PublishState(userId, "ROOM_MISMATCH")
-            if not self:Finish(userId, ticket, "RETURNING", function() return _FormationHandoff:BeginReturn(userId, ticket) end) then
-                self._T.busy[userId] = nil
+            if not _FormationHandoff:BeginReturn(userId, phase.handoff) then
+                playerFlow.busy = nil
                 self:Report(userId, { code = "ROOM_MISMATCH_SAVE_FAILED" })
                 return
             end
-            local moved = self:MoveHome(userId, ticket)
-            self._T.busy[userId] = nil
+            local moved = self:MoveHome(userId, phase)
+            playerFlow.busy = nil
             if not moved then
                 self:Report(userId, { code = "ROOM_MISMATCH_RETURN_FAILED" })
             else
@@ -1296,25 +1377,25 @@ script MatchFlow extends Logic
             end
             return
         end
-        if ticket.data.state ~= "IN_ROOM" or _RoomService.RoomKey ~= ticket.data.matchKey then return end
-        self._T.busy[userId] = true
+        if phase.handoff.data.state ~= "IN_ROOM" or self:Runtime():RoomKey() ~= phase.handoff.data.matchKey then return end
+        playerFlow.busy = true
         self:PublishState(userId, "RETURNING")
-        if not self:Finish(userId, ticket, "RETURNING", function() return _FormationHandoff:BeginReturn(userId, ticket) end) then
-            self._T.busy[userId] = nil
+        if not _FormationHandoff:BeginReturn(userId, phase.handoff) then
+            playerFlow.busy = nil
             self:Report(userId, { code = "RETURN_SAVE_FAILED" })
             return
         end
-        local moved = self:MoveHome(userId, ticket)
-        self._T.busy[userId] = nil
+        local moved = self:MoveHome(userId, phase)
+        playerFlow.busy = nil
         self:Report(userId, { code = moved and "RETURN_MOVE_OK" or "RETURN_MOVE_FAILED", details = { moved = moved } })
     end
 
     @ExecSpace("ServerOnly")
-    method boolean MoveHome(string userId, any ticket)
+    method boolean MoveHome(string userId, any phase)
         -- ADR 0016: return war players to their origin if still owned, otherwise to their capital; other players return to the lobby.
-        local origin = ticket ~= nil and ticket.data ~= nil and ticket.data.origin or ""
+        local origin = phase ~= nil and phase.handoff.data ~= nil and phase.handoff.data.origin or ""
         if _FactionWar:IsTown(origin) then
-            return _FactionWarLanding:Judge(userId, { kind = "RETURN", origin = origin, matchKey = ticket.data.matchKey or "", move = function(town)
+            return _FactionWarLanding:Judge(userId, { kind = "RETURN", origin = origin, matchKey = phase.handoff.data.matchKey or "", move = function(town)
                 if self:Player(userId) == nil then return false end
                 return self:TransferAdapter():MoveToTown(userId, town)
             end })
@@ -1322,10 +1403,10 @@ script MatchFlow extends Logic
         return self:TransferAdapter():MoveToLobby(userId)
     end
 
-    method boolean IsWaiting(table ticket)
+    method boolean IsWaiting(table phase)
         -- A ticket is still waiting for an opponent (or is already cancelled and only closing) until its pairing is recognised; SAVING and every state after it is a match.
-        local state = ticket.data.state
-        return not self:OpponentFound(ticket) and (state == "QUEUED" or state == "RENEWING" or state == "QUEUE_ERROR" or state == "CANCELLED")
+        local state = phase.handoff.data.state
+        return not self:OpponentFound(phase) and (state == "QUEUED" or state == "RENEWING" or state == "QUEUE_ERROR" or state == "CANCELLED")
     end
 
     @ExecSpace("ServerOnly")
@@ -1333,22 +1414,23 @@ script MatchFlow extends Logic
         -- A player who has to leave a fallen town: no ticket is free to go, a ticket still waiting for an opponent is cancelled first, and a matched ticket keeps its place
         -- (that fight is played out and the landing decides afterwards; the player has the same post-pairing boundary).
         -- A ticket in a passing state (its reservation not filled in yet, a cancellation or a claim in flight, an unconfirmed cancel) is tried again a few times before giving up.
+        local playerFlow = self:PlayerFlow(userId)
         for attempt = 1, self.VacateAttempts do
-            local ticket = self._T.records[userId]
-            if ticket == nil then return true end
-            if ticket.data ~= nil and not self:IsWaiting(ticket) then
-                log("[VRF][MatchFlow] vacate held state=" .. ticket.data.state)
+            local phase = playerFlow.phase
+            if phase == nil then return true end
+            if phase.handoff.data ~= nil and not self:IsWaiting(phase) then
+                log("[VRF][MatchFlow] vacate held state=" .. phase.handoff.data.state)
                 return false
             end
-            if ticket.data ~= nil and not ticket.cancelling and not self._T.busy[userId] then
+            if phase.handoff.data ~= nil and not phase.cancelling and not playerFlow.busy then
                 self:CancelForUser(userId)
-                if self._T.records[userId] == nil then
+                if playerFlow.phase == nil then
                     log("[VRF][MatchFlow] vacate cancelled=true attempt=" .. tostring(attempt))
                     return true
                 end
             end
-            log("[VRF][MatchFlow] vacate waits attempt=" .. tostring(attempt) .. " state=" .. (ticket.data ~= nil and ticket.data.state or "UNKNOWN"))
-            if attempt < self.VacateAttempts then wait(self.VacateRetrySeconds) end
+            log("[VRF][MatchFlow] vacate waits attempt=" .. tostring(attempt) .. " state=" .. (phase.handoff.data ~= nil and phase.handoff.data.state or "UNKNOWN"))
+            if attempt < self.VacateAttempts then self:Runtime():Pause(self.VacateRetrySeconds) end
         end
         log("[VRF][MatchFlow] vacate gave up attempts=" .. tostring(self.VacateAttempts))
         return false
@@ -1368,16 +1450,17 @@ script MatchFlow extends Logic
         -- Read cached server-loaded capsules only; room updates never poll persistent storage.
         -- allowAbsent (ADR 0017): once the entry time is over, a human side that is not here is fielded from its sealed roster, so it is
         -- reported as absent instead of failing the admission. A present player whose ticket is not ready counts as absent then.
-        if not _RoomService:IsInstanceRoom() then return nil end
+        if not self:Runtime():IsInstanceRoom() then return nil end
         local byProfile = {}
-        for _, player in ipairs(_UserService.UserEntities.Values) do
+        for _, player in ipairs(self:Runtime():Users()) do
             if isvalid(player) and player.CurrentMapName == "matchprobe" then
                 local userId = player.PlayerComponent.UserId
-                local ticket = self._T.records[userId]
-                local ready = ticket ~= nil and ticket.data ~= nil and not self._T.busy[userId] and self:Player(userId) ~= nil
-                local data = ready and ticket.data or nil
-                if ready and (data.state ~= "IN_ROOM" or data.matchKey ~= _RoomService.RoomKey
-                    or data.profile ~= player.PlayerComponent.ProfileCode or data.expires <= DateTime.UtcNow.Elapsed) then ready = false end
+                local playerFlow = self:PlayerFlow(userId)
+                local phase = playerFlow.phase
+                local ready = phase ~= nil and phase.handoff.data ~= nil and not playerFlow.busy and self:Player(userId) ~= nil
+                local data = ready and phase.handoff.data or nil
+                if ready and (data.state ~= "IN_ROOM" or data.matchKey ~= self:Runtime():RoomKey()
+                    or data.profile ~= player.PlayerComponent.ProfileCode or data.expires <= self:Runtime():Now()) then ready = false end
                 if not ready then
                     if allowAbsent ~= true then return nil end
                 else
@@ -1388,7 +1471,7 @@ script MatchFlow extends Logic
         local home, away, absent = nil, nil, nil
         for _, entry in pairs(byProfile) do
             local matched = entry.data.match
-            if type(matched) ~= "table" or matched.key ~= _RoomService.RoomKey
+            if type(matched) ~= "table" or matched.key ~= self:Runtime():RoomKey()
                 or type(matched.home) ~= "string" or type(matched.away) ~= "string" or matched.home == matched.away
                 or not self:Belongs(entry.data, matched) then return nil end
             home = byProfile[matched.home]
@@ -1419,7 +1502,7 @@ script MatchFlow extends Logic
         local homeProfile = absent == "home" and pairing.home or home.data.profile
         local awayProfile = absent == "away" and pairing.away or away.data.profile
         -- Each ticket brought the war board of its own pairing reading; the room hands the earlier one to the settlement.
-        return { key = _RoomService.RoomKey, home = homeProfile, away = awayProfile,
+        return { key = self:Runtime():RoomKey(), home = homeProfile, away = awayProfile,
             homeTicket = home ~= nil and home.data.attempt or "", awayTicket = away ~= nil and away.data.attempt or "",
             homeTown = pairing.homeOrigin or "", awayTown = pairing.awayOrigin or "", guard = pairing.guard == true,
             epochs = _FactionWarAttack:Combine(pairing, away ~= nil and away.data.match or nil),
@@ -1430,13 +1513,10 @@ script MatchFlow extends Logic
     method void OnEndPlay()
         -- Retry timers belong to this room coordinator and cannot survive its teardown.
         self._T.ended = true
-        for _, timer in pairs(self._T.arrivalTimers or {}) do _TimerService:ClearTimer(timer) end
-        for _, timer in pairs(self._T.recoveryTimers or {}) do _TimerService:ClearTimer(timer) end
-        for _, timer in ipairs(self._T.notifyTimers or {}) do _TimerService:ClearTimer(timer) end
-        for _, timer in pairs(self._T.queueTimers or {}) do _TimerService:ClearTimer(timer) end
-        for _, timer in pairs(self._T.guardTimers or {}) do _TimerService:ClearTimer(timer) end
-        for _, timer in pairs(self._T.lateTimers or {}) do _TimerService:ClearTimer(timer) end
-        for timer, _ in pairs(self._T.progressTimers or {}) do _TimerService:ClearTimer(timer) end
-        log("[VRF][MatchCleanup] room=" .. _RoomService.RoomKey .. " timers=0")
+        for userId in pairs(self._T.players or {}) do self:CancelPlayerTimers(userId) end
+        for token in pairs(self._T.roomTimers or {}) do self:Runtime():CancelTimer(token.id) end
+        self._T.players = {}
+        self._T.roomTimers = {}
+        log("[VRF][MatchCleanup] room=" .. self:Runtime():RoomKey() .. " timers=0")
     end
 end

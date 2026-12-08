@@ -99,8 +99,8 @@ local ok, reason = pcall(function()
         assert(waited > 8 and waited < 14, "the guard comes after about ten seconds, took " .. tostring(waited))
         local key = ""
         assert(await(function()
-            local ticket = _MatchFlow._T.records[userId]
-            key = ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey or ""
+            local ticket = _MatchFlow:PlayerFlow(userId).phase
+            key = ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey or ""
             return key ~= ""
         end, 300), "the pairing is sealed")
         log("[VRF][ReconnectGuard] QUEUED match=" .. key .. " after " .. tostring(waited) .. " s; wait for [VRF][MatchedBattle] admission started=true, run STEP 3 in the room, then STEP 4")
@@ -112,7 +112,7 @@ local ok, reason = pcall(function()
         local id = human.PlayerComponent.UserId
         _MatchFlow:Depart(id, "Probe")
         assert(_MatchFlow:IsOffline(id), "marked offline")
-        assert(_MatchFlow._T.records[id] == nil, "the room's record of the ticket is dropped")
+        assert(_MatchFlow:PlayerFlow(id).phase == nil, "the room's record of the ticket is dropped")
         assert(battle:IsBattleActive(), "the fight goes on without the player")
         log("[VRF][ReconnectGuard] DISCONNECT PASS " .. _RoomService.RoomKey .. "; wait for [VRF][MatchedBattle] result published once, then STEP 4")
     elseif STEP == 4 then
@@ -147,8 +147,8 @@ local ok, reason = pcall(function()
         log("[VRF][ReconnectGuard] receipt armed right after the reconnect=" .. tostring(battle._T.experienceSent[human] == nil))
         assert(await(function() return not _MatchFlow:IsOffline(id) end, 30), "online again")
         assert(await(function()
-            local ticket = _MatchFlow._T.records[id]
-            return ticket ~= nil and ticket.data ~= nil and ticket.data.state == "IN_ROOM" and ticket.data.matchKey == _RoomService.RoomKey
+            local ticket = _MatchFlow:PlayerFlow(id).phase
+            return ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.state == "IN_ROOM" and ticket.handoff.data.matchKey == _RoomService.RoomKey
         end, 100), "the ticket is back, IN_ROOM for this room")
         assert(await(function() return battle._T.experienceSent[human] ~= nil end, 50), "the receipt went out again")
         log("[VRF][ReconnectGuard] RECONNECT PASS; run STEP 6 (REDELIVER) before STEP 7 (RETURN)")

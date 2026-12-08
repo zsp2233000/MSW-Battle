@@ -76,28 +76,28 @@ local ok, reason = pcall(function()
     -- C4: a matched ticket (SAVING onward) is held at once: it is neither cancelled nor retried.
     for _, state in ipairs({ "SAVING", "COMMITTING", "TRANSFER", "IN_ROOM" }) do
         local userId = "probe-vacate-" .. state
-        flow._T.records[userId] = { data = { state = state } }
+        flow:PlayerFlow(userId).phase = { handoff = { data = { state = state } } }
         local released, elapsed = vacate(userId)
         assert(released == false and elapsed < 150, state .. " is a match and is held at once, got " .. tostring(released) .. " after " .. tostring(elapsed) .. " ms")
-        assert(flow._T.records[userId] ~= nil, "the " .. state .. " ticket was left alone")
-        flow._T.records[userId] = nil
+        assert(flow:PlayerFlow(userId).phase ~= nil, "the " .. state .. " ticket was left alone")
+        flow:PlayerFlow(userId).phase = nil
     end
     assert(flow:IsWaiting({ data = { state = "QUEUED" } }) and flow:IsWaiting({ data = { state = "RENEWING" } }) and flow:IsWaiting({ data = { state = "QUEUE_ERROR" } }), "a ticket that has not found an opponent is waiting")
     assert(not flow:IsWaiting({ data = { state = "SAVING" } }), "SAVING is the first matched state")
     -- C3: a reservation that has not filled in yet (data is nil) is a passing state: Vacate waits for it and reports the player free once the ticket is gone.
-    flow._T.records["probe-vacate-early"] = {}
-    _TimerService:SetTimerOnce(function() flow._T.records["probe-vacate-early"] = nil end, 0.5)
+    flow:PlayerFlow("probe-vacate-early").phase = { handoff = {} }
+    _TimerService:SetTimerOnce(function() flow:PlayerFlow("probe-vacate-early").phase = nil end, 0.5)
     local released, elapsed = vacate("probe-vacate-early")
     assert(released == true and elapsed >= 300, "an unfilled reservation that goes away is waited for, got " .. tostring(released) .. " after " .. tostring(elapsed) .. " ms")
     -- ... and a ticket that never settles is given up on after a bounded number of tries.
-    flow._T.records["probe-vacate-stuck"] = {}
+    flow:PlayerFlow("probe-vacate-stuck").phase = { handoff = {} }
     released, elapsed = vacate("probe-vacate-stuck")
     assert(released == false, "a ticket that never settles is given up on")
     assert(elapsed >= (flow.VacateAttempts - 1) * 200 - 50 and elapsed < flow.VacateAttempts * 2000, "after about attempts-1 pauses, got " .. tostring(elapsed) .. " ms")
-    flow._T.records["probe-vacate-stuck"] = nil
+    flow:PlayerFlow("probe-vacate-stuck").phase = nil
     -- C3: a cancellation another caller is running is not joined; once it has finished the ticket is gone and the player is free.
-    flow._T.records["probe-vacate-cancelling"] = { data = { state = "QUEUED" }, cancelling = true }
-    _TimerService:SetTimerOnce(function() flow._T.records["probe-vacate-cancelling"] = nil end, 0.5)
+    flow:PlayerFlow("probe-vacate-cancelling").phase = { handoff = { data = { state = "QUEUED" } }, cancelling = true }
+    _TimerService:SetTimerOnce(function() flow:PlayerFlow("probe-vacate-cancelling").phase = nil end, 0.5)
     assert(vacate("probe-vacate-cancelling") == true, "a cancellation in flight is waited out")
     assert(vacate("probe-vacate-none") == true, "no ticket: free to go")
     log("[VRF][FactionWarConquest] vacate ok")
@@ -178,6 +178,6 @@ end)
 
 _FactionWarTownDocument.TownStorageName = original
 _MatchFlow.VacateRetrySeconds = vacatePause
-for _, userId in ipairs(plantedTickets) do _MatchFlow._T.records[userId] = nil end
+for _, userId in ipairs(plantedTickets) do _MatchFlow:PlayerFlow(userId).phase = nil end
 _DataStorageService:DeleteGlobalDataStorageAndWait(STORAGE)
 if ok then log("[VRF][FactionWarConquest] PROBE PASS") else log_error("[VRF][FactionWarConquest] PROBE FAIL " .. tostring(reason)) end

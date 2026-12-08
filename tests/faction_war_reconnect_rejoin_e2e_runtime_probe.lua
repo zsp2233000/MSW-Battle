@@ -100,8 +100,8 @@ local ok, reason = pcall(function()
         assert(await(function() return _FactionWarAttack:IsEngaged(id(b)) end, 100), "blue engaged")
         local key = ""
         assert(await(function()
-            local ticket = _MatchFlow._T.records[id(a)]
-            key = ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey or ""
+            local ticket = _MatchFlow:PlayerFlow(id(a)).phase
+            key = ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey or ""
             return key ~= ""
         end, 300), "the pair is sealed")
         log("[VRF][ReconnectRejoin] QUEUED match=" .. key .. "; wait for [VRF][MatchedBattle] admission started=true, run STEP 3 in the room, then STEP 4")
@@ -120,8 +120,8 @@ local ok, reason = pcall(function()
             return isvalid(b)
         end, 600), "the new blue entity is in this room")
         assert(await(function()
-            local ticket = _MatchFlow._T.records[id(b)]
-            return ticket ~= nil and ticket.data ~= nil and ticket.data.state == "IN_ROOM" and ticket.data.matchKey == key
+            local ticket = _MatchFlow:PlayerFlow(id(b)).phase
+            return ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.state == "IN_ROOM" and ticket.handoff.data.matchKey == key
         end, 100), "its ticket is IN_ROOM for this room")
         log("[VRF][ReconnectRejoin] REJOIN PASS match=" .. key .. "; wait for [VRF][MatchedBattle] result published once, then STEP 5")
     elseif STEP == 5 then

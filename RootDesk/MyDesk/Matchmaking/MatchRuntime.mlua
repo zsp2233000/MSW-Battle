@@ -1,0 +1,80 @@
+@Logic
+script MatchRuntime extends Logic
+
+    @ExecSpace("ServerOnly")
+    method number Now()
+        -- Match deadlines and stored timestamps use UTC milliseconds.
+        return DateTime.UtcNow.Elapsed
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Pause(number seconds)
+        -- Yield to the room while an in-flight operation settles.
+        wait(seconds)
+    end
+
+    @ExecSpace("ServerOnly")
+    method integer After(number seconds, any callback)
+        -- Schedule in the coordinator's own room context.
+        return _TimerService:SetTimerOnce(callback, seconds)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CancelTimer(integer timerId)
+        -- The coordinator owns the life of every timer it schedules.
+        _TimerService:ClearTimer(timerId)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string RoomKey()
+        -- Reports and admission use the same room identity.
+        return _RoomService.RoomKey
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsInstanceRoom()
+        -- Only the match room can admit a battle; the static room owns matchmaking.
+        return _RoomService:IsInstanceRoom()
+    end
+
+    @ExecSpace("ServerOnly")
+    method string WorldId()
+        -- The source instance is part of the durable ticket and the client sequence key.
+        return _WorldInstanceService.WorldInstanceId
+    end
+
+    @ExecSpace("ServerOnly")
+    method any User(string userId)
+        -- A retained disconnected entity is filtered by MatchFlow, not by this adapter.
+        return _UserService:GetUserEntityByUserId(userId)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Users()
+        -- Expose the engine's list as a plain table to the coordinator.
+        return _UserService.UserEntities.Values
+    end
+
+    @ExecSpace("ServerOnly")
+    method any MatchMap()
+        -- Non-match rooms (including GM rooms) have no match map.
+        local map = _EntityService:GetEntityByPath("/maps/matchprobe")
+        return isvalid(map) and map or nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method any CreateMatchRoom(string matchKey)
+        -- Room creation is separate from the native move behind MatchTransfer.
+        return _RoomService:CreateInstanceRoom(matchKey, { "matchprobe" }, 120)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SendReady(string matchKey, string destination, any complete)
+        -- Deliver only a hint; the destination still validates durable authority.
+        local event = MatchTransferReadyEvent()
+        event.MatchKey = matchKey
+        _WorldInstanceService:RequestSendEventToWorldInstanceAsync(event, destination, function(code)
+            complete(code == SendEventRequestResultCode.OK)
+        end)
+    end
+end

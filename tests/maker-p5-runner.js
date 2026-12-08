@@ -144,8 +144,8 @@ assert(#users == 1, "expected one local player, got " .. tostring(#users))
 local localPlayer = users[1]
 local localId = localPlayer.PlayerComponent.UserId
 for _ = 1, 120 do
-    if _MatchFlow._T.arrivalTimers[localId] == nil and not _MatchFlow._T.busy[localId]
-        and not _MatchFlow._T.pendingRecover[localId] and not _FactionWarLanding:IsJudging(localId) then break end
+    if _MatchFlow:PlayerFlow(localId).timers.arrival == nil and not _MatchFlow:PlayerFlow(localId).busy
+        and not _MatchFlow:PlayerFlow(localId).pendingRecover and not _FactionWarLanding:IsJudging(localId) then break end
     wait(0.1)
 end
 assert(not _FactionWarAttack:IsEngaged(localId), "local player must not have a live match ticket")

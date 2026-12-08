@@ -108,7 +108,7 @@ local function run()
                 if not isvalid(user) or user.CurrentMapName ~= destination or not unlocked(user) then return false end
                 -- No state is changed here: finish the native login/return callbacks before restoring their storage keys.
                 local userId = id(user)
-                if _MatchFlow._T.arrivalTimers[userId] ~= nil or _MatchFlow._T.busy[userId] or _FactionWarLanding:IsJudging(userId)
+                if _MatchFlow:PlayerFlow(userId).timers.arrival ~= nil or _MatchFlow:PlayerFlow(userId).busy or _FactionWarLanding:IsJudging(userId)
                     or _FactionWar._T.remembering[profile] ~= nil then return false end
             end
             return true

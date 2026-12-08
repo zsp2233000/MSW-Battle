@@ -189,6 +189,7 @@ const modules = [
     "RootDesk/MyDesk/Formations/FormationMapLayout.mlua",
     "RootDesk/MyDesk/Formations/FactionWarTownDocument.mlua",
     "RootDesk/MyDesk/Formations/FactionWarLanding.mlua",
+    "RootDesk/MyDesk/Matchmaking/MatchRuntime.mlua",
     "RootDesk/MyDesk/Matchmaking/MatchFlow.mlua",
 ];
 

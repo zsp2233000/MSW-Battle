@@ -50,11 +50,11 @@ test('the queue starts a ten second guard clock and converts a still-waiting tic
   assert.match(fire, /RetrySeconds/, 'a withdrawal the adapter could not confirm is retried, not abandoned');
   assert.match(body(text, 'ResumeDeferredMatch'), /guardPairing/, 'a deferred guard claim resumes with its own pairing');
   assert.match(fire, /guard = true/, 'the guard pairing is marked in the pairing itself');
-  assert.match(fire, /Matched\(userId, ticket, /, 'the guard match goes through the one match path');
+  assert.match(fire, /Matched\(userId, phase, /, 'the guard match goes through the one match path');
   assert.match(body(text, 'Matched'), /guarding/, 'a human result that arrives during the claim is deferred like a cancellation');
   assert.match(body(text, 'Matched'), /ClearGuardClock/, 'a human match ends the countdown');
   assert.match(body(text, 'CancelForUser'), /ClearGuardClock/, 'cancelling ends the countdown');
-  assert.match(body(text, 'Depart'), /guardTimers/, 'leaving drops the countdown');
+  assert.match(body(text, 'Depart'), /self:CancelPlayerTimers\(userId\)/, 'leaving drops the countdown');
 });
 
 test('the guard pairing is read back from the ticket, so no adapter has to know about it', () => {

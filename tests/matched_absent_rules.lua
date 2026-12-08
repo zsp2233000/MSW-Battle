@@ -15,7 +15,7 @@ _RoomService = { RoomKey = "room", IsInstanceRoom = function() return room.insta
 local users = {}
 _UserService = { UserEntities = { Values = users } }
 _FactionWarAttack = { Combine = function(_, first, second) return nil end }
-_FactionWarGuard = { Roster = function() return { { monsterId = "guard", x = 1, y = 1, level = 1 } } end, IsGuardProfile = function() return false end }
+_FactionWarGuard = { Roster = function() return { { monsterId = "guard", x = 1, y = 1, level = 1 } } end, IsGuardProfile = function(_, profile) return profile == "guard:gushan" end }
 _FormationSchema = { IsFinite = function(_, value) return type(value) == "number" end }
 
 local pairing = { key = "room", home = "red", away = "blue", homeAttempt = "rq-red", awayAttempt = "rq-blue", homeOrigin = "", awayOrigin = "" }
@@ -26,10 +26,12 @@ local function ticket(profile, state, match)
 end
 local function setRoom(entries)
     for index = #users, 1, -1 do users[index] = nil end
-    flow._T = { records = {}, busy = {} }
+    flow._T = { players = {} }
     for _, entry in ipairs(entries) do
         table.insert(users, entry.player)
-        if entry.ticket ~= nil then flow._T.records[entry.player.PlayerComponent.UserId] = entry.ticket end
+        if entry.ticket ~= nil then
+            flow:PlayerFlow(entry.player.PlayerComponent.UserId).phase = { handoff = entry.ticket }
+        end
     end
 end
 function flow:Player(userId) return { userId = userId } end
@@ -58,7 +60,7 @@ setRoom({})
 check(flow:RoomBattleAdmission(true) == nil, "an empty room admits nothing")
 local guardMatch = { key = "room", home = "red", away = "guard:gushan", homeAttempt = "rq-red", awayAttempt = "guard", homeOrigin = "zuoying", awayOrigin = "gushan", guard = true }
 setRoom({ { player = red, ticket = ticket("red", "IN_ROOM", guardMatch) } })
-flow._T.records["red-user"].data.origin, flow._T.records["red-user"].data.target = "zuoying", "gushan"
+flow:PlayerFlow("red-user").phase.handoff.data.origin, flow:PlayerFlow("red-user").phase.handoff.data.target = "zuoying", "gushan"
 local guard = flow:RoomBattleAdmission(true)
 check(guard ~= nil and guard.guard == true and guard.absent == nil and guard.awayTown == "gushan", "a guard match never counts the guard as an absent human")
 check(flow:RoomBattleAdmission(false) ~= nil, "the guard admission is the same with and without the flag")
@@ -135,6 +137,8 @@ local published = {}
 function flow:PublishState(userId, code) table.insert(published, userId .. ":" .. code) end
 local function newRoom()
     local battle = { Phase = "WAITING", MatchKey = "room" }
+    function battle:SetMatchHooks() end
+    function battle:ResultReport() return nil end
     function battle:InitializeMatchedBattle(key, home, away, homeUnits, awayUnits)
         self.started = { key = key, home = home, away = away, homeUnits = homeUnits, awayUnits = awayUnits }
         self.Phase = "BATTLE"
@@ -218,7 +222,7 @@ check(battle.started == nil and match.AdmissionFailed == true, "players without 
 
 -- A guard match starts at once, unchanged.
 setRoom({ { player = red, ticket = ticket("red", "IN_ROOM", guardMatch) } })
-flow._T.records["red-user"].data.origin, flow._T.records["red-user"].data.target = "zuoying", "gushan"
+flow:PlayerFlow("red-user").phase.handoff.data.origin, flow:PlayerFlow("red-user").phase.handoff.data.target = "zuoying", "gushan"
 match, battle = newRoom()
 run(match, 1)
 check(battle.started ~= nil and battle.started.away == "guard:gushan" and match._T.kind == "GUARD" and match.WaitDeadline == 0, "the guard fight starts without waiting")

@@ -308,6 +308,8 @@ node tests/match_status_local.cjs | npm exec --yes --package=fengari-node-cli@0.
 
 Expect `[VRF][MatchStatus] presentation matrix PASS` and `server command scenarios PASS`. The matrix checks every #113 row on both surfaces, the matching lobby's elapsed clock, human/guard equality, the exact 30 s boundary, and in-room labels. The fake server I/O exercises real command bodies, including a FIFO lookup before callback delivery, native `AlreadyMatched`, and a result exit. It does not simulate Maker or prove published matchmaking.
 
+The same runner executes `match_flow_lifecycle_rules.lua` with the production flow and handoff against in-memory clock, queue, room and storage adapters. Require `[VRF][MatchFlowLocal]` and `[VRF][HandoffLocal]` PASS for stale callbacks, renewal, cancel vs. pairing, readiness retry, failed movement / Stop Entry and an uncertain write that is reconciled without issuing another warp. In Maker, `match_flow_phase_runtime_probe.lua` (`server_main`, disposable virtual profile `mf0501` with a confirmed active team in `formationlobby`) checks the real queue, departure timer cleanup, reconnect and native storage. Expect `[VRF][MatchPhaseProbe] FLOW PASS` and `HANDOFF PASS`.
+
 Maker runner only: use the **main checkout after integration**, a disposable test world or profiles with confirmed, active saved teams, and the default handoff key in both static and instance rooms. Stop → refresh → check build logs → fresh Play **per case**. Keep scoped `[VRF]` logs; require the terminal PASS lines, not just dispatch success.
 
 | Probe/context | Steps and evidence |

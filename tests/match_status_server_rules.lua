@@ -1,7 +1,7 @@
 -- Local fake I/O for production MatchFlow commands. No Maker or persistent data.
 local flow = _MatchFlow
 local id, profile, attempt = "requester", "a", "first"
-local instance, battle, held, outcome, ticket
+local instance, battle, held, outcome, ticket, phase
 local cancels, closes, returns, moves, notices
 local cases = 0
 -- #122: where the player's record stands for the ticket's match (PENDING, CLEARED or nothing); a ticket whose match is in it is over.
@@ -22,14 +22,14 @@ _RoomService = { RoomKey = "room", IsInstanceRoom = function() return instance e
 _UserService = { UserEntities = { Values = {} } }
 _HttpService = { JSONEncode = function() return "{}" end }
 _FormationHandoff = {
+    Ready = function() return true end,
     CanCancel = function() return true end,
     Close = function() closes = closes + 1; return true end,
     BeginReturn = function(_, _, current) returns = returns + 1; current.data.state = "RETURNING"; return true end,
 }
 function flow:Player(user) assert(user == id); return player end
 function flow:Battle() return battle end
-function flow:MatchMap() return nil end
-function flow:Finish(_, _, _, operation) return operation() end
+function flow:MatchMap() return instance and { GetFirstChildComponentByTypeName = function() return nil end } or nil end
 local realRecover = flow.Recover
 function flow:Recover() end
 function flow:MoveHome() moves = moves + 1; return true end
@@ -39,7 +39,8 @@ local function reset(state)
     instance, battle, held, outcome = false, nil, nil, true
     DateTime.UtcNow.Elapsed = 1000
     ticket = { data = { state = state, attempt = attempt, profile = profile, matchKey = "room" } }
-    flow._T = { records = { [id] = ticket }, busy = {}, failures = {}, guardTimers = {}, moving = {}, closedMatches = {}, settledHint = {}, absentChecked = {}, lateTimers = {}, lateRetries = {} }
+    phase = { handoff = ticket }
+    flow._T = { players = { [id] = { phase = phase, timers = {} } }, closedMatches = {}, rooms = {}, roomTimers = {} }
     standing = ""
     flow._T.queue = { Lookup = function() return held end, Cancel = function() cancels = cancels + 1; return outcome end }
     cancels, closes, returns, moves, notices = 0, 0, 0, 0, {}
@@ -48,17 +49,17 @@ end
 local function deniedCancel(expectedAdapterCalls)
     flow:RequestCancel(attempt)
     assert(notices[#notices] == "CANCEL_MATCH_FOUND", "paired cancellation was not rejected")
-    assert(cancels == expectedAdapterCalls and closes == 0 and flow._T.records[id] == ticket, "paired ticket was cancelled")
+    assert(cancels == expectedAdapterCalls and closes == 0 and flow:TicketIdForUser(id) == attempt, "paired ticket was cancelled")
 end
 reset("QUEUED")
 flow:RequestCancel("stale")
 assert(cancels == 0)
 flow:RequestCancel(attempt)
-assert(cancels == 1 and closes == 1 and flow._T.records[id] == nil, "pre-pair cancellation must still close")
+assert(cancels == 1 and closes == 1 and flow:StateForUser(id) == "IDLE", "pre-pair cancellation must still close")
 reset("SAVING")
 deniedCancel(0)
 reset("QUEUED")
-ticket.guardPairing = match
+phase.guardPairing = match
 deniedCancel(0)
 reset("QUEUED")
 held = match
@@ -103,7 +104,7 @@ _FormationHandoff.BeginReturn = beginReturn
 flow:RequestReturn(attempt)
 assert(returns == 1, "a failed return write does not re-lock the entry exit")
 reset("SAVING")
-ticket.entryDeadline = 31000
+phase.entryDeadline = 31000
 flow:Report(id, { code = "HANDOFF_SEAL_FAILED" })
 flow:RequestReturn(attempt)
 assert(returns == 1, "even an unsealed failed pairing can be left")
@@ -113,12 +114,10 @@ assert(returns == 1, "even an unsealed failed pairing can be left")
 local function stopEntry(code, guard)
     reset("SAVING")
     ticket.data.matchKey = ""
-    ticket.entryDeadline = 31000
-    if guard then ticket.guarding, ticket.guardPairing = true, match end
+    phase.entryDeadline = 31000
+    if guard then phase.guarding, phase.guardPairing = true, match end
     local restores = 0
-    flow.Recover, flow.RestoreReturning, flow.Settled, flow.IsGuard = realRecover, function() restores = restores + 1 end,
-        function() return true end, function() return false end
-    flow._T.pendingRecover, flow._T.arrival, flow._T.recoveryTimers = {}, {}, {}
+    flow.Recover, flow.RestoreReturning = realRecover, function() restores = restores + 1 end
     flow._T.queue.Reclaim = function() return nil end
     _FormationHandoff.OpenForUser = function() return ticket end
     if code ~= nil then flow:Report(id, { code = code }) else DateTime.UtcNow.Elapsed = 31000 end
@@ -146,9 +145,8 @@ local function openTicket(state)
     reset(state)
     timers = {}
     ticket.data.expires = 900000
-    ticket.entryDeadline = 31000
+    ticket.data.match = { entryDeadline = 31000 }
     DateTime.UtcNow.Elapsed = 40000
-    flow._T.pendingRecover, flow._T.arrival, flow._T.recoveryTimers, flow._T.lateTimers, flow._T.lateRetries = {}, {}, {}, {}, {}
     flow._T.queue.Reclaim = function() return nil end
     _FormationHandoff.OpenForUser = function() return ticket end
 end
@@ -158,7 +156,7 @@ local function lateEntry(label, expectWalksIn, arrange)
     openTicket("TRANSFER")
     local walkIns, room = 0, { alive = true }
     flow._T.transfer = { FindRoom = function() return room.alive and room or nil end }
-    withStubs({ Recover = realRecover, Rendezvous = function() walkIns = walkIns + 1 end, Settled = function() return true end, IsGuard = function() return false end,
+    withStubs({ Recover = realRecover, Rendezvous = function() walkIns = walkIns + 1 end,
         Pairing = function() return match end, Belongs = function() return true end, NotifyReady = function() end }, function()
         arrange(room)
         flow:Recover(id)
@@ -168,7 +166,7 @@ local function lateEntry(label, expectWalksIn, arrange)
 end
 lateEntry("entry time over", true, function() end)
 lateEntry("move failed, room alive", true, function() flow:Report(id, { code = "ROOM_MOVE_FAILED" }) end)
-lateEntry("Stop Entry pressed", false, function() ticket.entryFailed = true end)
+lateEntry("Stop Entry pressed", false, function() phase.entryFailed = true end)
 lateEntry("closed room", false, function() flow._T.closedMatches["room"] = true end)
 lateEntry("room gone", false, function(room) room.alive = false end)
 lateEntry("sealed handoff failed", false, function() flow:Report(id, { code = "HANDOFF_SEAL_FAILED" }) end)
@@ -180,7 +178,7 @@ local function lateRetry(label, arrange, run)
     openTicket("TRANSFER")
     local walkIns, room = 0, { alive = true }
     flow._T.transfer = { FindRoom = function() return room.alive and room or nil end }
-    withStubs({ Recover = realRecover, Rendezvous = function() walkIns = walkIns + 1 end, Settled = function() return true end, IsGuard = function() return false end,
+    withStubs({ Recover = realRecover, Rendezvous = function() walkIns = walkIns + 1 end,
         Pairing = function() return match end, Belongs = function() return true end, NotifyReady = function() end }, function()
         flow:Report(id, { code = "ROOM_MOVE_FAILED" })
         arrange(room)
@@ -208,18 +206,18 @@ end)
 lateRetry("a ticket that ended before the retry fires is left alone", function() end, function(walkIns, pending)
     local timer = pending()[1]
     timers = {}
-    flow._T.records[id] = nil
+    flow:PlayerFlow(id).phase = nil
     timer.fn()
     assert(walkIns() == 1 and #pending() == 0, "a retry does not recover a ticket that is gone")
 end)
 lateRetry("Stop Entry pressed before the retry fires is final", function() end, function(walkIns, pending)
     local timer = pending()[1]
     timers = {}
-    ticket.entryFailed = true
+    flow:PlayerFlow(id).phase.entryFailed = true
     timer.fn()
     assert(walkIns() == 1 and #pending() == 0, "a stopped entry is not retried")
 end)
-lateRetry("Stop Entry leaves no retry", function() ticket.entryFailed = true end, function(walkIns, pending)
+lateRetry("Stop Entry leaves no retry", function() phase.entryFailed = true end, function(walkIns, pending)
     assert(walkIns() == 0 and #pending() == 0, "a stopped entry is not retried")
 end)
 lateRetry("a gone room leaves no retry", function(room) room.alive = false end, function(walkIns, pending)
@@ -233,7 +231,7 @@ local function absentRecord(label, state, expectEnds, arrange)
     local restores, reads = 0, 0
     _AbsentResult.Standing = function() reads = reads + 1; return standing end
     flow._T.transfer = { FindRoom = function() return nil end }
-    withStubs({ Recover = realRecover, RestoreReturning = function() restores = restores + 1 end, Settled = function() return true end, IsGuard = function() return false end }, function()
+    withStubs({ Recover = realRecover, RestoreReturning = function() restores = restores + 1 end }, function()
         arrange()
         flow:Recover(id)
     end)
@@ -247,9 +245,9 @@ assert(absentRecord("a confirmed record ends a TRANSFER ticket whose return had 
 assert(absentRecord("a confirmed record leaves an IN_ROOM ticket to its room", "IN_ROOM", false, function() standing = "CLEARED" end) == 1)
 assert(absentRecord("no record leaves the ticket alone", "TRANSFER", false, function() standing = "" end) == 1)
 assert(absentRecord("a state that never entered is not touched", "QUEUED", false, function() standing = "PENDING" end) == 0)
-assert(absentRecord("a recent check is not repeated", "TRANSFER", false, function() standing = "PENDING"; flow._T.absentChecked[id] = 39000 end) == 0)
-assert(absentRecord("a fresh write hints the check past the interval", "TRANSFER", true, function() standing = "PENDING"; flow._T.absentChecked[id] = 39000; flow:HintSettled(id) end) == 1)
-assert(absentRecord("an old check is repeated", "TRANSFER", true, function() standing = "PENDING"; flow._T.absentChecked[id] = 36000 end) == 1)
+assert(absentRecord("a recent check is not repeated", "TRANSFER", false, function() standing = "PENDING"; flow:PlayerFlow(id).absentChecked = 39000 end) == 0)
+assert(absentRecord("a fresh write hints the check past the interval", "TRANSFER", true, function() standing = "PENDING"; flow:PlayerFlow(id).absentChecked = 39000; flow:HintSettled(id) end) == 1)
+assert(absentRecord("an old check is repeated", "TRANSFER", true, function() standing = "PENDING"; flow:PlayerFlow(id).absentChecked = 36000 end) == 1)
 standing = ""
 
 -- The shipped ParticipantSide: standing comes from the two sealed profiles of the match, never from the arrival.

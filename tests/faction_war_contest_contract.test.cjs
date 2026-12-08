@@ -36,8 +36,8 @@ test('a match is stamped with the board it was paired on, and the stamp travels 
   assert.match(body(text, 'Snapshot'), /return false/, 'a lobby pairing or an unreadable board is an explicit "no stamp", not a zero count');
   assert.match(body(text, 'Stamped'), /homeEpoch = [^]*awayEpoch = /, 'the stamp is two plain numbers on a copy of the pairing');
   const matched = body(flow(), 'Matched');
-  assert.match(matched, /ticket\.snapshot == nil then ticket\.snapshot = _FactionWarAttack:Snapshot\(matched\)/, 'the first reading of a ticket stands, so a deferred match never restamps later');
-  assert.match(matched, /matched = _FactionWarAttack:Stamped\(matched, ticket\.snapshot\)/, 'the sealed pairing is the stamped copy');
+  assert.match(matched, /phase\.snapshot == nil then phase\.snapshot = _FactionWarAttack:Snapshot\(matched\)/, 'the first reading of a ticket stands, so a deferred match never restamps later');
+  assert.match(matched, /matched = _FactionWarAttack:Stamped\(matched, phase\.snapshot\)/, 'the sealed pairing is the stamped copy');
   assert.ok(matched.indexOf('_FactionWarAttack:Snapshot(') > -1 && matched.indexOf('_FactionWarAttack:Snapshot(') < matched.indexOf('_FormationHandoff:Seal('), 'the board is read before anything yields into the seal');
   assert.ok(matched.indexOf('_FactionWarAttack:Stamped(') < matched.indexOf('_FormationHandoff:Commit('), 'and the commit stores the stamped pairing');
   const admission = body(flow(), 'RoomBattleAdmission');

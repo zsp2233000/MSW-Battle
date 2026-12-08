@@ -58,8 +58,8 @@ end
 -- The match key of the player's ticket: the live record while it exists, else the ticket on storage (it keeps its match key after it is closed).
 local function matchKey()
     local user = find()
-    local ticket = isvalid(user) and _MatchFlow._T.records[user.PlayerComponent.UserId] or nil
-    if ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey ~= nil and ticket.data.matchKey ~= "" then return ticket.data.matchKey end
+    local ticket = isvalid(user) and _MatchFlow:PlayerFlow(user.PlayerComponent.UserId).phase or nil
+    if ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey ~= nil and ticket.handoff.data.matchKey ~= "" then return ticket.handoff.data.matchKey end
     if _RoomService:IsInstanceRoom() then return _RoomService.RoomKey end
     local stored = _FormationHandoff:Read(PROFILE)
     return stored ~= nil and stored.data ~= nil and stored.data.matchKey or ""
@@ -136,7 +136,7 @@ local ok, reason = pcall(function()
                 return isvalid(a) and a.CurrentMapName == "zuoying"
             end, 250), "the new entity is back where it set out from")
             userId = a.PlayerComponent.UserId
-            assert(await(function() return _MatchFlow._T.records[userId] == nil and not _FactionWarAttack:IsEngaged(userId) end, 100), "the stale ticket is closed and nothing is locked")
+            assert(await(function() return _MatchFlow:PlayerFlow(userId).phase == nil and not _FactionWarAttack:IsEngaged(userId) end, 100), "the stale ticket is closed and nothing is locked")
             local towns = readTowns()
             assert(towns.gushan.owner == "B" and towns.gushan.strength == 10 and recordsOf(towns, key) == 0 and #(towns.settled or {}) == 0, "nothing was settled")
             assert(creditedOnce(key) == 0, "no experience was credited for a match that never finished")
@@ -147,7 +147,7 @@ local ok, reason = pcall(function()
                 return isvalid(a) and a.CurrentMapName == "zuoying"
             end, 250), "the restored capturer returned to Zuoying")
             userId = a.PlayerComponent.UserId
-            assert(await(function() return _MatchFlow._T.records[userId] == nil and not _FactionWarAttack:IsEngaged(userId) end, 100), "the stale ticket is closed and nothing is locked")
+            assert(await(function() return _MatchFlow:PlayerFlow(userId).phase == nil and not _FactionWarAttack:IsEngaged(userId) end, 100), "the stale ticket is closed and nothing is locked")
             assert(_FactionWarLanding._T.outcomes[key] == nil, "this room holds no outcome of its own: the notice must use the stored record")
             local towns = readTowns()
             assert(towns.gushan.owner == "A" and towns.gushan.strength == 100 and recordsOf(towns, key) == 1 and #towns.settled == 1, "the town document was only read")

@@ -116,10 +116,10 @@ local function liveRooms()
     end
     return #keys, keys
 end
-local function ticketOf(userId) return _MatchFlow._T.records[userId] end
+local function ticketOf(userId) return _MatchFlow:PlayerFlow(userId).phase end
 local function keyOf(userId)
     local ticket = ticketOf(userId)
-    return ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey or ""
+    return ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey or ""
 end
 local function count(set)
     local n = 0
@@ -251,12 +251,12 @@ local ok, reason = pcall(function()
         if outcome == "HUMAN" then
             assert(keyB == keyA, "the two humans share one match key")
             assert(not _MatchFlow:IsGuard(ticketA) and not _MatchFlow:IsGuard(ticketB) and ticketA.guardPairing == nil, "no guard pairing was made for a human match")
-            assert(_MatchFlow._T.guardTimers[idA] == nil and _MatchFlow._T.guardTimers[idB] == nil, "the guard claim is dropped: both clocks are cleared")
+            assert(_MatchFlow:PlayerFlow(idA).timers.guard == nil and _MatchFlow:PlayerFlow(idB).timers.guard == nil, "the guard claim is dropped: both clocks are cleared")
         else
             assert(_MatchFlow:IsGuard(ticketA) and ticketA.guardPairing ~= nil, "A holds the guard pairing")
             assert(keyB == "" and count(seen.B) == 0, "B was not pulled into A's guard fight: it carries no match key")
-            assert(ticketB.data ~= nil and ticketB.data.state == "QUEUED", "B keeps waiting for a human")
-            assert(_MatchFlow._T.guardTimers[idB] ~= nil, "B's own clock is running")
+            assert(ticketB.handoff.data ~= nil and ticketB.handoff.data.state == "QUEUED", "B keeps waiting for a human")
+            assert(_MatchFlow:PlayerFlow(idB).timers.guard ~= nil, "B's own clock is running")
         end
         -- One match, one room; the late guard claim of a human match never shows.
         local rooms, roomKeys
@@ -277,7 +277,7 @@ local ok, reason = pcall(function()
             assert(keyOf(idB) == "" and _MatchFlow:StateForUser(idB) == "QUEUED", "B is still waiting and is in no room")
             _MatchFlow:CancelForUser(idB)
             assert(await(function() return _MatchFlow:StateForUser(idB) == "IDLE" and not _FactionWarAttack:IsEngaged(idB) end, 150), "B cancelled in place")
-            assert(_MatchFlow._T.guardTimers[idB] == nil, "cancelling stops B's guard clock")
+            assert(_MatchFlow:PlayerFlow(idB).timers.guard == nil, "cancelling stops B's guard clock")
             assert(b.CurrentMapName == "gushan", "B did not move")
         end
         _MatchFaults:Remove()

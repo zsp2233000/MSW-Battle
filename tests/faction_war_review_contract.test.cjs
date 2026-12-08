@@ -103,9 +103,9 @@ test('C3: Vacate tries again a bounded number of times for the passing ticket st
   assert.match(text, /property number VacateRetrySeconds = /);
   const vacate = body(text, 'Vacate');
   assert.match(vacate, /for attempt = 1, self\.VacateAttempts do/, 'the number of tries is bounded');
-  assert.match(vacate, /wait\(self\.VacateRetrySeconds\)/, 'with a pause between them');
-  assert.match(vacate, /ticket\.data ~= nil and not ticket\.cancelling and not self\._T\.busy\[userId\]/, 'a cancellation is only started when nothing else owns the ticket');
-  assert.doesNotMatch(vacate, /ticket\.data == nil or not/, 'a ticket without data is no longer a permanent refusal');
+  assert.match(vacate, /self:Runtime\(\):Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
+  assert.match(vacate, /phase\.handoff\.data ~= nil and not phase\.cancelling and not playerFlow\.busy/, 'a cancellation is only started when nothing else owns the ticket');
+  assert.doesNotMatch(vacate, /phase\.handoff\.data == nil or not/, 'a ticket without data is no longer a permanent refusal');
   assert.match(vacate, /vacate gave up/, 'giving up is logged');
   assert.match(vacate, /vacate cancelled=true/, 'the line the conquest e2e reads is kept');
 });
@@ -118,16 +118,16 @@ test('C4: Vacate cancels only a ticket still waiting for an opponent; a matched 
   for (const state of ['QUEUED', 'RENEWING', 'QUEUE_ERROR']) assert.match(waiting, new RegExp(state), `${state} is waiting`);
   for (const state of ['SAVING', 'COMMITTING', 'TRANSFER', 'IN_ROOM']) assert.doesNotMatch(waiting, new RegExp(state), `${state} is a match`);
   const vacate = body(text, 'Vacate').replace(/--.*$/gm, '');
-  assert.match(vacate, /not self:IsWaiting\(ticket\)[^]*vacate held[^]*return false/, 'a matched ticket is refused without a cancellation');
+  assert.match(vacate, /not self:IsWaiting\(phase\)[^]*vacate held[^]*return false/, 'a matched ticket is refused without a cancellation');
   assert.doesNotMatch(vacate, /CanCancel/, 'storage transition eligibility does not decide if a matchup exists');
   const cancel = body(text, 'CancelForUser');
-  assert.match(cancel, /self:OpponentFound\(ticket\)[^]*CANCEL_MATCH_FOUND[^]*return end[^]*self:CancelMatching/, 'player cancellation uses the same recognized pairing boundary');
-  assert.match(body(text, 'OpponentFound'), /ticket\.guardPairing[^]*_MatchFlowState:IsEntering/, 'covers a guard claim and SAVING onward');
+  assert.match(cancel, /self:OpponentFound\(phase\)[^]*CANCEL_MATCH_FOUND[^]*return end[^]*self:CancelMatching/, 'player cancellation uses the same recognized pairing boundary');
+  assert.match(body(text, 'OpponentFound'), /phase\.guardPairing[^]*_MatchFlowState:IsEntering/, 'covers a guard claim and SAVING onward');
 });
 
 test('C5: the war board is read as soon as the pairing is known, before any wait that precedes the seal', () => {
   const matched = body(flow(), 'Matched');
-  const lookup = matched.indexOf('QueueAdapter():Lookup(ticket.data.profile)');
+  const lookup = matched.indexOf('QueueAdapter():Lookup(phase.handoff.data.profile)');
   const stamp = matched.indexOf('_FactionWarAttack:Snapshot(matched)');
   const deferred = matched.indexOf('matched response deferred until cancellation settles');
   const published = matched.indexOf('PublishState(userId, "MATCHED")');
@@ -136,8 +136,8 @@ test('C5: the war board is read as soon as the pairing is known, before any wait
   assert.ok(lookup > -1 && stamp > lookup, 'the pairing is looked up, then stamped');
   assert.ok(stamp < deferred && stamp < published && stamp < sealed, 'a cancellation that is still answering or the save can no longer delay the reading');
   assert.ok(stamped > deferred && stamped < sealed, 'the sealed pairing is still the stamped copy');
-  assert.match(matched, /ticket\.snapshot == nil then ticket\.snapshot = /, 'a match that resumes keeps its first reading');
-  assert.match(matched, /ticket\.data == nil or ticket\.data\.state ~= "SAVING" then return end[^]*matched response deferred/, 'the ticket is re-checked after the reading yields, before the cancellation check');
+  assert.match(matched, /phase\.snapshot == nil then phase\.snapshot = /, 'a match that resumes keeps its first reading');
+  assert.match(matched, /phase\.handoff\.data == nil or phase\.handoff\.data\.state ~= "SAVING" then return end[^]*matched response deferred/, 'the ticket is re-checked after the reading yields, before the cancellation check');
 });
 
 test('ADR 0016: glossary, supersession notes and shared battle landing agree on origin ownership', () => {

@@ -14,6 +14,7 @@ const load = (dir, name) => read(`../RootDesk/MyDesk/${dir}/${name}.mlua`)
   .replace(/\nend\s*$/, '\n');
 process.stdout.write(`local ok, failure = xpcall(function()
 ${load('Matchmaking', 'MatchFlowState')}
+${load('Matchmaking', 'MatchRuntime')}
 ${load('Matchmaking', 'MatchFlow')}
 ${load('Formations', 'FormationHandoff')}
 ${load('Matchmaking', 'MatchedBattle')}

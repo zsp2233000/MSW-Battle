@@ -171,7 +171,7 @@ test('the race probe queues the opposite ticket around the ten-second clock and 
   assert.match(text, /A queues[^]*AttackFor\(idA, "gushan"\)[^]*AttackFor\(idB, "zuoying"\)/, 'A attacks Gushan first, B attacks Zuoying: opposite directions');
   assert.match(text, /count\(seen\.A\) == 1/, 'one match key per ticket');
   assert.match(text, /rooms == 1 and roomKeys\[1\] == keyA/, 'one room, the one of the match key');
-  assert.match(text, /guardTimers\[idA\] == nil and _MatchFlow\._T\.guardTimers\[idB\] == nil/, 'a human match drops the guard claim: both clocks are gone');
+  assert.match(text, /PlayerFlow\(idA\)\.timers\.guard == nil and _MatchFlow:PlayerFlow\(idB\)\.timers\.guard == nil/, 'a human match drops the guard claim: both clocks are gone');
   assert.match(text, /recordsOf\(towns, key\) == 1/, 'a decisive result leaves exactly one settlement record');
   assert.match(text, /FORCE = \{ HUMAN = false, GUARD = true \}/, 'a human fight is played, a guard fight is forced');
   assert.match(text, /A trial that pairs humans plays a WHOLE FIGHT/, 'the header says a human trial plays a whole fight');
@@ -180,15 +180,15 @@ test('the race probe queues the opposite ticket around the ten-second clock and 
 
 test('the race probe stands on production rules that exist: one guard clock per ticket, a claimed ticket is not live, a pairing clears the clock, and the claim logs', () => {
   const flowText = flow();
-  assert.match(body(flowText, 'StartGuardClock'), /ticket\.guardStarted ~= nil then return end[^]*ticket\.guardStarted = DateTime\.UtcNow\.Elapsed/, 'the clock starts once per ticket and stamps guardStarted (the probe reads it as t0)');
-  assert.match(body(flowText, 'SubmitQueue'), /ticket\.data\.state == "QUEUED" and not ticket\.guarding and not ticket\.cancelConfirmed and self:Player\(userId\) ~= nil/, 'a ticket being claimed is not live in the queue');
-  assert.match(body(flowText, 'SubmitQueue'), /StartGuardClock\(userId, ticket\)[^]*Poll\(\)/, 'the clock starts when the queue accepted the ticket, before the pairing poll');
+  assert.match(body(flowText, 'StartGuardClock'), /phase\.guardStarted ~= nil then return end[^]*phase\.guardStarted = self:Runtime\(\):Now\(\)/, 'the clock starts once per ticket and stamps guardStarted (the probe reads it as t0)');
+  assert.match(body(flowText, 'SubmitQueue'), /phase\.handoff\.data\.state == "QUEUED" and not phase\.guarding and not phase\.cancelConfirmed and self:Player\(userId\) ~= nil/, 'a ticket being claimed is not live in the queue');
+  assert.match(body(flowText, 'SubmitQueue'), /StartGuardClock\(userId, phase\)[^]*Poll\(\)/, 'the clock starts when the queue accepted the ticket, before the pairing poll');
   assert.match(body(flowText, 'Matched'), /self:ClearGuardClock\(userId\)/, 'a pairing clears the guard clock');
   const fire = body(flowText, 'GuardFire');
   for (const line of ['[VRF][Guard] ticket claimed by the', '[VRF][Guard] a human match stands; no guard fight', '[VRF][Guard] claim dropped; ticket gone during withdrawal', '[VRF][Guard] human result deferred until the guard claim settles']) {
     assert.ok(fire.includes(line) || flowText.includes(line), `the flow logs ${line}`);
   }
-  assert.match(fire, /ticket\.guarding = true[^]*self:CancelMatching\(ticket\.data\.profile\)/, 'the claim holds the guarding mark while it withdraws from the queue');
+  assert.match(fire, /phase\.guarding = true[^]*self:CancelMatching\(phase\.handoff\.data\.profile\)/, 'the claim holds the guarding mark while it withdraws from the queue');
   const local = source('RootDesk/MyDesk/Matchmaking/MatchQueueLocal.mlua');
   assert.match(body(local, 'Cancel'), /return true/, 'the local queue confirms every cancel (why the deferred-human-result path needs the native service)');
   assert.match(body(local, 'Pairs'), /origin == second\.target and first\.target == second\.origin/, 'tickets pair only in opposite directions');

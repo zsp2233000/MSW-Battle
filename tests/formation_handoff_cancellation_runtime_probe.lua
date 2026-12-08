@@ -9,16 +9,16 @@ local ok, detail = pcall(function()
     assert(isvalid(first) and isvalid(second), 'dedicated players joined')
     local firstId = first.PlayerComponent.UserId
     _MatchFlow:QueueForUser(firstId)
-    local old = _MatchFlow._T.records[firstId]
-    assert(old ~= nil and old.data.state == 'QUEUED', 'first player queued without an opponent')
-    local oldRequest = old.data.requestId
+    local old = _MatchFlow:PlayerFlow(firstId).phase
+    assert(old ~= nil and old.handoff.data.state == 'QUEUED', 'first player queued without an opponent')
+    local oldRequest = old.handoff.data.requestId
     _MatchFlow:CancelForUser(firstId)
     assert(_MatchFlow:StateForUser(firstId) == 'IDLE' and not _MatchFlow:IsFormationLocked(firstId), 'cancel confirmed')
     _MatchFlow:QueueForUser(firstId)
-    local newer = _MatchFlow._T.records[firstId]
-    assert(newer ~= nil and newer.id ~= old.id and newer.data.state == 'QUEUED', 'requeued with a new attempt')
+    local newer = _MatchFlow:PlayerFlow(firstId).phase
+    assert(newer ~= nil and newer.handoff.id ~= old.handoff.id and newer.handoff.data.state == 'QUEUED', 'requeued with a new attempt')
     _MatchFlow:QueueResult(firstId, old, oldRequest, 'MATCHED', '')
-    assert(_MatchFlow._T.records[firstId] == newer and newer.data.state == 'QUEUED', 'old delivery cannot advance the new attempt')
+    assert(_MatchFlow:PlayerFlow(firstId).phase == newer and newer.handoff.data.state == 'QUEUED', 'old delivery cannot advance the new attempt')
     assert(first.CurrentMapName == 'formationlobby' and second.CurrentMapName == 'formationlobby', 'stale delivery does not move either player')
     _MatchFlow:CancelForUser(firstId)
     log('[VRF][HandoffCancellation] PASS pre-pair cancel; requeue intact; stale match delivery ignored')

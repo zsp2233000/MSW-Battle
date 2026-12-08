@@ -119,10 +119,10 @@ test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms
   assert.match(body(src, 'OnEndPlay'), /self:ReclaimSession\(\)/);
 
   const flow = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
-  assert.match(body(flow, 'IsBusyForUser'), /self\._T\.records/);
+  assert.match(body(flow, 'IsBusyForUser'), /state\.phase ~= nil/);
   assert.match(body(flow, 'PlaceAtLogin'), /_TestBattleService:ConsumeLobbyReturn\(userId\)/);
   for (const name of ['Recover', 'RequestStatus', 'ReturnForUser']) {
-    assert.match(body(flow, name), /_RoomService:IsInstanceRoom\(\) and self:MatchMap\(\) == nil/, `${name} ignores non-match instance rooms`);
+    assert.match(body(flow, name), /self:Runtime\(\):IsInstanceRoom\(\) and self:MatchMap\(\) == nil/, `${name} ignores non-match instance rooms`);
   }
   const landing = read('RootDesk/MyDesk/Formations/FactionWarLanding.mlua');
   assert.match(body(landing, 'ResolveTownReturn'), /_FactionWarTownDocument:Landing\(faction, origin, board\)/);

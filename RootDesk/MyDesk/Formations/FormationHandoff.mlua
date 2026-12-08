@@ -72,7 +72,7 @@ script FormationHandoff extends Logic
         end
         if pending ~= nil and previous.pending == pending and (raw or "") == pending.raw then
             self:Adopt(previous, pending)
-                    return { id = previous.attempt, profile = profile, epoch = previous.epoch, data = previous.metadata ~= nil and self:Metadata(previous.metadata) or nil }
+            return { id = previous.attempt, profile = profile, epoch = previous.epoch, data = previous.metadata ~= nil and self:Metadata(previous.metadata) or nil }
         end
         if pending ~= nil and previous.pending == pending and (raw or "") ~= previous.raw then
             previous.pending = nil
@@ -203,17 +203,22 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean Ready(string forUserId, table ticket)
+        -- Commands inspect only a confirmed state. A pending candidate must settle before a different intent can write.
+        if ticket == nil then return false end
+        local ok = self:Reconcile(forUserId, ticket)
+        if not ok then log("[VRF][Handoff] pending unconfirmed") end
+        return ok
+    end
+
+    @ExecSpace("ServerOnly")
     method boolean Transition(string forUserId, table ticket, string target, any apply)
         -- Write from private authority. Explicit failure keeps the last durable state; timeout keeps the requested intent.
+        if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
-        if not self:Current(ticket, record) or record.metadata == nil or record.transfer == nil then return false end
-        if not self:Acquire(forUserId, ticket) then return false end
-        if record.pending ~= nil then
-            local pendingState = record.pending.state
-            if not self:Reconcile(forUserId, ticket) then return false end
-            if pendingState == target then return true end
-        end
+        if record.metadata == nil or record.transfer == nil or not self:Acquire(forUserId, ticket) then return false end
         local source = record.metadata.state
+        if source == target and apply == nil then return true end
         local allowed = {
             RENEWING = { QUEUED = true, QUEUE_ERROR = true },
             QUEUED = { RENEWING = true },
@@ -298,6 +303,7 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method boolean Reserve(string forUserId, table ticket, table request)
         -- Reserve one confirmed roster without accepting caller-authored lifecycle state.
+        if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
         if not self:Current(ticket, record) or record.pending ~= nil or self:IsLocked(ticket.profile) then return false end
         if record.metadata ~= nil and record.metadata.state ~= "RETURNED" and record.metadata.state ~= "CANCELLED" then return false end
@@ -361,9 +367,10 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method boolean Renew(string forUserId, table ticket, string requestId)
         -- Keep the frozen roster and game attempt; only the native queue request changes.
-        if type(requestId) ~= "string" or requestId == "" then return false end
+        if type(requestId) ~= "string" or requestId == "" or not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
-        if not self:Current(ticket, record) or record.metadata == nil then return false end
+        if record.metadata == nil then return false end
+        if record.metadata.state == "QUEUED" and record.metadata.requestId == requestId then return true end
         if record.metadata.state == "RENEWING" then
             if record.metadata.requestId ~= requestId then return false end
             return self:Transition(forUserId, ticket, "QUEUED", nil)
@@ -377,8 +384,9 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method boolean BeginSave(string forUserId, table ticket, any isCurrent)
         -- Mark the matched queue before sealing. This intent does not write storage.
+        if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
-        if not self:Current(ticket, record) or record.metadata == nil then return false end
+        if record.metadata == nil then return false end
         if isCurrent ~= nil and not isCurrent() then return false end
         if record.metadata.state == "SAVING" then
             if not self:Acquire(forUserId, ticket) then return false end
@@ -397,6 +405,7 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method boolean Seal(string forUserId, table ticket, any isCurrent)
         -- Keep the queue-time roster and capture only confirmed content once any in-flight save has settled.
+        if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
         local current = function()
             return self:Current(ticket, record) and (isCurrent == nil or isCurrent())
@@ -431,14 +440,12 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method boolean Commit(string forUserId, table ticket, table matched, number lifetimeSeconds)
         -- Publish the non-cancellable boundary before any write can yield.
+        if type(matched) ~= "table" or type(matched.key) ~= "string" or matched.key == "" or not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
-        if type(matched) ~= "table" or type(matched.key) ~= "string" then return false end
-        if not self:Current(ticket, record) or record.metadata == nil then return false end
-        if record.metadata.state == "SAVING" and not record.sealed then return false end
-        if record.pending ~= nil and not self:Reconcile(forUserId, ticket) then return false end
-        if record.metadata.state == "TRANSFER" and record.metadata.matchKey == matched.key then self:Publish(ticket, record) return true end
+        if record.metadata == nil then return false end
+        if record.metadata.state == "TRANSFER" then return record.metadata.matchKey == matched.key end
         if record.metadata.state == "SAVING" then
-            if type(matched) ~= "table" or type(matched.key) ~= "string" or matched.key == "" then return false end
+            if not record.sealed then return false end
             local metadata = self:Metadata(record.metadata)
             metadata.state = "COMMITTING"
             metadata.match = self:Metadata({ match = matched }).match
@@ -452,7 +459,7 @@ script FormationHandoff extends Logic
             record.pending = { state = "COMMITTING", raw = raw, metadata = metadata, transfer = record.transfer }
             if self:Write(ticket, record, raw, metadata) ~= "OK" then self:Publish(ticket, record) return false end
             self:Publish(ticket, record)
-        elseif record.metadata.state ~= "COMMITTING" then
+        elseif record.metadata.state ~= "COMMITTING" or record.metadata.matchKey ~= matched.key then
             return false
         end
         return self:Transition(forUserId, ticket, "TRANSFER", nil)
@@ -460,9 +467,10 @@ script FormationHandoff extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean MarkWarp(string forUserId, table ticket)
-        -- Persist the one-shot marker without issuing native warp. An uncertain result must not be retried here.
+        -- True grants one dispatch only. Reconciling a previous marker does not grant another dispatch.
+        if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
-        if not self:Current(ticket, record) or record.metadata == nil or record.metadata.state ~= "TRANSFER" then return false end
+        if record.metadata == nil or record.metadata.state ~= "TRANSFER" then return false end
         if record.metadata.warpIssued == true then
             self:Publish(ticket, record)
             return false
@@ -549,7 +557,11 @@ script FormationHandoff extends Logic
         local latest = self:Read(ticket.profile)
         if latest == nil or self._T.records[ticket.profile] ~= record or record.attempt ~= ticket.id then return false end
         ticket.epoch = record.epoch
-        if record.pending == nil then self:Publish(ticket, record) return true end
+        if record.pending == nil then
+            self:Publish(ticket, record)
+            -- A competing write can supersede our candidate; do not let this command proceed on that state.
+            return record.raw == pending.raw
+        end
         if record.pending ~= pending or record.observedRaw ~= record.raw then return false end
         local outcome = self:Write(ticket, record, pending.raw, pending.metadata)
         if outcome ~= "OK" then return false end
@@ -572,11 +584,10 @@ script FormationHandoff extends Logic
     method boolean Close(string forUserId, table ticket, string terminalState)
         -- Keep payload and lock until the terminal write is confirmed, including cleanup retries.
         if terminalState ~= "CANCELLED" and terminalState ~= "RETURNED" then return false end
+        if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
-        if not self:Current(ticket, record) then return false end
-        if record.pending ~= nil and not self:Reconcile(forUserId, ticket) then return false end
         local latest = self:Read(ticket.profile)
-        if latest == nil or latest.id ~= ticket.id then return false end
+        if latest == nil or latest.id ~= ticket.id or self._T.records[ticket.profile] ~= record then return false end
         ticket.epoch = latest.epoch
         self:Publish(ticket, record)
         local state = record.metadata ~= nil and record.metadata.state or ""

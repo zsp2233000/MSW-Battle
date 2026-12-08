@@ -290,14 +290,14 @@ local ok, reason = pcall(function()
         _FactionWarAttack:AttackFor(userId, "gushan")
         assert(await(function() return _MatchFlow:StateForUser(userId) == "QUEUED" end, 100), "A1 is queued")
         assert(_FactionWarAttack:IsEngaged(userId), "a queued player is engaged")
-        assert(_MatchFlow._T.guardTimers[userId] ~= nil, "the guard clock is running")
+        assert(_MatchFlow:PlayerFlow(userId).timers.guard ~= nil, "the guard clock is running")
         assert(options(r1) == "ENGAGED", "the NPC says the player is engaged")
         assert(gate(r1, "nanzih") == "ENGAGED", "the gate tells a queued player to cancel first")
         assert(r1.CurrentMapName == "zuoying", "and A1 is still in Zuoying")
         _MatchFlow:CancelForUser(userId)
         assert(await(function() return _MatchFlow:StateForUser(userId) == "IDLE" end, 100), "cancelled back to idle")
         assert(await(function() return not _FactionWarAttack:IsEngaged(userId) end, 100), "the lock is released")
-        assert(_MatchFlow._T.guardTimers[userId] == nil, "cancelling stops the guard clock")
+        assert(_MatchFlow:PlayerFlow(userId).timers.guard == nil, "cancelling stops the guard clock")
         assert(r1.CurrentMapName == "zuoying", "cancelled in place: nobody walked anywhere")
         assert(options(r1) == "READY", "the next attack can start at once")
         row("CANCEL", "A1", "queue, gate says cancel first, cancel in place", "-", "gushan=20", "B", "zuoying", "-")
@@ -316,8 +316,8 @@ local ok, reason = pcall(function()
         assert(await(function() return _MatchFlow:StateForUser(idB2) == "QUEUED" end, 100), "B2 waits in the queue")
         local key = ""
         assert(await(function()
-            local ticket = _MatchFlow._T.records[idR1]
-            key = ticket ~= nil and ticket.data ~= nil and ticket.data.matchKey or ""
+            local ticket = _MatchFlow:PlayerFlow(idR1).phase
+            key = ticket ~= nil and ticket.handoff.data ~= nil and ticket.handoff.data.matchKey or ""
             return key ~= ""
         end, 300), "the pair is sealed")
         -- B4 really leaves while standing in Gushan; it logs in again after the town has fallen.

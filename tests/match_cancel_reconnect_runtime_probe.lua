@@ -43,9 +43,9 @@ local ok, detail = pcall(function()
     wait(1) -- Let the post-cleanup recovery read settle before the next case.
 
     -- Server-side cancel with no live record reads the durable ticket and must still release its own lock.
-    _MatchFlow._T.records[userId] = nil
+    _MatchFlow:PlayerFlow(userId).phase = nil
     _MatchFlow:CancelForUser(userId)
-    assert(_MatchFlow._T.busy[userId] == nil, 'cancel of a durable-only ticket strands busy')
+    assert(_MatchFlow:PlayerFlow(userId).busy == nil, 'cancel of a durable-only ticket strands busy')
     log('[VRF][Reconnect52] PASS DURABLE cancel releases busy')
 
     -- Reconnected while the failing cancellation is in flight: the queue stays live and locked, and a retry can finish it.
@@ -77,7 +77,7 @@ local ok, detail = pcall(function()
 end)
 _MatchFaults:ConfigureCancel(0, 0)
 if not ok then log('[VRF][Reconnect52] FAIL ' .. tostring(detail)) end
-if userId ~= nil then _MatchFlow._T.offline[userId] = nil _MatchFlow._T.busy[userId] = nil _MatchFlow._T.records[userId] = nil end
+if userId ~= nil then _MatchFlow:PlayerFlow(userId).offline = nil _MatchFlow:PlayerFlow(userId).busy = nil _MatchFlow:PlayerFlow(userId).phase = nil end
 _FormationService.StorageKey, _FormationHandoff.StorageKey = previousKey, previousTransfer
 local session = userId ~= nil and _FormationService:GetSession(userId) or nil
 if session ~= nil then
