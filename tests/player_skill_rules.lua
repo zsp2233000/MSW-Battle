@@ -130,7 +130,21 @@ local awayParticipant = { profile = "away", side = "ENEMY" }
 
 -- A small battlefield of the shape the caster needs: its living units and the damage it is handed.
 local function battlefield(catalog)
-    local world = { active = true, units = {}, casts = {}, sounds = {} }
+    local world = { active = true, units = {}, casts = {}, sounds = {}, pointEffects = {}, SessionGeneration = 7 }
+    local view = {}
+    world.entity = { GetComponent = function(_, name) if name == "script.BattleView" then return view end end }
+    function view:PlayCastEffect(profile, ruid, offsetX, offsetY, generation)
+        assert(generation == world.SessionGeneration, "cast effect carries the round identity")
+        table.insert(world.casts, { profile = profile, ruid = ruid })
+    end
+    function view:PlayPointEffect(x, y, ruid, offsetX, offsetY, generation)
+        assert(generation == world.SessionGeneration, "point effect carries the round identity")
+        table.insert(world.pointEffects, { x = x, y = y, ruid = ruid, offsetX = offsetX, offsetY = offsetY })
+    end
+    function view:PlayCastSound(profile, ruid, generation)
+        assert(generation == world.SessionGeneration, "cast sound carries the round identity")
+        table.insert(world.sounds, { profile = profile, ruid = ruid })
+    end
     function world:IsBattleActive() return self.active end
     function world:GetLivingUnits(faction)
         local living = {}
@@ -141,24 +155,22 @@ local function battlefield(catalog)
         target.hp = math.max(0, target.hp - skill.Damage)
         target.effects = (target.effects or 0) + (playEffectOnTarget and skill.HitEffectRUID ~= "" and 1 or 0)
     end
-    function world:PlaySkillCastEffect(profile, effectRUID, offsetX, offsetY) table.insert(self.casts, { profile = profile, ruid = effectRUID }) end
-    function world:PlaySkillPreHitEffect(target, effectRUID) target.pre = (target.pre or 0) + 1; target.preRuid = effectRUID end
-    -- A point skill's centre is judged by the session's one placement rule; the fake blocks whatever a test says is blocked. Its effects play at the point.
-    world.pointEffects = {}
+    -- A point skill's centre is judged by the session's one placement rule; the fake blocks whatever a test says is blocked.
     function world:CheckSkillPoint(x, y)
         if self.blocked ~= nil and self.blocked(x, y) then return "BLOCKED" end
         return ""
     end
-    function world:PlaySkillPointEffect(x, y, effectRUID, offsetX, offsetY) table.insert(self.pointEffects, { x = x, y = y, ruid = effectRUID, offsetX = offsetX, offsetY = offsetY }) end
     world.published = {}
     function world:PublishSkillState(profile, text) table.insert(self.published, { profile = profile, text = text }) end
-    function world:PlaySkillCastSound(profile, soundRUID) table.insert(self.sounds, { profile = profile, ruid = soundRUID }) end
     function world:add(name, faction, hp, x, y)
         local unit = { name = name, faction = faction, hp = hp or 100, TransformComponent = { WorldPosition = { x = x or 0, y = y or 0 } } }
+        local presentation = { PlayHitEffect = function(_, ruid) unit.pre = (unit.pre or 0) + 1; unit.preRuid = ruid end }
+        function unit:GetComponent(name) if name == "script.BattleHitEffectPresentation" then return presentation end end
         table.insert(self.units, unit)
         return unit
     end
     local caster = instance(_PlayerSkillCaster)
+    caster.Entity = world.entity
     caster:Configure(catalog, world)
     return world, caster
 end
@@ -437,7 +449,7 @@ do
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 100, 3, 1)
     local lines = {}
-    for line in string.gmatch(_PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition, "[^\n]+") do table.insert(lines, line) end
+    for line in string.gmatch(caster:BuildSkillBar().definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[2], -12) == "\t1\tPOINT\t1.6", "the point skill is shown as castable, as one that aims, with its radius in world units: " .. tostring(lines[2]))
     local noCentre = caster:CastForParticipant(homeParticipant, 4, nil)
     check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "a point skill pressed without a centre asks for one: " .. tostring(noCentre.reason))
@@ -591,7 +603,7 @@ do
     local catalog = slotOneCatalog()
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 1000)
-    local definition = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition
+    local definition = caster:BuildSkillBar().definition
     local slot1 = SHIPPED.rows[1]
     check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1\tFIELD\t0", "the definition lists slot, name, icon, uses a match, whether the skill can be cast, what it aims at and its radius: " .. definition)
     check(caster:GetStatus("home", 1).usesLeft == 2, "a fresh player has two uses")
@@ -626,7 +638,7 @@ do
         caster:Advance(1 / 60)
     end
     check(#world.published == 2 and world.published[2].profile == "home", "a drift of seconds publishes the corrected state once")
-    local definition = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition
+    local definition = caster:BuildSkillBar().definition
     local text = world.published[2].text
     check(projectSkillBar(definition, "", text, 1015)[1].status == "COOLDOWN"
         and projectSkillBar(definition, "", text, 1016)[1].status == "READY", "resync moves the deadline by two seconds")
@@ -685,7 +697,7 @@ do
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
     local _, caster = battlefield(catalog)
     local lines = {}
-    for line in string.gmatch(_PlayerSkillSlotSnapshot:EncodeBar(catalog, caster).definition, "[^\n]+") do table.insert(lines, line) end
+    for line in string.gmatch(caster:BuildSkillBar().definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[1], -10) == "\t1\tFIELD\t0" and string.sub(lines[2], -12) == "\t1\tPOINT\t1.4", "the built skills are castable, the point stun among them (#139): " .. tostring(lines[2]))
     check(string.sub(lines[3], -12) == "\t1\tPOINT\t1.4", "so is the point knockback (#140): " .. tostring(lines[3]))
     check(string.sub(lines[4], -10) == "\t0\tFIELD\t0", "a field knockback, not built, is not: " .. tostring(lines[4]))
@@ -695,6 +707,39 @@ do
     check(lined:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { DisplayName = "a\nb" }) })) == false, "and so would a line break")
     local iconed = instance(_PlayerSkillCatalog)
     check(iconed:LoadFrom(dataset(SHIPPED.columns, { copyRow(base, { IconRUID = "a\tb" }) })) == false, "or an icon with one")
+end
+
+-- Wire contract: exact legacy-compatible bytes and decoding through the same module.
+do
+    local codec = _SkillWireCodec
+    local bar = codec:EncodeBar({
+        { slot = 1, name = "", icon = "", maxUses = 2, castable = true, aims = false, radius = 0,
+            detail = { damage = 20, cooldown = 14, controlType = "NONE", primary = 0, secondary = 0 } },
+        { slot = 4, name = "緩速", icon = "icon", maxUses = 3, castable = false, aims = true, radius = 1.6,
+            detail = { damage = 10, cooldown = 8, controlType = "SLOW", primary = 0.3, secondary = 2.5 } },
+    })
+    local state = codec:EncodeState({
+        { slot = 1, usesLeft = 1, readyAt = 1014.125, cooldownDuration = 14, cooldownSource = "SKILL" },
+        { slot = 4, usesLeft = 3, readyAt = 1001, cooldownDuration = 1, cooldownSource = "SHARED" },
+    })
+    check(bar.definition == "1\t\t\t2\t1\tFIELD\t0\n4\t緩速\ticon\t3\t0\tPOINT\t1.6", "definition bytes do not change")
+    check(bar.details == "1\t20\t14\tNONE\t0\t0\n4\t10\t8\tSLOW\t0.3\t2.5", "tooltip bytes do not change")
+    check(state == "1\t1\t1014.125\n4\t3\t1001.000\nD\t1\t14\tSKILL\nD\t4\t1\tSHARED", "state order and precision do not change")
+    local slots = codec:Decode(bar.definition, bar.details, state)
+    check(slots[1].name == "" and slots[1].icon == "" and slots[1].maxUses == 2 and slots[1].castable and not slots[1].aims,
+        "blank cells and definition flags round-trip")
+    check(slots[2] == nil and slots[4].name == "緩速" and slots[4].icon == "icon" and not slots[4].castable and slots[4].aims and slots[4].radius == 1.6,
+        "holes, Unicode, and point definitions round-trip")
+    local detail = slots[4].detail
+    check(detail.damage == 10 and detail.cooldown == 8 and detail.controlType == "SLOW" and detail.primary == 0.3 and detail.secondary == 2.5,
+        "tooltip values round-trip")
+    check(slots[1].usesLeft == 1 and slots[1].readyAt == 1014.125 and slots[1].cooldownDuration == 14 and slots[1].cooldownSource == "SKILL",
+        "individual cooldown round-trips")
+    check(slots[4].readyAt == 1001 and slots[4].cooldownDuration == 1 and slots[4].cooldownSource == "SHARED",
+        "shared cooldown round-trips")
+    local old = codec:Decode("1\t舊技能\t\t2\t1", "", "D\t1\t14\n1\t0\t1025")
+    check(old[1].usesLeft == 0 and old[1].readyAt == 1025 and old[1].cooldownDuration == 14 and old[1].cooldownSource == nil,
+        "legacy snapshot retains its duration without inventing a cooldown cause")
 end
 
 -- BAR VIEW: one slot as the client shows it, from the published texts and the server clock.

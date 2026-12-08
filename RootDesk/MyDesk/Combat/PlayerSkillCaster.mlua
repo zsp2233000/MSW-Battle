@@ -83,17 +83,61 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method table BuildSkillBar()
+        -- Project the catalog and supported skill combinations into static HUD facts.
+        local catalog, rows = self._T.catalog, {}
+        for slot = 1, catalog.MaxSlot do
+            local skill = catalog:GetSkillBySlot(slot)
+            if skill ~= nil then
+                local primary, secondary = 0, 0
+                if skill.ControlType == "STUN" then
+                    primary = skill.StunSeconds or 0
+                elseif skill.ControlType == "KNOCKBACK" then
+                    primary = skill.KnockbackDistance or 0
+                elseif skill.ControlType == "SLOW" then
+                    primary, secondary = skill.SlowRatio or 0, skill.SlowSeconds or 0
+                end
+                table.insert(rows, { slot = slot, name = skill.DisplayName, icon = skill.IconRUID, maxUses = skill.UsesPerMatch,
+                    castable = self:IsCastable(skill), aims = skill.TargetType == "POINT", radius = skill.Radius,
+                    detail = { damage = skill.Damage, cooldown = skill.CooldownSeconds,
+                        controlType = skill.ControlType, primary = primary, secondary = secondary } })
+            end
+        end
+        local bar = _SkillWireCodec:EncodeBar(rows)
+        log("[VRF][PlayerSkill] BAR slots=" .. tostring(#rows))
+        return bar
+    end
+
+    @ExecSpace("ServerOnly")
     method table CaptureSlotState(string profile)
-        -- Give the snapshot module authoritative uses and waits without handing it the casting rules.
-        local statuses = {}
+        -- Translate battle-clock waits to server deadlines; individual cooldown wins a tie.
+        local now = _UtilLogic.ServerElapsedSeconds
+        local snapshot = {}
         for slot = 1, self._T.catalog.MaxSlot do
             local status = self:GetStatus(profile, slot)
             if status ~= nil then
-                status.slot = slot
-                table.insert(statuses, status)
+                local sharedEndsLast = status.sharedRemaining > status.cooldownRemaining
+                local remaining = sharedEndsLast and status.sharedRemaining or status.cooldownRemaining
+                local duration = sharedEndsLast and self.SharedCooldownSeconds or status.cooldownDuration
+                table.insert(snapshot, { slot = slot, usesLeft = status.usesLeft,
+                    readyAt = remaining > 0 and now + remaining or 0,
+                    cooldownDuration = remaining > 0 and duration or 0,
+                    cooldownSource = remaining > 0 and (sharedEndsLast and "SHARED" or "SKILL") or "" })
             end
         end
-        return _PlayerSkillSlotSnapshot:Capture(statuses, self.SharedCooldownSeconds, _UtilLogic.ServerElapsedSeconds)
+        return snapshot
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean HasSlotDrift(table current, table published)
+        -- Republish changes in cooldown kind, even if the deadline is within tolerance.
+        if #current ~= #published then return true end
+        for index, row in ipairs(current) do
+            local old = published[index]
+            if old.slot ~= row.slot or old.usesLeft ~= row.usesLeft or old.cooldownDuration ~= row.cooldownDuration
+                or old.cooldownSource ~= row.cooldownSource or math.abs(old.readyAt - row.readyAt) > self.ResyncTolerance then return true end
+        end
+        return false
     end
 
     @ExecSpace("ServerOnly")
@@ -101,7 +145,7 @@ script PlayerSkillCaster extends Component
         -- Send the complete snapshot together, and retain the facts for later drift checks.
         local player = self:EnsurePlayerState(profile)
         local snapshot = self:CaptureSlotState(profile)
-        local text = _PlayerSkillSlotSnapshot:EncodeState(snapshot)
+        local text = _SkillWireCodec:EncodeState(snapshot)
         player.published = snapshot
         self._T.session:PublishSkillState(profile, text)
         log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
@@ -111,9 +155,26 @@ script PlayerSkillCaster extends Component
     method void Resync()
         -- A stalled or uneven battle step can move the wall-clock deadline relative to its last publication.
         for profile, player in pairs(self._T.players) do
-            if player.published ~= nil and _PlayerSkillSlotSnapshot:HasDrift(self:CaptureSlotState(profile), player.published, self.ResyncTolerance) then
+            if player.published ~= nil and self:HasSlotDrift(self:CaptureSlotState(profile), player.published) then
+                log("[VRF][PlayerSkill] RESYNC profile=" .. profile)
                 self:PublishState(profile)
             end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method any FindBattleView()
+        -- The caster and its view share the battle entity; headless battles can still resolve skills.
+        if not isvalid(self.Entity) then return nil end
+        return self.Entity:GetComponent("script.BattleView")
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ShowPointEffect(table point, string effectRUID, number offsetX, number offsetY)
+        -- Start and impact cues use the same point and GM round identity.
+        local view = self:FindBattleView()
+        if isvalid(view) then
+            view:PlayPointEffect(point.x, point.y, effectRUID, offsetX or 0, offsetY or 0, self._T.session.SessionGeneration)
         end
     end
 
@@ -154,11 +215,15 @@ script PlayerSkillCaster extends Component
         local pendingCast = { skill = skill, side = side, castAt = self._T.clock, hitAt = hitAt, sequence = self._T.sequence, point = point }
         if skill.PreHitEffectRUID ~= "" then pendingCast.preHitAt = startAt end
         self._T.pending[self._T.sequence] = pendingCast
-        if skill.CastEffectRUID ~= "" then
-            session:PlaySkillCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY)
+        local view = nil
+        if skill.CastEffectRUID ~= "" or skill.CastSoundRUID ~= "" then view = self:FindBattleView() end
+        if skill.CastEffectRUID ~= "" and isvalid(view) then
+            view:PlayCastEffect(profile, skill.CastEffectRUID, skill.CastEffectOffsetX, skill.CastEffectOffsetY, session.SessionGeneration)
         end
         if pendingCast.preHitAt ~= nil and skill.PreHitStartDelaySeconds == 0 then self:StartPreHitEffect(pendingCast) end
-        if skill.CastSoundRUID ~= "" then session:PlaySkillCastSound(profile, skill.CastSoundRUID) end
+        if skill.CastSoundRUID ~= "" and isvalid(view) then
+            view:PlayCastSound(profile, skill.CastSoundRUID, session.SessionGeneration)
+        end
         -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
         self:PublishState(profile)
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
@@ -175,10 +240,13 @@ script PlayerSkillCaster extends Component
         local skill = pendingCast.skill
         local point = pendingCast.point
         if point ~= nil then
-            session:PlaySkillPointEffect(point.x, point.y, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+            self:ShowPointEffect(point, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
         else
             for _, target in ipairs(session:GetLivingUnits(pendingCast.side == "PLAYER" and "ENEMY" or "PLAYER")) do
-                session:PlaySkillPreHitEffect(target, skill.PreHitEffectRUID, skill.PreHitEffectOffsetX, skill.PreHitEffectOffsetY)
+                local presentation = isvalid(target) and target:GetComponent("script.BattleHitEffectPresentation") or nil
+                if isvalid(presentation) then
+                    presentation:PlayHitEffect(skill.PreHitEffectRUID, skill.PreHitEffectOffsetX or 0, skill.PreHitEffectOffsetY or 0)
+                end
             end
         end
         log("[VRF][PlayerSkill] PRE_HIT skill=" .. skill.SkillId .. " castAt=" .. tostring(pendingCast.castAt)
@@ -251,8 +319,7 @@ script PlayerSkillCaster extends Component
             end
         end
         if pendingCast.point ~= nil and pendingCast.skill.HitEffectRUID ~= "" then
-            session:PlaySkillPointEffect(pendingCast.point.x, pendingCast.point.y, pendingCast.skill.HitEffectRUID,
-                pendingCast.skill.HitEffectOffsetX, pendingCast.skill.HitEffectOffsetY)
+            self:ShowPointEffect(point, skill.HitEffectRUID, skill.HitEffectOffsetX, skill.HitEffectOffsetY)
         end
         log("[VRF][PlayerSkill] HIT skill=" .. pendingCast.skill.SkillId .. " side=" .. pendingCast.side .. " castAt=" .. tostring(pendingCast.castAt) .. " hitAt=" .. tostring(pendingCast.hitAt)
             .. " clock=" .. tostring(self._T.clock) .. " damage=" .. tostring(pendingCast.skill.Damage) .. " targets=" .. tostring(hit)

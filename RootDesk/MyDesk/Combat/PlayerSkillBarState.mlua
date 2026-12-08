@@ -118,7 +118,7 @@ script PlayerSkillBarState extends Logic
         end
         if battle ~= nil and (self._T.slots == nil or previous.definition ~= battle.definition
             or previous.details ~= battle.details or previous.state ~= battle.state) then
-            self._T.slots = self:Decode(battle.definition, battle.details, battle.state)
+            self._T.slots = _SkillWireCodec:Decode(battle.definition, battle.details, battle.state)
             log("[VRF][PlayerSkillInput] bar snapshot match=" .. battle.matchKey)
         end
         self._T.battle = battle
@@ -163,53 +163,6 @@ script PlayerSkillBarState extends Logic
         local x = battle.toFieldX(shownX)
         local reason = battle.session:CheckSkillPoint(x, shownY)
         return { shown = true, valid = reason == "", reason = reason, x = x, y = shownY, shownX = shownX, shownY = shownY }
-    end
-
-    @ExecSpace("ClientOnly")
-    method table SplitCells(string line)
-        -- Preserve blank names and icons; tabs always separate literal fields.
-        local cells = {}
-        for cell in string.gmatch(line .. "\t", "([^\t]*)\t") do table.insert(cells, cell) end
-        return cells
-    end
-
-    @ExecSpace("ClientOnly")
-    method table Decode(string definitionText, string detailsText, string stateText)
-        -- Combine the replicated fields by slot. Older state carries no known cause, regardless of its duration.
-        local skills = {}
-        for line in string.gmatch(definitionText or "", "[^\n]+") do
-            local cells = self:SplitCells(line)
-            local slot, maxUses = tonumber(cells[1]), tonumber(cells[4])
-            if slot ~= nil and maxUses ~= nil then
-                skills[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1",
-                    aims = cells[6] == "POINT", radius = tonumber(cells[7]) or 0 }
-            end
-        end
-        for line in string.gmatch(detailsText or "", "[^\n]+") do
-            local cells = self:SplitCells(line)
-            local skill = skills[tonumber(cells[1])]
-            local damage, cooldown = tonumber(cells[2]), tonumber(cells[3])
-            if skill ~= nil and damage ~= nil and cooldown ~= nil then
-                skill.detail = { damage = damage, cooldown = cooldown, controlType = cells[4] or "NONE",
-                    primary = tonumber(cells[5]) or 0, secondary = tonumber(cells[6]) or 0 }
-            end
-        end
-        for line in string.gmatch(stateText or "", "[^\n]+") do
-            local cells = self:SplitCells(line)
-            if cells[1] == "D" then
-                local skill = skills[tonumber(cells[2])]
-                if skill ~= nil then
-                    skill.cooldownDuration = tonumber(cells[3]) or 0
-                    local source = cells[4]
-                    if source == "SHARED" or source == "SKILL" then skill.cooldownSource = source end
-                end
-            else
-                local skill = skills[tonumber(cells[1])]
-                local usesLeft, readyAt = tonumber(cells[2]), tonumber(cells[3])
-                if skill ~= nil and usesLeft ~= nil and readyAt ~= nil then skill.usesLeft, skill.readyAt = usesLeft, readyAt end
-            end
-        end
-        return skills
     end
 
     @ExecSpace("ClientOnly")

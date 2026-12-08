@@ -376,6 +376,9 @@ do
         return match, avatars
     end
     local function lastEffect() return played[#played] end
+    local function castEffect(match, profile, ruid, x, y)
+        match.map:GetComponent("script.BattleView"):PlayCastEffect(profile, ruid, x, y, match.session.SessionGeneration)
+    end
 
     -- The home player's view: its own avatar on the left, the opponent's mirrored to the right.
     local match, avatars = view("home", -6.5, 7.5)
@@ -385,27 +388,27 @@ do
     check(lastEffect().scale.x == 1 and lastEffect().scale.y == 1 and lastEffect().loop == false, "upright, full size, once: an avatar drawn mirrored cannot flip it")
     check(match.session:TryCastPlayerSkillForUser("u-home", 1).accepted == false and #played == 1, "a refused press plays no effect")
     check(match.session:TryCastPlayerSkillForUser("u-away", 1).accepted == true and lastEffect().entity == avatars[2].entity and lastEffect().x == 7.5, "the opponent's cast shows on the opponent's avatar")
-    match.session:PlaySkillCastEffect("home", castRuid, 0.4, 0.3)
+    castEffect(match, "home", castRuid, 0.4, 0.3)
     check(math.abs(lastEffect().x - (-6.1)) < 0.0001 and math.abs(lastEffect().y - 4.5) < 0.0001, "a registered offset moves it to the right and up for the unmirrored viewer")
-    match.session:PlaySkillCastEffect("away", castRuid, 0.4, 0.3)
+    castEffect(match, "away", castRuid, 0.4, 0.3)
     check(math.abs(lastEffect().x - 7.9) < 0.0001, "and for the opponent's avatar too")
 
     -- The away player's view of the same match: the field is mirrored, so the avatars swap sides and an offset runs the other way.
     local mirrored, mirroredAvatars = view("away", 7.5, -6.5)
     played = {}
-    mirrored.session:PlaySkillCastEffect("home", castRuid, 0.4, 0.3)
+    castEffect(mirrored, "home", castRuid, 0.4, 0.3)
     check(lastEffect().entity == mirroredAvatars[1].entity and math.abs(lastEffect().x - 7.1) < 0.0001, "the mirrored viewer sees the home avatar on the right and the offset mirrored")
-    mirrored.session:PlaySkillCastEffect("away", castRuid, 0.4, 0.3)
+    castEffect(mirrored, "away", castRuid, 0.4, 0.3)
     check(lastEffect().entity == mirroredAvatars[2].entity and math.abs(lastEffect().x - (-6.9)) < 0.0001, "and its own avatar on the left with the offset mirrored")
 
     -- A spectator, a blank RUID and a stranger's profile play nothing.
     local watching = view("spectator", -6.5, 7.5)
     played = {}
-    watching.session:PlaySkillCastEffect("home", castRuid, 0, 0)
+    castEffect(watching, "home", castRuid, 0, 0)
     check(#played == 0, "a spectator is on neither side and sees no cast effect")
     local own = view("home", -6.5, 7.5)
-    own.session:PlaySkillCastEffect("home", "", 0, 0)
-    own.session:PlaySkillCastEffect("someone-else", castRuid, 0, 0)
+    castEffect(own, "home", "", 0, 0)
+    castEffect(own, "someone-else", castRuid, 0, 0)
     check(#played == 0, "a blank RUID and a profile that is not a side play nothing")
     _DataService = skillDatasets
 end
@@ -427,18 +430,21 @@ do
         _UserService.LocalPlayer = viewerProfile == "home" and home or (viewerProfile == "away" and away or spectator)
         return match
     end
+    local function castSound(match, profile, ruid)
+        match.map:GetComponent("script.BattleView"):PlayCastSound(profile, ruid, match.session.SessionGeneration)
+    end
     local match = sounds("home", -6.5, 7.5)
-    match.session:PlaySkillCastSound("home", soundRuid)
+    castSound(match, "home", soundRuid)
     check(#heard == 1 and heard[1].ruid == soundRuid and heard[1].x == -6.5 and heard[1].listener ~= nil, "the home viewer hears the home cast at the home avatar")
-    match.session:PlaySkillCastSound("away", soundRuid)
+    castSound(match, "away", soundRuid)
     check(#heard == 2 and heard[2].x == 7.5, "and the opponent's at the opponent's avatar")
     heard = {}
-    sounds("away", 7.5, -6.5).session:PlaySkillCastSound("home", soundRuid)
+    castSound(sounds("away", 7.5, -6.5), "home", soundRuid)
     check(#heard == 1 and heard[1].x == 7.5, "the mirrored viewer hears it where it sees the avatar")
     heard = {}
-    sounds("spectator", -6.5, 7.5).session:PlaySkillCastSound("home", soundRuid)
-    sounds("home", -6.5, 7.5).session:PlaySkillCastSound("home", "")
-    sounds("home", -6.5, 7.5).session:PlaySkillCastSound("someone-else", soundRuid)
+    castSound(sounds("spectator", -6.5, 7.5), "home", soundRuid)
+    castSound(sounds("home", -6.5, 7.5), "home", "")
+    castSound(sounds("home", -6.5, 7.5), "someone-else", soundRuid)
     check(#heard == 0, "a spectator, a blank RUID and a profile that is not a side hear nothing")
 end
 
@@ -667,6 +673,18 @@ do
     check(battle.Phase == 'RESULT', 'another GM cannot replay the result')
     command('REPLAY')
     check(battle:IsBattleActive() and battle.SessionGeneration > resultGeneration, 'replay starts a new round directly')
+    local shown = instance(_BattleView, map)
+    map.components['script.BattleView'] = shown
+    local oldEffectService, played = _EffectService, {}
+    _EffectService = {
+        PlayEffect = function(_, ruid) table.insert(played, ruid) return #played end,
+        RemoveEffect = function() end,
+    }
+    shown:PlayPointEffect(6, 0, 'old-round', 0, 0, resultGeneration)
+    shown:PlayPointEffect(6, 0, 'new-round', 0, 0, battle.SessionGeneration)
+    check(#played == 1 and played[1] == 'new-round', 'an old multicast point effect cannot appear in the replay')
+    _EffectService = oldEffectService
+    map.components['script.BattleView'] = nil
     local left, right = checkFresh(-6)
     field('gm-user', resultGeneration)
     check(battle.HomeSkillState == '', 'an old cast request cannot spend a new round use')
@@ -1261,14 +1279,17 @@ do
         return match
     end
     local function last() return played[#played] end
-    viewer("home").session:PlaySkillPointEffect(3, 1, ruid, 0.4, 0.3)
+    local function pointEffect(match, x, y, ruid, offsetX, offsetY)
+        match.map:GetComponent("script.BattleView"):PlayPointEffect(x, y, ruid, offsetX, offsetY, match.session.SessionGeneration)
+    end
+    pointEffect(viewer("home"), 3, 1, ruid, 0.4, 0.3)
     check(#played == 1 and last().ruid == ruid and math.abs(last().x - 3.4) < 0.0001 and math.abs(last().y - 1.3) < 0.0001, "the home viewer sees it at the point, the offset to the right and up")
     check(last().scale.x == 1 and last().scale.y == 1 and last().loop == false, "upright, full size, once")
-    viewer("away").session:PlaySkillPointEffect(3, 1, ruid, 0.4, 0.3)
+    pointEffect(viewer("away"), 3, 1, ruid, 0.4, 0.3)
     check(math.abs(last().x - (-2.4)) < 0.0001 and math.abs(last().y - 1.3) < 0.0001, "the away viewer sees the field mirrored: the point at 1 - x and the offset turned with it")
     played = {}
-    viewer("spectator").session:PlaySkillPointEffect(3, 1, ruid, 0, 0)
-    viewer("home").session:PlaySkillPointEffect(3, 1, "", 0, 0)
+    pointEffect(viewer("spectator"), 3, 1, ruid, 0, 0)
+    pointEffect(viewer("home"), 3, 1, "", 0, 0)
     check(#played == 0, "a spectator and a blank RUID play nothing")
 end
 

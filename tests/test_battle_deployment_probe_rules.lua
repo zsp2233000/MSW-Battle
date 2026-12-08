@@ -554,8 +554,8 @@ do
         [1] = { status = "READY", count = "2", cooldownSource = "" },
         [4] = { status = "READY", count = "3", cooldownSource = "" },
     }
+    _SkillWireCodec = { Decode = function() return slotStates end }
     _PlayerSkillBarState = {
-        Decode = function() return slotStates end,
         SlotView = function(_, _, slot) return slotStates[slot] end,
     }
     h.battle.SkillBarDefinition = "DEF"
@@ -647,8 +647,8 @@ do
             [2] = { status = "READY", count = "2" },
         }
         _UtilLogic = { ServerElapsedSeconds = 100, ElapsedSeconds = 10 }
+        _SkillWireCodec = { Decode = function() return slotStates end }
         _PlayerSkillBarState = {
-            Decode = function() return slotStates end,
             SlotView = function(_, _, slot) return slotStates[slot] end,
         }
         _PlayerSkillInput = {

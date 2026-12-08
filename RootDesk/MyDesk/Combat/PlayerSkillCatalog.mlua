@@ -104,7 +104,7 @@ script PlayerSkillCatalog extends Component
 
         -- Name and art belong to the designer: blank never changes damage or cooldown.
         profile.DisplayName = row:GetItem("DisplayName") or ""
-        if not _PlayerSkillSlotSnapshot:CanEncodeLabel(profile.DisplayName) then
+        if not _SkillWireCodec:CanEncodeLabel(profile.DisplayName) then
             self:SetError("invalid value DisplayName for " .. skillId)
         end
         self:ReadRUID(row, "IconRUID", skillId, nil, profile)

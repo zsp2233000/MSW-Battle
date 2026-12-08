@@ -60,7 +60,7 @@ local ok, detail = pcall(function()
     end
     local function slot(slot)
         local profile = player.PlayerComponent.ProfileCode
-        local snapshot = _PlayerSkillBarState:Decode(battle.SkillBarDefinition, battle.SkillBarDetails, battle:SkillStateForProfile(profile))
+        local snapshot = _SkillWireCodec:Decode(battle.SkillBarDefinition, battle.SkillBarDetails, battle:SkillStateForProfile(profile))
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
     local function started(generation)

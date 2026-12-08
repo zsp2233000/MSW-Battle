@@ -1,0 +1,79 @@
+@Logic
+script SkillWireCodec extends Logic
+
+    method boolean CanEncodeLabel(string label)
+        -- Empty labels are valid; cells cannot contain wire separators.
+        return string.find(label, "[\t\r\n]") == nil
+    end
+
+    method table EncodeBar(table rows)
+        -- Serialize ordered slot definitions and tooltip details without consulting battle rules.
+        local definitions, details = {}, {}
+        for _, row in ipairs(rows) do
+            table.insert(definitions, string.format("%d\t%s\t%s\t%d\t%d\t%s\t%g", row.slot, row.name, row.icon,
+                row.maxUses, row.castable and 1 or 0, row.aims and "POINT" or "FIELD", row.radius))
+            local detail = row.detail
+            table.insert(details, string.format("%d\t%d\t%g\t%s\t%g\t%g",
+                row.slot, detail.damage, detail.cooldown, detail.controlType, detail.primary, detail.secondary))
+        end
+        return { definition = table.concat(definitions, "\n"), details = table.concat(details, "\n") }
+    end
+
+    method string EncodeState(table snapshot)
+        -- Keep the legacy three-column state and optional D rows; the fourth D cell carries the cause.
+        local lines, cooldowns = {}, {}
+        for _, row in ipairs(snapshot) do
+            table.insert(lines, string.format("%d\t%d\t%.3f", row.slot, row.usesLeft, row.readyAt))
+            if row.cooldownSource ~= "" then
+                table.insert(cooldowns, string.format("D\t%d\t%g\t%s", row.slot, row.cooldownDuration, row.cooldownSource))
+            end
+        end
+        for _, line in ipairs(cooldowns) do table.insert(lines, line) end
+        return table.concat(lines, "\n")
+    end
+
+    method table SplitCells(string line)
+        -- Preserve blank names and icons; tabs always separate literal fields.
+        local cells = {}
+        for cell in string.gmatch(line .. "\t", "([^\t]*)\t") do table.insert(cells, cell) end
+        return cells
+    end
+
+    method table Decode(string definitionText, string detailsText, string stateText)
+        -- Combine the replicated fields by slot. Older state carries no known cause, regardless of its duration.
+        local skills = {}
+        for line in string.gmatch(definitionText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            local slot, maxUses = tonumber(cells[1]), tonumber(cells[4])
+            if slot ~= nil and maxUses ~= nil then
+                skills[slot] = { name = cells[2], icon = cells[3], maxUses = maxUses, castable = cells[5] == "1",
+                    aims = cells[6] == "POINT", radius = tonumber(cells[7]) or 0 }
+            end
+        end
+        for line in string.gmatch(detailsText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            local skill = skills[tonumber(cells[1])]
+            local damage, cooldown = tonumber(cells[2]), tonumber(cells[3])
+            if skill ~= nil and damage ~= nil and cooldown ~= nil then
+                skill.detail = { damage = damage, cooldown = cooldown, controlType = cells[4] or "NONE",
+                    primary = tonumber(cells[5]) or 0, secondary = tonumber(cells[6]) or 0 }
+            end
+        end
+        for line in string.gmatch(stateText or "", "[^\n]+") do
+            local cells = self:SplitCells(line)
+            if cells[1] == "D" then
+                local skill = skills[tonumber(cells[2])]
+                if skill ~= nil then
+                    skill.cooldownDuration = tonumber(cells[3]) or 0
+                    local source = cells[4]
+                    if source == "SHARED" or source == "SKILL" then skill.cooldownSource = source end
+                end
+            else
+                local skill = skills[tonumber(cells[1])]
+                local usesLeft, readyAt = tonumber(cells[2]), tonumber(cells[3])
+                if skill ~= nil and usesLeft ~= nil and readyAt ~= nil then skill.usesLeft, skill.readyAt = usesLeft, readyAt end
+            end
+        end
+        return skills
+    end
+end

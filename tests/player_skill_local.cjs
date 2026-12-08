@@ -5,4 +5,4 @@
 // drives the same entry in a real match, and player_skill_session_local.cjs runs the production BattleSession around it.
 const { chunk } = require('./player_skill_lowering.cjs');
 
-process.stdout.write(chunk([['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['PlayerSkillSlotSnapshot'], ['PlayerSkillBarState'], ['BattleView'], ['FormationMapLayout', 'Formations']], 'player_skill_rules.lua'));
+process.stdout.write(chunk([['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['SkillWireCodec'], ['PlayerSkillBarState'], ['BattleView'], ['FormationMapLayout', 'Formations']], 'player_skill_rules.lua'));

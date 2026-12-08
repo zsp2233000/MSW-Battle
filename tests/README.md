@@ -1054,7 +1054,7 @@ Observed standing distances, read from a read-only observer appended to the same
 
 ### 底部技能列（#136）
 
-`ui/BattleGroup.ui` 的 `SkillBar` 由 `assets/battle/build_skill_bar.cjs` 建立。`PlayerSkillSlotSnapshot` 負責伺服器端的傳輸格式與共同／個別冷卻選擇；`PlayerSkillBarState` 透過 `Sync`、`Intent`、`Reply` 處理用戶端投影、瞄準與確認。三欄舊資料仍可讀，缺少冷卻來源時用一般遮罩，避免猜測。
+`ui/BattleGroup.ui` 的 `SkillBar` 由 `assets/battle/build_skill_bar.cjs` 建立。`SkillWireCodec` 供伺服器與用戶端共用 TSV 編解碼；`PlayerSkillCaster` 決定共同／個別冷卻並直接經由戰鬥呈現模組播放特效與音效；`PlayerSkillBarState` 透過 `Sync`、`Intent`、`Reply` 處理用戶端投影、瞄準與確認。三欄舊資料仍可讀，缺少冷卻來源時用一般遮罩，避免猜測。
 
 - `player_skill_rules.lua`：空鍵位、舊資料、備援名稱、倒數與用完狀態。
 - `player_skill_session_rules.lua`：正式 `BattleSession` 發佈到 `PlayerSkillInput` 重建技能列，驗證共同冷卻較晚結束、依戰鬥方顯示、跨局重建與時鐘漂移重送。兩支都由上述 Fengari 本機流程執行。

@@ -387,7 +387,7 @@ script BattleSession extends Component
         if catalog:Load(self.PlayerSkillDataSetName) == false then return self:FailConfiguration(catalog.ErrorMessage) end
         catalog:ResolveEffectOffsets(self._T.monsterCatalog)
         caster:Configure(catalog, self)
-        local bar = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster)
+        local bar = caster:BuildSkillBar()
         self.SkillBarDefinition = bar.definition
         self.SkillBarDetails = bar.details
         self._T.skillCaster = caster
@@ -796,35 +796,6 @@ script BattleSession extends Component
             hitEffectOffsetX = playEffectOnTarget and skill.HitEffectOffsetX or 0,
             hitEffectOffsetY = playEffectOnTarget and skill.HitEffectOffsetY or 0,
             skill = skill, centre = centre })
-    end
-
-    @ExecSpace("ServerOnly")
-    method void PlaySkillPreHitEffect(Entity target, string effectRUID, number offsetX, number offsetY)
-        -- Show the effect of a skill that has not hit yet on one enemy, in every viewer's own mirrored view, like a hit effect.
-        if not isvalid(target) then return end
-        local presentation = target:GetComponent("script.BattleHitEffectPresentation")
-        if isvalid(presentation) then presentation:PlayHitEffect(effectRUID, offsetX or 0, offsetY or 0) end
-    end
-
-    @ExecSpace("ServerOnly")
-    method void PlaySkillCastSound(string profile, string soundRUID)
-        -- Play the cast sound at the caster's visible avatar for every viewer.
-        local view = self.Entity:GetComponent("script.BattleView")
-        if isvalid(view) then view:PlayCastSound(profile, soundRUID, self.SessionGeneration) end
-    end
-
-    @ExecSpace("ServerOnly")
-    method void PlaySkillPointEffect(number x, number y, string effectRUID, number offsetX, number offsetY)
-        -- Show a point skill's effect at its centre in every viewer's own view.
-        local view = self.Entity:GetComponent("script.BattleView")
-        if isvalid(view) then view:PlayPointEffect(x, y, effectRUID, offsetX or 0, offsetY or 0, self.SessionGeneration) end
-    end
-
-    @ExecSpace("ServerOnly")
-    method void PlaySkillCastEffect(string profile, string effectRUID, number offsetX, number offsetY)
-        -- Show the cast effect on the caster's visible avatar in every viewer's own view.
-        local view = self.Entity:GetComponent("script.BattleView")
-        if isvalid(view) then view:PlayCastEffect(profile, effectRUID, offsetX, offsetY, self.SessionGeneration) end
     end
 
     method void QueueKnockback(Entity attacker, Entity defender, number distance)

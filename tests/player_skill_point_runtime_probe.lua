@@ -75,7 +75,8 @@ if isvalid(map) then
             local caster = map:AddComponent("script.PlayerSkillCaster")
             caster = map:GetComponent("script.PlayerSkillCaster")
             if isvalid(caster) and loaded then
-                local bar = _PlayerSkillSlotSnapshot:EncodeBar(catalog, caster)
+                caster:Configure(catalog, session)
+                local bar = caster:BuildSkillBar()
                 log("[VRF][PointProbe] bar definition=" .. string.gsub(bar.definition, "\n", ";"))
                 check(caster:IsCastable(catalog:GetSkillBySlot(4)), "slot 4 is castable")
                 check(caster:IsCastable(catalog:GetSkillBySlot(2)), "slot 2 is castable")

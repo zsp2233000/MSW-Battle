@@ -150,7 +150,7 @@ test('the cast effect plays on the caster avatar of each viewer, and a missing e
   assert.match(play, /self\._T\.avatars/, 'the avatar of this viewer, not the authoritative player');
   assert.match(play, /local screenX = \(offsetX or 0\) \* sign/, 'the effect uses the same handedness as the rest of the view');
   assert.match(play, /_EffectService:PlayEffect\(effectRUID, record\.entity, Vector3\(origin\.x \+ screenX.*Vector3\(1, 1, 1\)/, 'upright and at full size where the avatar stands, not attached to a mirrored parent');
-  assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY, self\.SessionGeneration\)/);
+  // The caster-to-view path is checked via an accepted cast in player_skill_session_rules.lua.
 });
 
 test('the catalog recognizes every column of the skill table, including the optional pre-hit start', () => {
@@ -196,7 +196,6 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
   assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PlaySkillPointEffect/);
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
   assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY, integer generation\)/);
   assert.match(body(view, 'PlayPointEffect'), /self:ProjectX\(x \+ \(offsetX or 0\), sign\)/, 'point and offset use the same projection');
