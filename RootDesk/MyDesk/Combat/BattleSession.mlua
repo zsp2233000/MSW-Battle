@@ -39,7 +39,7 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
         -- Initialize the map session and build its first validated map roster.
-        log("[VRF][BattleSession] deployment uses shared FormationMapLayout")
+        log("[VRF][BattleSession] mode=" .. self:BattleMode() .. " deployment uses shared FormationMapLayout")
         self._T.rebuilding = false
         self.EventSerial = 0
         self.SessionGeneration = 0
@@ -61,7 +61,8 @@ script BattleSession extends Component
         self:ResetRosterState()
         self:DisableDefaultPlayer()
         if self:LoadMonsterData() then
-            if self.RequireMatchedFormations then
+            local mode = self:BattleMode()
+            if mode == "MATCHED" then
                 if self:LoadPlayerSkills() then
                     self.MatchKey = ""
                     self.HomeProfile = ""
@@ -69,7 +70,7 @@ script BattleSession extends Component
                     self.Phase = "WAITING"
                     log("[VRF][MatchedBattle] waiting for authorized formations")
                 end
-            else
+            elseif mode == "LEGACY" then
                 local deployment = self:GetDeployment()
                 if isvalid(deployment) then deployment:OpenDeployment(self) end
             end
@@ -78,13 +79,38 @@ script BattleSession extends Component
         self._T.rebuilding = false
     end
 
+    method string BattleMode()
+        -- Keep the authored match flag and the dedicated GM room's presence private to the session policy.
+        if self.RequireMatchedFormations then return "MATCHED" end
+        if isvalid(self.Entity:GetComponent("script.TestBattleRoom")) then return "TEST" end
+        return "LEGACY"
+    end
+
+    method boolean UsesProjectedView()
+        -- Formal matches never fall back to actors; GM rounds use actors only while configuring teams.
+        local mode = self:BattleMode()
+        return mode == "MATCHED" or (mode == "TEST" and (self:IsBattleActive() or self.Phase == "RESULT"))
+    end
+
+    method string ViewerSide(Entity player)
+        -- Resolve a present viewer's side without assigning an outsider to either combat team.
+        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
+        local mode = self:BattleMode()
+        if mode == "MATCHED" then return self:ParticipantSide(player.PlayerComponent.ProfileCode) end
+        if mode == "LEGACY" then return "PLAYER" end
+        local room = self:GetTestBattleRoom()
+        return isvalid(room) and room:AllowsOwnerView(player) and "PLAYER" or ""
+    end
+
     method any GetDeployment()
+        -- The legacy deployment adapter does not drive test or matched rooms.
+        if self:BattleMode() ~= "LEGACY" then return nil end
         return self.Entity:GetComponent("script.LegacyBattleDeployment")
     end
 
     @ExecSpace("ServerOnly")
     method boolean IsDeploymentOpen()
-        return not self.RequireMatchedFormations and self.Phase == "DEPLOYMENT" and self._T.initialized == true and self._T.dataReady == true
+        return self:BattleMode() ~= "MATCHED" and self.Phase == "DEPLOYMENT" and self._T.initialized == true and self._T.dataReady == true
     end
 
     @ExecSpace("ServerOnly")
@@ -117,7 +143,7 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method boolean RestoreTestRoster(table initial, string action)
         -- Close combat before retiring its actors, then rebuild from the room's frozen configuration.
-        if not isvalid(self:GetTestBattleRoom()) or self._T.rebuilding or not self._T.dataReady then return false end
+        if self:BattleMode() ~= "TEST" or self._T.rebuilding or not self._T.dataReady then return false end
         if action == "STOP" then
             if not self:IsBattleActive() then return false end
         elseif action == "REPLAY" or action == "EDIT" then
@@ -214,7 +240,7 @@ script BattleSession extends Component
         if self._T.initialized ~= true then return end
         if self.Phase == "ABORTED" then return end
         if self._T.manualSimulation == true then return end
-        if self.Phase == "CONFIG_ERROR" and not self.RequireMatchedFormations then
+        if self.Phase == "CONFIG_ERROR" and self:BattleMode() == "LEGACY" then
             local deployment = self:GetDeployment()
             if isvalid(deployment) then deployment:CheckConfigurationReentry() end
         end
@@ -320,7 +346,7 @@ script BattleSession extends Component
         self._T.pendingKnockbacks = {}
         self._T.dataReady = false
         self:ClearUnits()
-        if not self.RequireMatchedFormations then
+        if self:BattleMode() == "LEGACY" then
             local deployment = self:GetDeployment()
             if isvalid(deployment) then deployment:WatchConfigurationFailure(self) end
         end
@@ -378,23 +404,29 @@ script BattleSession extends Component
 
     method any GetTestBattleRoom()
         -- The test authorization exists only on a dedicated room, never in a formal match.
-        if self.RequireMatchedFormations then return nil end
+        if self:BattleMode() ~= "TEST" then return nil end
         return self.Entity:GetComponent("script.TestBattleRoom")
     end
 
     method string SkillSideForProfile(string profile)
         -- Route snapshots and effects to the caster's side without assigning a match participant.
-        local room = self:GetTestBattleRoom()
-        if isvalid(room) then return (profile ~= "" and profile == room.OwnerProfile) and "PLAYER" or "" end
-        return self:ParticipantSide(profile)
+        local mode = self:BattleMode()
+        if mode == "MATCHED" then return self:ParticipantSide(profile) end
+        if mode == "TEST" then
+            local room = self:GetTestBattleRoom()
+            if isvalid(room) and profile ~= "" and profile == room.OwnerProfile then return "PLAYER" end
+        end
+        return ""
     end
 
     method string SkillSideForPlayer(Entity player)
         -- Server authorization and the HUD both scope skill access to this map's eligible player.
-        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
-        if self.RequireMatchedFormations then return self:ParticipantSide(player.PlayerComponent.ProfileCode) end
-        local room = self:GetTestBattleRoom()
-        if isvalid(room) and room:AllowsOwnerSkillAccess(player) then return "PLAYER" end
+        local mode = self:BattleMode()
+        if mode == "MATCHED" then return self:ViewerSide(player) end
+        if mode == "TEST" then
+            local room = self:GetTestBattleRoom()
+            if isvalid(room) and room:AllowsOwnerSkillAccess(player) then return "PLAYER" end
+        end
         return ""
     end
 
@@ -415,14 +447,14 @@ script BattleSession extends Component
 
     method string SkillRequestKey()
         -- Correlate HUD state and replies even when the same GM room starts another round.
-        if isvalid(self:GetTestBattleRoom()) then return "test:" .. tostring(self.SessionGeneration) end
+        if self:BattleMode() == "TEST" then return "test:" .. tostring(self.SessionGeneration) end
         return self.MatchKey
     end
 
     @ExecSpace("Server")
     method void RequestCastPlayerSkill(integer slot, integer generation)
         -- A hotkey or button press from the sender; ignore input transmitted for a retired test round.
-        if isvalid(self:GetTestBattleRoom()) and generation ~= self.SessionGeneration then return end
+        if self:BattleMode() == "TEST" and generation ~= self.SessionGeneration then return end
         local result = self:TryCastPlayerSkillForUser(senderUserId, slot)
         if result ~= nil and result.accepted == false then
             self:ReceiveCastReply(self:SkillRequestKey(), 0, false, result.reason, senderUserId)
@@ -438,7 +470,7 @@ script BattleSession extends Component
     @ExecSpace("Server")
     method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial, integer generation)
         -- Confirm the sender's aim in field coordinates only for the round the client was aiming in.
-        if isvalid(self:GetTestBattleRoom()) and generation ~= self.SessionGeneration then return end
+        if self:BattleMode() == "TEST" and generation ~= self.SessionGeneration then return end
         local result = self:TryCastPlayerSkillAtForUser(senderUserId, slot, x, y)
         self:ReceiveCastReply(self:SkillRequestKey(), serial, result.accepted, result.reason, senderUserId)
     end
@@ -459,7 +491,7 @@ script BattleSession extends Component
     method table TryCastSkillForUser(string userId, integer slot, any point)
         -- Authorize the sender before spending anything: skills enabled, present participant, then active battle.
         local caster = self._T.skillCaster
-        if not isvalid(caster) or (not self.RequireMatchedFormations and not isvalid(self:GetTestBattleRoom())) then
+        if not isvalid(caster) or self:BattleMode() == "LEGACY" then
             log("[VRF][PlayerSkill] REJECT user=" .. tostring(userId) .. " slot=" .. tostring(slot) .. " reason=NO_SKILLS")
             return { accepted = false, reason = "NO_SKILLS", skillId = "" }
         end
@@ -504,7 +536,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean CanInstallTestRoster()
-        return not self.RequireMatchedFormations and self._T.initialized == true and self._T.dataReady == true
+        return self:BattleMode() ~= "MATCHED" and self._T.initialized == true and self._T.dataReady == true
             and not self._T.rebuilding and self._T.manualSimulation == true and isvalid(self._T.monsterCatalog)
     end
 
@@ -562,7 +594,7 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
         -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
-        if not self.RequireMatchedFormations or self.Phase ~= "WAITING" or self._T.rebuilding
+        if self:BattleMode() ~= "MATCHED" or self.Phase ~= "WAITING" or self._T.rebuilding
             or self._T.initialized ~= true or self._T.dataReady ~= true
             or not _RoomService:IsInstanceRoom() or _RoomService.RoomKey ~= matchKey
             or homeProfile == "" or awayProfile == "" or homeProfile == awayProfile then return false end
@@ -597,7 +629,8 @@ script BattleSession extends Component
 
     method string ParticipantSide(string profile)
         -- ADR 0017: standing in a match comes from its two sealed profiles, never from when a player entered the room, so a late arrival is a side like one who came on time.
-        if profile == "" or self.MatchKey == "" then return "" end
+        if profile == "" or self.MatchKey == "" or self.HomeProfile == "" or self.AwayProfile == ""
+            or self.HomeProfile == self.AwayProfile then return "" end
         if profile == self.HomeProfile then return "PLAYER" end
         if profile == self.AwayProfile then return "ENEMY" end
         return ""
@@ -664,7 +697,7 @@ script BattleSession extends Component
         local map = self:GetMapEntity()
         if not isvalid(map) then return nil end
         local level = _MonsterProgression.DefaultLevel
-        if self.RequireMatchedFormations or Environment:IsMakerPlay() then level = profile.Level or level end
+        if self:BattleMode() == "MATCHED" or Environment:IsMakerPlay() then level = profile.Level or level end
         local stats = _MonsterProgression:CalculateStats(profile, level)
         if stats == nil then return nil end
         local configured = {}

@@ -44,7 +44,7 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
 test('matches and dedicated test battles load the same skill table, and ending combat drops skill state', () => {
   const session = source(SESSION);
   const load = body(session, 'InitializeBattle');
-  assert.match(load, /if self\.RequireMatchedFormations then\s+if self:LoadPlayerSkills\(\) then/);
+  assert.match(load, /if mode == "MATCHED" then\s+if self:LoadPlayerSkills\(\) then/);
   assert.ok(load.indexOf('LoadMonsterData') < load.indexOf('LoadPlayerSkills'), 'after the monster table, whose effect offsets the skills use');
   assert.match(body(session, 'InitializeTestBattle'), /self:LoadPlayerSkills\(\)/);
   const loader = body(session, 'LoadPlayerSkills');
@@ -148,7 +148,7 @@ test('the cast effect plays on the caster avatar of each viewer, and a missing e
   assert.match(play, /effectRUID == ""[^\n]*then return end/, 'a blank RUID is skipped');
   assert.match(play, /session:SkillSideForProfile\(profile\)/, 'cast effects follow the authorized caster side');
   assert.match(play, /self\._T\.avatars/, 'the avatar of this viewer, not the authoritative player');
-  assert.match(play, /mine == "ENEMY" then screenX = -screenX/, 'the mirrored viewer sees the offset mirrored');
+  assert.match(play, /local screenX = \(offsetX or 0\) \* sign/, 'the effect uses the same handedness as the rest of the view');
   assert.match(play, /_EffectService:PlayEffect\(effectRUID, record\.entity, Vector3\(origin\.x \+ screenX.*Vector3\(1, 1, 1\)/, 'upright and at full size where the avatar stands, not attached to a mirrored parent');
   assert.match(body(source(SESSION), 'PlaySkillCastEffect'), /view:PlayCastEffect\(profile, effectRUID, offsetX, offsetY, self\.SessionGeneration\)/);
 });
@@ -199,7 +199,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PlaySkillPointEffect/);
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
   assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY, integer generation\)/);
-  assert.match(body(view, 'PlayPointEffect'), /_FormationMapLayout:MirrorX\(x\)/, 'the away viewer sees the point mirrored');
+  assert.match(body(view, 'PlayPointEffect'), /self:ProjectX\(x \+ \(offsetX or 0\), sign\)/, 'point and offset use the same projection');
 
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
   assert.match(caster, /session:CheckSkillPoint\(point\.x, point\.y\) ~= ""/, 'the server judges the centre with the same rule the preview uses');

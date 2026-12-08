@@ -75,7 +75,7 @@ test("attack effects are optional clips dispatched once at the configured attack
   const effect = read("BattleHitEffectPresentation.mlua");
   assert.match(effect, /@ExecSpace\("Multicast"\)\s+method void PlayAttackEffect\(string effectRUID, number offsetX, number offsetY\)[\s\S]*?self:PlayAttachedEffect\(effectRUID, "ATTACK", offsetX, offsetY\)/);
   assert.match(effect, /self:PlayAttachedEffect\(effectRUID, "HIT", offsetX, offsetY\)/);
-  assert.match(effect, /local target = self\.Entity[\s\S]*?target = view:GetVisual\(self\.Entity\)/);
+  assert.match(effect, /local target = self\.Entity[\s\S]*?target = view:GetDisplayEntity\(self\.Entity\)/);
   assert.match(effect, /if effectKind == "ATTACK" then options = \{ SyncFlip = true \} end/);
   assert.match(effect, /PlayEffectAttached\(effectRUID, target, Vector3\(localX, offsetY or 0, 0\), 0, Vector3\(1, 1, 1\), false, options\)/);
   assert.match(effect, /if serial == 0 then[\s\S]*?CREATE_FAILED/);

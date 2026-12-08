@@ -71,7 +71,8 @@ test('projectiles are owned by the attacker and resolve through the native hit p
 
 test('mirrored viewers present projectiles with the same reflection as unit visuals', () => {
   const presentation = read('RootDesk/MyDesk/Combat/BattleProjectilePresentation.mlua');
-  assert.match(presentation, /GetLocalFaction\(\)/);
-  assert.match(presentation, /_FormationMapLayout:MirrorX\(/);
+  assert.match(presentation, /view:GetViewerSign\(\)/);
+  assert.match(presentation, /view:ProjectX\(/);
+  assert.doesNotMatch(presentation, /_FormationMapLayout:MirrorX\(/);
   assert.doesNotMatch(presentation, /AttackComponent|:Attack\(|QueueDamage|\.Hp\b/, 'presentation only draws');
 });

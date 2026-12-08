@@ -160,7 +160,7 @@ script PlayerSkillBarState extends Logic
         -- Keep the preview in viewer coordinates; use the shared arena rule on the unmirrored field point.
         local shownX, shownY = pointer.x, pointer.y
         if pointer.overUi then return { shown = false, valid = false } end
-        local x = battle.faction == "ENEMY" and _FormationMapLayout:MirrorX(shownX) or shownX
+        local x = battle.toFieldX(shownX)
         local reason = battle.session:CheckSkillPoint(x, shownY)
         return { shown = true, valid = reason == "", reason = reason, x = x, y = shownY, shownX = shownX, shownY = shownY }
     end

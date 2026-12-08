@@ -105,20 +105,14 @@ script BattleHPBar extends Component
 			self:HideWorldBar()
 			return
 		end
-		if session.RequireMatchedFormations then
-			local authoredAnchor = self.Entity:GetChildByName("HPAnchor")
-			if isvalid(authoredAnchor) then authoredAnchor:SetVisible(false, false, false) end
-			local view = map:GetComponent("script.BattleView")
-			local mine = isvalid(view) and view:GetLocalFaction() or ""
-			local display = mine ~= "" and view:GetVisual(self.Entity) or nil
-			if isvalid(display) then
-				self:UpdateWorldBar(unit, display, unit.Faction == mine)
-			else
-				self:HideWorldBar()
-			end
-			return
+		local view = map:GetComponent("script.BattleView")
+		local display = self.Entity
+		local mine = "PLAYER"
+		if isvalid(view) then
+			display = view:GetDisplayEntity(self.Entity)
+			mine = view:GetLocalFaction()
 		end
-		self:UpdateWorldBar(unit, self.Entity, unit.Faction == "PLAYER")
+		self:UpdateWorldBar(unit, display, unit.Faction == mine)
 	end
 
 	@ExecSpace("ClientOnly")

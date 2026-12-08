@@ -61,10 +61,9 @@ local function check()
     local oldResult = battle.OwnResult
     local captionOk, captionErr = pcall(function()
         battle.OwnResult = 'LOSE'
-        local session = {RequireMatchedFormations = false}
-        battle:RenderExperienceResult(session, nil, '', false)
+        battle:RenderExperienceResult(nil, nil, '', 'LEGACY')
         assert(not caption.Enable, 'plain result caption hidden')
-        battle:RenderExperienceResult(session, nil, '', true)
+        battle:RenderExperienceResult(nil, nil, '', 'TEST')
         assert(caption.Enable and text(caption) == '測試結果 · 不計入正式結算', 'test battle caption')
     end)
     battle.OwnResult = oldResult

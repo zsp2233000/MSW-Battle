@@ -182,8 +182,18 @@ local function makeHarness(options)
         DeploymentCatalog = "CATALOG_JSON",
         DeploymentFeedback = "",
         Entity = mapEntity,
-        AllowsOwnerSkillAccess = function() return true end,
     }
+    function battleSession:GetTestBattleRoom() return roomComp end
+    function battleSession:ViewerSide(player)
+        if player == nil or player.CurrentMap ~= mapEntity or player.PlayerComponent.UserId ~= roomComp.OwnerUserId
+            or player.PlayerComponent.ProfileCode ~= roomComp.OwnerProfile
+            or roomComp.SessionState == "UNAUTHORIZED" or roomComp.SessionState == "RECLAIMED" then return "" end
+        return "PLAYER"
+    end
+    function battleSession:SkillSideForPlayer(player)
+        if roomComp.SessionState ~= "READY" and roomComp.SessionState ~= "LEAVE_FAILED" then return "" end
+        return self:ViewerSide(player)
+    end
     function roomComp:RequestLeave() end
     function roomComp:RequestRoundAction(action, generation) end
     function roomComp:RequestDeployment(action, faction, monsterId, order, x, y)

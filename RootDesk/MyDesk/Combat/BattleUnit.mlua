@@ -208,7 +208,8 @@ script BattleUnit extends Component
         self.DamageTakenSerial = self.DamageTakenSerial + 1
         local map = self.Entity.CurrentMap
         local view = isvalid(map) and map:GetComponent("script.BattleView") or nil
-        if isvalid(view) and view:ProjectsBattle() then view:PresentDamage(self.Entity, amount) end
+        local session = self:GetSession()
+        if isvalid(view) and isvalid(session) and session:UsesProjectedView() then view:PresentDamage(self.Entity, amount) end
         if self.HurtSoundRUID ~= nil and self.HurtSoundRUID ~= "" then
             self.OnHitSoundSerial = self.OnHitSoundSerial + 1
             self:PlayCombatSound(self.HurtSoundRUID)
@@ -219,7 +220,6 @@ script BattleUnit extends Component
             local presentation = self.Entity:GetComponent("script.BattleHitEffectPresentation")
             if isvalid(presentation) then presentation:PlayHitEffect(hitEffectRUID, hitEffectOffsetX or 0, hitEffectOffsetY or 0) end
         end
-        local session = self:GetSession()
         if isvalid(session) then session:EmitPresentation("DAMAGE", attacker, self.Entity, amount) end
         if self.Hp > 0 then
             if allowHitStop and self.AttackPoiseActive ~= true then
@@ -262,7 +262,7 @@ script BattleUnit extends Component
         -- Mirror combat presentation on the client; death keeps exclusive control of the sprite.
         local map = self.Entity.CurrentMap
         local view = isvalid(map) and map:GetComponent("script.BattleView") or nil
-        if isvalid(view) and (view:HasParticipants() or isvalid(view:GetVisual(self.Entity))) then
+        if isvalid(view) and view:GetDisplayEntity(self.Entity) ~= self.Entity then
             local label = self.Entity:GetChildByName("NameTag")
             local tag = isvalid(label) and label.NameTagComponent or nil
             if isvalid(tag) then tag.Enable = false end

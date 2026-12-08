@@ -1,5 +1,16 @@
 # Battle verification
 
+## 戰鬥模式與觀戰投影
+
+```sh
+set -o pipefail
+node tests/battle_projection_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
+```
+
+本機測試載入正式的 `BattleSession`、`BattleView` 及血條／特效／投射物腳本，驗證舊版關卡使用原本的戰鬥單位、測試戰場開戰後改用視覺替身、停止測試後還原，以及配對雙方與非參戰者的觀看權限。另驗客方鏡射、血條顏色、命中特效偏移與投射物的位置和朝向。
+
+Maker 可用測試戰場的部署流程配置左方星光精靈 `(-4, 0)`、右方菇菇寶貝 `(4, 0)`。核對 `[VRF][BattleHPBar] WORLD_BIND`：部署時 `display` 是原本的戰鬥單位，開戰後是 `View_…` 替身；停止後又回到原本的戰鬥單位。自然戰鬥結果應保留存活怪物替身上的血條，並顯示「測試結果 · 不計入正式結算」。正式配對的主客方可用 `matched_view_client_runtime_probe.lua` 核對。
+
 ## GM 測試戰場：用怪物卡片配置雙方隊伍（#150）
 
 - **靜態 UI 與探針契約**：`node --test tests/test_battle_contract.test.cjs` 驗證 `ui/TestBattleGroup.ui` 綁定、`Hud` 縱向間距（`>= 16`）與按鈕觸控尺寸（`>= 88×88`）、`Deployment`（`Cards`/`Left`/`Right`/`Start`）與 `Hud` 互動區不重疊且無額外 `RaycastTarget=true` 遮擋、不寫死卡片數量與綁定總數、已移除舊 `Catalog`／`Prev`／`Next`／`Move`／`Remove` 控制項、`TestBattleUI` 明確連接 `Left`／`Right`／`Start` 點擊事件，以及 [`test_battle_deployment_helper.lua`](test_battle_deployment_helper.lua) 與 [`test_battle_probe.cjs`](test_battle_probe.cjs) 組合契約。
@@ -326,7 +337,7 @@ Verified in Maker on 2026-11-26 (build 0 Error): all four modes reached PASS in 
 
 ## Late arrival joins the running fight (ADR 0017, #121)
 
-A side that was not in the match room when the fight began (its move failed, it was offline, its client was slow) still walks into the room while its ticket is open and the room lives, and fights, reads the result page and earns its experience like a side that came on time. Two seams: `BattleSession:ParticipantSide(profile)` (`PLAYER` / `ENEMY` / `""`, from the two sealed profiles, never from the arrival) is the one answer to "which side is this player on" (result, experience receipt, admission authorisation, the return guard, and the client's own side in `BattleView` / `BattleUIController`; `BattleView:HasParticipants` only says a match is set up), and `MatchFlow:Recover` no longer stops retrying the move once the entry time is over or a move failed (`LateEntryOpen`); after a failed move `RetryLateEntry` tries again by itself up to `LateEntryRetries` times, `LateEntryRetrySeconds` apart. Stop Entry, a known closed room and a broken handoff are still final.
+A side that was not in the match room when the fight began (its move failed, it was offline, its client was slow) still walks into the room while its ticket is open and the room lives, and fights, reads the result page and earns its experience like a side that came on time. Two seams: `BattleSession:ParticipantSide(profile)` (`PLAYER` / `ENEMY` / `""`, from the two sealed profiles, never from the arrival) is the one answer to "which side is this player on" (result, experience receipt, admission authorisation, the return guard, and the client's own side in `BattleView` / `BattleUIController` through `BattleSession:ViewerSide(player)`), and `MatchFlow:Recover` no longer stops retrying the move once the entry time is over or a move failed (`LateEntryOpen`); after a failed move `RetryLateEntry` tries again by itself up to `LateEntryRetries` times, `LateEntryRetrySeconds` apart. Stop Entry, a known closed room and a broken handoff are still final.
 
 ```sh
 set -o pipefail

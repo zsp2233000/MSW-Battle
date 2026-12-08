@@ -22,14 +22,15 @@ script BattleHitEffectPresentation extends Component
         local target = self.Entity
         local map = target.CurrentMap
         local view = isvalid(map) and map:GetComponent("script.BattleView") or nil
-        if isvalid(view) and view:GetLocalFaction() ~= "" then
-            target = view:GetVisual(self.Entity)
+        local sign = 1
+        if isvalid(view) then
+            target = view:GetDisplayEntity(self.Entity)
             if not isvalid(target) then return end
+            sign = view:GetViewerSign()
         end
         local options = nil
         if effectKind == "ATTACK" then options = { SyncFlip = true } end
-        local localX = offsetX or 0
-        if isvalid(view) and view:GetLocalFaction() == "ENEMY" then localX = -localX end
+        local localX = (offsetX or 0) * sign
         local serial = _EffectService:PlayEffectAttached(effectRUID, target, Vector3(localX, offsetY or 0, 0), 0, Vector3(1, 1, 1), false, options)
         if serial == 0 then
             log_error("[VRF][BattleEffect] CREATE_FAILED kind=" .. effectKind .. " owner=" .. self.Entity.Name .. ", ruid=" .. effectRUID)
@@ -38,7 +39,7 @@ script BattleHitEffectPresentation extends Component
         log("[VRF][BattleEffect] kind=" .. effectKind .. " owner=" .. self.Entity.Name
             .. " target=" .. target.Name .. " ruid=" .. effectRUID .. " serial=" .. tostring(serial)
             .. " offset=" .. tostring(localX) .. "," .. tostring(offsetY or 0))
-        if isvalid(view) and view:GetLocalFaction() ~= "" then
+        if target ~= self.Entity then
             log("[VRF][BattleView] EFFECT target=" .. target.Name .. " serial=" .. tostring(serial)
                 .. " position=" .. tostring(target.TransformComponent.WorldPosition))
         end

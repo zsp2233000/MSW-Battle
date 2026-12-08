@@ -153,7 +153,10 @@ script PlayerSkillInput extends Logic
         -- Adapt the local participant's replicated properties to the skill-bar rules.
         if session == nil then return nil end
         local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
-        return { session = session, matchKey = session:SkillRequestKey(), faction = session:SkillSideForProfile(profile),
+        local view = session:GetMapEntity():GetComponent("script.BattleView")
+        local sign = isvalid(view) and view:GetViewerSign() or 1
+        return { session = session, matchKey = session:SkillRequestKey(),
+            toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end,
             definition = session.SkillBarDefinition, details = session.SkillBarDetails or "",
             state = session:SkillStateForProfile(profile) }
     end

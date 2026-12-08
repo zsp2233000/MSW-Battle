@@ -8,9 +8,11 @@ local ok, detail = pcall(function()
     local factions = {}
     for _, unit in ipairs(units) do
         local display = unit.Entity
-        if isvalid(view) and view:HasParticipants() then
-            display = view:GetVisual(unit.Entity)
-            assert(isvalid(display), "matched visual exists")
+        if isvalid(view) then
+            display = view:GetDisplayEntity(unit.Entity)
+            assert(isvalid(display), "battle display exists")
+        end
+        if display ~= unit.Entity then
             local sourceLabel = unit.Entity:GetChildByName("NameTag")
             local sourceTag = isvalid(sourceLabel) and sourceLabel.NameTagComponent or nil
             assert(not isvalid(sourceTag) or not sourceTag.Enable, "authoritative name tag is hidden")

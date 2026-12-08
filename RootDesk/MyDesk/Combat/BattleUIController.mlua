@@ -429,16 +429,16 @@ script BattleUIController extends Logic
 	end
 
 	@ExecSpace("ClientOnly")
-	method void RenderExperienceResult(any session, Entity map, string ownFaction, boolean testBattle)
+	method void RenderExperienceResult(any session, Entity map, string ownFaction, string mode)
 		-- One merged own list on the left (one row per monster kind); the right side is the opponent's only.
 		-- Reuse the result caption and row builder; never preview an unconfirmed upgrade.
 		-- The local session handle avoids a cross-script parameter type Maker cannot resolve here.
 		local caption = self.result:GetChildByName("Window"):GetChildByName("Caption")
 		self._T.ownMerged = false
-		if testBattle or self.OwnResult == "" or not session.RequireMatchedFormations then
+		if mode ~= "MATCHED" or self.OwnResult == "" then
 			self:ClearExperienceCards()
-			self:SetEnabled(caption, testBattle)
-			if testBattle then self:SetText(caption, "測試結果 · 不計入正式結算") end
+			self:SetEnabled(caption, mode == "TEST")
+			if mode == "TEST" then self:SetText(caption, "測試結果 · 不計入正式結算") end
 			return
 		end
 		local matched = session:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true)
@@ -514,7 +514,7 @@ script BattleUIController extends Logic
 	@ExecSpace("ClientOnly")
 	method void RenderWarResult(any session, Entity map, string profile)
 		-- Show only the war receipt for the local participant in this match.
-		local matched = self.OwnResult ~= "" and session.RequireMatchedFormations and map:GetFirstChildComponentByTypeName("script.MatchedBattle", true) or nil
+		local matched = self.OwnResult ~= "" and session:BattleMode() == "MATCHED" and map:GetFirstChildComponentByTypeName("script.MatchedBattle", true) or nil
 		local receipt = isvalid(matched) and matched.WarResultReceipt or nil
 		if receipt == nil or profile == "" or session.MatchKey == "" or receipt.matchId ~= session.MatchKey or receipt.profile ~= profile then
 			self:SetEnabled(self.warResult, false)
@@ -545,12 +545,10 @@ script BattleUIController extends Logic
 		local player = _UserService.LocalPlayer
 		local map = isvalid(player) and player.CurrentMap or nil
 		local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
-		local deployment = isvalid(map) and map:GetComponent("script.LegacyBattleDeployment") or nil
-		local testRoom = isvalid(map) and map:GetComponent("script.TestBattleRoom") or nil
-		local testBattle = isvalid(testRoom)
-		local owner = isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.UserId or ""
-		local active = isvalid(session) and (not testBattle or (owner ~= "" and owner == testRoom.OwnerUserId
-			and testRoom.SessionState ~= "UNAUTHORIZED" and testRoom.SessionState ~= "RECLAIMED"))
+		local mode = isvalid(session) and session:BattleMode() or ""
+		local phase = isvalid(session) and session.Phase or ""
+		local ownFaction = isvalid(session) and session:ViewerSide(player) or ""
+		local active = ownFaction ~= "" or (mode == "MATCHED" and phase == "WAITING")
 		if self._T.resultSession ~= session or (active and self._T.resultGeneration ~= session.SessionGeneration) then
 			self:SetResult("")
 			self._T.resultSession = session
@@ -565,38 +563,30 @@ script BattleUIController extends Logic
 			self._T.hudKey = ""
 			return
 		end
-		local phase = session.Phase
-		local matched = session.RequireMatchedFormations
-		local showDeployment = isvalid(deployment) and phase == "DEPLOYMENT"
-		local poc = not matched and isvalid(map:GetComponent("script.BattleDeploymentInput"))
+		local testBattle = mode == "TEST"
+		local showDeployment = phase == "DEPLOYMENT" and isvalid(session:GetDeployment())
 		self:SetEnabled(self.deployment, showDeployment)
-		self:SetEnabled(self.configErrorGroup, (poc or testBattle) and phase == "CONFIG_ERROR")
+		self:SetEnabled(self.configErrorGroup, mode ~= "MATCHED" and phase == "CONFIG_ERROR")
 
 		local playerAlive, enemyAlive = session.PlayerAlive, session.EnemyAlive
 		local initialPlayer, initialEnemy = session.InitialPlayerAlive, session.InitialEnemyAlive
 		local viewerResult = ""
-		local ownFaction = "PLAYER"
-		local ready = session.SessionGeneration > 0 and (phase == "DEPLOYMENT" or phase == "BATTLE" or phase == "RESULT")
+		local ready = ownFaction ~= "" and session.SessionGeneration > 0
+			and (phase == "DEPLOYMENT" or phase == "BATTLE" or phase == "RESULT")
 		local profile = isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode or ""
-		if matched then
-			local side = profile ~= "" and session:ParticipantSide(profile) or ""
-			if side == "ENEMY" then
-				ownFaction = "ENEMY"
-				playerAlive, enemyAlive = enemyAlive, playerAlive
-				initialPlayer, initialEnemy = initialEnemy, initialPlayer
-			elseif side ~= "PLAYER" then
-				ready = false
-			end
-			if profile ~= "" then viewerResult = session:ResultForProfile(profile) end
-		elseif (poc or testBattle) and phase == "RESULT" then
-			viewerResult = session.Result
+		if ownFaction == "ENEMY" then
+			playerAlive, enemyAlive = enemyAlive, playerAlive
+			initialPlayer, initialEnemy = initialEnemy, initialPlayer
+		end
+		if phase == "RESULT" then
+			viewerResult = mode == "MATCHED" and session:ResultForProfile(profile) or session.Result
 		end
 		self:SetResult(viewerResult)
 		-- The result window carries the counts and the war rows, so the HUD steps aside while it shows.
 		self:SetEnabled(self.hud, phase ~= "CONFIG_ERROR" and self.OwnResult == "" and (not testBattle or phase ~= "DEPLOYMENT"))
 		self:RenderWarResult(session, map, profile)
 		-- Experience first: once settled it absorbs the own survivor rows, so the order decides which list shows.
-		self:RenderExperienceResult(session, map, ownFaction, testBattle)
+		self:RenderExperienceResult(session, map, ownFaction, mode)
 		self:RenderResultCards(map, ownFaction, self.OwnResult == "WIN" and playerAlive or enemyAlive)
 		local own = ready and tostring(playerAlive) or "—"
 		local opponent = ready and tostring(enemyAlive) or "—"

@@ -80,9 +80,9 @@ script TestBattleUI extends Logic
         local entity = button.Entity
         self.roundBindings[action] = { entity = entity, callback = entity:ConnectEvent(ButtonClickEvent, function()
             if not entity.EnabledInHierarchy or not button.Enable then return end
-            local room = self:CurrentRoom()
-            local battle = isvalid(room) and room.Entity:GetComponent("script.BattleSession") or nil
-            if not self._T.leaving and isvalid(battle) and room:AllowsOwnerSkillAccess(_UserService.LocalPlayer) then
+            local battle = self:CurrentBattle()
+            local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
+            if not self._T.leaving and isvalid(room) and battle:SkillSideForPlayer(_UserService.LocalPlayer) ~= "" then
                 room:RequestRoundAction(action, battle.SessionGeneration)
             end
         end) }
@@ -101,27 +101,21 @@ script TestBattleUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method any CurrentRoom()
-        -- Return the local player's TestBattleRoom component only while inside testbattle.
+    method any CurrentBattle()
+        -- Look up the current session, which decides whether it has a GM room.
         local player = _UserService.LocalPlayer
-        if not isvalid(player) or player.CurrentMapName ~= "testbattle" or not isvalid(player.CurrentMap) then
-            return nil
-        end
-        ---@type TestBattleRoom
-        local room = player.CurrentMap:GetComponent("script.TestBattleRoom")
-        return room
+        local map = isvalid(player) and player.CurrentMap or nil
+        return isvalid(map) and map:GetComponent("script.BattleSession") or nil
     end
 
     @ExecSpace("ClientOnly")
     method any EditableRoom()
         -- Recheck room ownership and phase on each action rather than trusting the dock's visibility.
-        local room = self:CurrentRoom()
-        local player = _UserService.LocalPlayer
-        if self._T.leaving or not isvalid(room) or not isvalid(player.PlayerComponent)
-            or player.PlayerComponent.UserId ~= room.OwnerUserId or room.DeploymentCatalog == ""
-            or (room.SessionState ~= "READY" and room.SessionState ~= "LEAVE_FAILED") then return nil end
-        local battle = room.Entity:GetComponent("script.BattleSession")
-        if isvalid(battle) and battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then return room end
+        if self._T.leaving then return nil end
+        local battle = self:CurrentBattle()
+        local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
+        if not isvalid(room) or room.DeploymentCatalog == "" or battle:SkillSideForPlayer(_UserService.LocalPlayer) == "" then return nil end
+        if battle.SessionGeneration > 0 and battle.Phase == "DEPLOYMENT" then return room end
         return nil
     end
 
@@ -391,12 +385,9 @@ script TestBattleUI extends Logic
     method void OnUpdate(number delta)
         -- Sync leave HUD visibility and status with the owning GM's TestBattleRoom state.
         self:EnsureBound()
-        ---@type TestBattleRoom
-        local room = self:CurrentRoom()
-        local player = _UserService.LocalPlayer
-        local userId = (isvalid(player) and isvalid(player.PlayerComponent)) and player.PlayerComponent.UserId or ""
-        local authorized = isvalid(room) and room.OwnerUserId ~= "" and room.OwnerUserId == userId
-            and room.SessionState ~= "UNAUTHORIZED" and room.SessionState ~= "RECLAIMED"
+        local battle = self:CurrentBattle()
+        local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
+        local authorized = isvalid(room) and battle:ViewerSide(_UserService.LocalPlayer) ~= ""
         self:RenderDeployment(self:EditableRoom())
         if not authorized then
             self._T.leaving = false
@@ -432,11 +423,9 @@ script TestBattleUI extends Logic
     method void RequestLeave()
         -- Request clean session leave and room reclaim from the authoritative room component.
         if self._T.leaving then return end
-        ---@type TestBattleRoom
-        local room = self:CurrentRoom()
-        local player = _UserService.LocalPlayer
-        local userId = (isvalid(player) and isvalid(player.PlayerComponent)) and player.PlayerComponent.UserId or ""
-        if not isvalid(room) or room.OwnerUserId == "" or room.OwnerUserId ~= userId then return end
+        local battle = self:CurrentBattle()
+        local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
+        if not isvalid(room) or battle:ViewerSide(_UserService.LocalPlayer) == "" or room.SessionState == "LEAVING" then return end
         self._T.leaving = true
         if isvalid(self.leaveButton) then self.leaveButton.Enable = false end
         if isvalid(self.statusText) then self.statusText.Text = "返回中…" end

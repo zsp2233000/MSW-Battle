@@ -118,7 +118,7 @@ test("Issue #7 keeps legacy deployment authority on template and uses IDs for ca
   assert.match(input, /isvalid\(deployment\) and self\.session\.Phase == "DEPLOYMENT"/);
   assert.match(input, /local ready = self:IsDeploymentEnabled\(\) and playerAlive > 0/);
   assert.match(input, /button\.Enable = ready/);
-  assert.match(presentation, /local showDeployment = isvalid\(deployment\) and phase == "DEPLOYMENT"/);
+  assert.match(presentation, /local showDeployment = phase == "DEPLOYMENT" and isvalid\(session:GetDeployment\(\)\)/);
   assert.match(presentation, /self:SetEnabled\(self\.deployment, showDeployment\)/);
   assert.match(input, /glow = glowEntity, clickAction = clickAction/);
   assert.match(input, /method void HandleBattlefieldClick\(Vector3 position\)/);

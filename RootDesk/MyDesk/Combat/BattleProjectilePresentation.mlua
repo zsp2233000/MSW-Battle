@@ -19,7 +19,14 @@ script BattleProjectilePresentation extends Component
         if ruid == nil or ruid == "" or not isvalid(self.Entity) then return end
         local map = self.Entity.CurrentMap
         if not isvalid(map) then return end
-        local visual = _SpawnService:SpawnByModelId("battleviewvisual", "Projectile_" .. id, Vector3(startX, startY, 0), map)
+        local view = map:GetComponent("script.BattleView")
+        local shownX = startX
+        if isvalid(view) then
+            local sign = view:GetViewerSign()
+            if sign == 0 then return end
+            shownX = view:ProjectX(startX, sign)
+        end
+        local visual = _SpawnService:SpawnByModelId("battleviewvisual", "Projectile_" .. id, Vector3(shownX, startY, 0), map)
         if not isvalid(visual) then
             log_error("[VRF][BattleProjectile] CREATE_FAILED id=" .. id)
             return
@@ -47,24 +54,17 @@ script BattleProjectilePresentation extends Component
     end
 
     @ExecSpace("ClientOnly")
-    method number GetViewerSign()
-        -- Matched viewers on the away side see the battlefield mirrored, exactly as unit visuals do.
-        local map = self.Entity.CurrentMap
-        local view = isvalid(map) and map:GetComponent("script.BattleView") or nil
-        if isvalid(view) and view:GetLocalFaction() == "ENEMY" then return -1 end
-        return 1
-    end
-
-    @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
         -- Advance each local ball toward its target's body centre and mirror it for this viewer.
         local shots = self._T.shots
         if shots == nil or next(shots) == nil then return end
-        local sign = self:GetViewerSign()
+        local map = self.Entity.CurrentMap
+        local view = isvalid(map) and map:GetComponent("script.BattleView") or nil
+        local sign = isvalid(view) and view:GetViewerSign() or 1
         local expired = {}
         for id, shot in pairs(shots) do
             shot.age = shot.age + delta
-            if not isvalid(shot.visual) or shot.age > 6 then
+            if sign == 0 or not isvalid(shot.visual) or shot.age > 6 then
                 table.insert(expired, id)
             elseif isvalid(shot.target) and isvalid(shot.target.HitComponent) then
                 local transform = shot.target.TransformComponent
@@ -80,7 +80,7 @@ script BattleProjectilePresentation extends Component
                     shot.x = shot.x + dx / distance * travel
                     shot.y = shot.y + dy / distance * travel
                 end
-                local displayedX = sign == 1 and shot.x or _FormationMapLayout:MirrorX(shot.x)
+                local displayedX = isvalid(view) and view:ProjectX(shot.x, sign) or shot.x
                 shot.visual.TransformComponent.WorldPosition = Vector3(displayedX, shot.y, 0)
                 shot.visual.SpriteRendererComponent.FlipX = dx * sign > 0
             end

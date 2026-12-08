@@ -736,7 +736,8 @@ do
     end }
     local key, faction, state, now, serverNow = "first", "PLAYER", "", 0, 100
     local function battle()
-        return { session = session, matchKey = key, faction = faction, state = state,
+        return { session = session, matchKey = key, state = state,
+            toFieldX = function(x) return _BattleView:ProjectX(x, faction == "ENEMY" and -1 or 1) end,
             definition = "1\tField\t\t2\t1\tFIELD\t0\n2\tLegacy\t\t2\t1\n4\tPoint\t\t3\t1\tPOINT\t1.6",
             details = "4\t15\t14\tKNOCKBACK\t0.8\t0" }
     end

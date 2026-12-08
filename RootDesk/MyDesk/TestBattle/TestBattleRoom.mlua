@@ -166,13 +166,20 @@ script TestBattleRoom extends Component
         return _GMCommandService:IsGM(profile)
     end
 
-    method boolean AllowsOwnerSkillAccess(Entity player)
-        -- The HUD uses replicated ownership; the server additionally requires this live instance's GM assignment.
-        if self.SessionState ~= "READY" and self.SessionState ~= "LEAVE_FAILED" then return false end
+    method boolean AllowsOwnerView(Entity player)
+        -- Keep the return status visible during LEAVING without reopening deployment or skill controls.
+        if self.SessionState ~= "READY" and self.SessionState ~= "LEAVE_FAILED" and self.SessionState ~= "LEAVING" then return false end
         if not isvalid(player) or player.CurrentMap ~= self.Entity or not isvalid(player.PlayerComponent) then return false end
         local identity = player.PlayerComponent
-        if self.OwnerUserId == "" or identity.UserId ~= self.OwnerUserId or identity.ProfileCode ~= self.OwnerProfile then return false end
+        return self.OwnerUserId ~= "" and self.OwnerProfile ~= "" and identity.UserId == self.OwnerUserId
+            and identity.ProfileCode == self.OwnerProfile
+    end
+
+    method boolean AllowsOwnerSkillAccess(Entity player)
+        -- Skill requests additionally require this live instance's GM assignment on the server.
+        if self.SessionState == "LEAVING" or not self:AllowsOwnerView(player) then return false end
         if not self:IsServer() then return true end
+        local identity = player.PlayerComponent
         return _RoomService:IsInstanceRoom() and self._T.battleReady == true and not self._T.leaving
             and self._T.session ~= nil and self._T.session.roomKey == _RoomService.RoomKey and self:IsAuthorizedUser(identity.UserId)
     end
