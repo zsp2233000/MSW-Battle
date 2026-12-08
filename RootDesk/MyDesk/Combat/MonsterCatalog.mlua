@@ -3,6 +3,7 @@ script MonsterCatalog extends Component
 
     property string ErrorMessage = ""
     property boolean IsLoaded = false
+    property boolean FormationRowsReady = false
     property string EffectOffsetDataSetName = "EffectOffsetData"
 
     @ExecSpace("ServerOnly")
@@ -97,7 +98,13 @@ script MonsterCatalog extends Component
     end
 
     method any ParseRow(any row, integer rowIndex)
-        -- Validate one complete monster row and build its authoritative profile.
+        local profile = self:ParseFormationRow(row, rowIndex)
+        if profile == nil then return nil end
+        return self:ValidatePresentation(profile)
+    end
+
+    method any ParseFormationRow(any row, integer rowIndex)
+        -- Read authored fields without waiting for remote combat assets.
         if row == nil then
             self:SetError("MonsterData row missing at index " .. tostring(rowIndex))
             return nil
@@ -192,6 +199,11 @@ script MonsterCatalog extends Component
         end
 
 
+        return profile
+    end
+
+    method any ValidatePresentation(table profile)
+        local monsterId = profile.MonsterId
         local resourceTypes = {
             StandAnimationRUID = ResourceType.AnimationClip,
             MoveAnimationRUID = ResourceType.AnimationClip,
@@ -205,7 +217,7 @@ script MonsterCatalog extends Component
             HurtSoundRUID = ResourceType.AudioClip,
             DieSoundRUID = ResourceType.AudioClip,
         }
-        for _, fieldName in ipairs(assetFields) do
+        for fieldName, _ in pairs(resourceTypes) do
             if self:ValidateResource(profile[fieldName], monsterId, fieldName, resourceTypes[fieldName]) == false then
                 return nil
             end
@@ -283,6 +295,7 @@ script MonsterCatalog extends Component
         -- Rebuild the catalog only when every row and fixed enemy entry passes validation.
         self.ErrorMessage = ""
         self.IsLoaded = false
+        self.FormationRowsReady = false
         self._T.profilesById = {}
         self._T.bodyOffsets = self._T.bodyOffsets or {}
         self._T.rowOrder = {}
@@ -306,7 +319,7 @@ script MonsterCatalog extends Component
         local rowCount = dataset:GetRowCount()
         if rowCount == nil or rowCount <= 0 then return self:SetError("MonsterData has no rows") end
         for rowIndex = 1, rowCount do
-            local profile = self:ParseRow(dataset:GetRow(rowIndex), rowIndex)
+            local profile = self:ParseFormationRow(dataset:GetRow(rowIndex), rowIndex)
             if profile == nil then return false end
             self._T.profilesById[profile.MonsterId] = profile
             table.insert(self._T.rowOrder, profile.MonsterId)
@@ -316,6 +329,12 @@ script MonsterCatalog extends Component
         for _, profile in pairs(self._T.profilesById) do
             self:ResolveProfileOffsets(profile)
             if self:MeasureBodyCenterOffset(profile.ModelId) == nil then return false end
+        end
+        -- Formation snapshots need the complete roster, stats and body offsets, not clip timing.
+        self.FormationRowsReady = true
+        log("[VRF][MonsterCatalog] formation rows ready=" .. tostring(rowCount))
+        for _, monsterId in ipairs(self._T.rowOrder) do
+            if self:ValidatePresentation(self._T.profilesById[monsterId]) == nil then return false end
         end
         self.IsLoaded = true
         log("[M1][MonsterCatalog] loaded and validated rows=" .. tostring(rowCount))

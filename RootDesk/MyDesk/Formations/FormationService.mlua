@@ -18,13 +18,19 @@ script FormationService extends Logic
 
     @ExecSpace("ServerOnly")
     method any GetCatalog()
+        return self:ResolveCatalog(false)
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ResolveCatalog(boolean formationRead)
         -- Use the current room's formal catalog, including isolated battle rooms without the static template.
         local map = _EntityService:GetEntityByPath("/maps/template")
         if not isvalid(map) then map = _EntityService:GetEntityByPath("/maps/matchprobe") end
         if not isvalid(map) then map = _EntityService:GetEntityByPath("/maps/testbattle") end
         if not isvalid(map) then return nil end
         local catalog = map:GetComponent("MonsterCatalog")
-        if not isvalid(catalog) or not catalog.IsLoaded or catalog.ErrorMessage ~= "" then return nil end
+        if not isvalid(catalog) or catalog.ErrorMessage ~= "" then return nil end
+        if not catalog.IsLoaded and not (formationRead and catalog.FormationRowsReady) then return nil end
         return catalog
     end
 
@@ -48,7 +54,7 @@ script FormationService extends Logic
         -- Send detached private observations solely to the owning client's RPC target.
         if self._T.sessions[record.userId] ~= record then return end
         record.sequence = record.sequence + 1
-        local catalog = self:GetCatalog()
+        local catalog = self:ResolveCatalog(true)
         local options = {}
         if catalog ~= nil then options = catalog:GetDeploymentOptions() end
         for _, option in ipairs(options) do
@@ -142,7 +148,7 @@ script FormationService extends Logic
         self:Publish(record)
         -- Catalog resource loading can outlive the first client request at world startup.
         local remaining = 200
-        while self:GetCatalog() == nil and remaining > 0 do
+        while self:ResolveCatalog(true) == nil and remaining > 0 do
             wait(0.1)
             remaining = remaining - 1
             if self._T.sessions[record.userId] ~= record then return end
@@ -162,7 +168,7 @@ script FormationService extends Logic
             if record.loadEpoch ~= epoch then return end
             _TimerService:ClearTimer(readTimeout)
             self._T.saveTimers[readTimeout] = nil
-            local catalog = self:GetCatalog()
+            local catalog = self:ResolveCatalog(true)
             local doc = nil
             local missing = code == 1000002 or (code == 0 and raw == nil)
             if catalog ~= nil and missing then doc = _FormationSchema:EmptyDocument() end

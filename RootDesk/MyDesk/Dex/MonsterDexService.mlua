@@ -11,7 +11,7 @@ script MonsterDexService extends Logic
         if not Environment:IsMakerPlay() then return end
         local catalog = _FormationService:GetCatalog()
         if catalog == nil then
-            log_warning("[VRF][MonsterDex] catalog unavailable for user=" .. tostring(senderUserId))
+            self:CatalogPending(senderUserId)
             return
         end
         local zoom = self:ReadBattleZoom()
@@ -35,6 +35,11 @@ script MonsterDexService extends Logic
         local zoom = anchor.CameraComponent.ZoomRatio
         if zoom == nil or zoom <= 0 then return nil end
         return zoom
+    end
+
+    @ExecSpace("Client")
+    method void CatalogPending()
+        _MonsterDex:ScheduleCatalogRetry()
     end
 
     @ExecSpace("Client")
