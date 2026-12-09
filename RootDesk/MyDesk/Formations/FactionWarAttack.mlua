@@ -47,6 +47,11 @@ script FactionWarAttack extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean IsResolving(string userId)
+        return self._T.reading[userId] == true
+    end
+
+    @ExecSpace("ServerOnly")
     method void Resolve(Entity player, string userId, string town, any answer)
         -- Read the caller's faction and the live town table once, then hand both to answer.
         local profile = player.PlayerComponent.ProfileCode

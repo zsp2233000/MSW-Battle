@@ -3,6 +3,10 @@ script GMPanel extends Logic
 
     property Entity panel = "ce0fd29b-64ea-4364-b244-c10896174934"
     property ButtonComponent lobbyButton = "620d7621-27dd-4210-941d-ca3e29130ee8"
+    property ButtonComponent townButton = "78b2eac3-6e4f-4957-acf8-d98eefa3f6b1"
+    property Entity townWarpRow = "b2cdb3b6-d594-4e50-87d5-a298c8896469"
+    property ButtonComponent warpButton = "1084aa99-77fb-46fb-bc86-765f75fd1274"
+    property TextGUIRendererComponent warpText = "21bf4704-70db-49b7-98d1-44ea87908cec"
     property ButtonComponent closeButton = "ae519708-9aa6-4ed7-983c-a574cd69c0a9"
     property ButtonComponent loadButton = "38497918-2aef-4246-b302-557cd1f394b9"
     property ButtonComponent selfButton = "a8302ff8-c3d3-4392-a84a-e2965a9aa306"
@@ -47,6 +51,8 @@ script GMPanel extends Logic
         self._T.pending = false
         self._T.enteringTestBattle = false
         self._T.testBattleStartedAt = 0
+        self._T.warpStartedAt = nil
+        self._T.warpDestination = nil
         self._T.serial = 0
         self._T.identityRequest = 0
         self._T.activeRequest = 0
@@ -73,22 +79,28 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
-        -- Query identity once per lobby entry; map travel, identity changes and matchmaking close the panel.
         self:EnsureBound()
         local player = _UserService.LocalPlayer
-        local inLobby = isvalid(player) and _FormationLobby:OnLobbyScreen()
-        local userId = inLobby and player.PlayerComponent.UserId or ""
-        if self._T.identityFor ~= userId then
+        local entry = self:EntryContext(player)
+        local map = isvalid(player) and player.CurrentMapName or ""
+        local userId = entry ~= "" and isvalid(player.PlayerComponent) and player.PlayerComponent.UserId or ""
+        if self._T.identityFor ~= userId or self._T.entryMap ~= map then
+            self._T.entryMap = map
             self._T.identityFor = userId
             self._T.authorized = false
             self._T.identityRequest = 0
             self:Close()
             if userId ~= "" then self:RequestIdentity() end
         end
-        if self._T.open and not self:CanOpen() then self:Close() end
-        if isvalid(self.lobbyButton) then
-            self.lobbyButton.Entity:SetEnable(inLobby and self._T.authorized and not self._T.open)
-            self.lobbyButton.Enable = self:CanOpen()
+        local allowed = entry ~= "" and self._T.authorized and _MatchFlowInput:AllowsFormationActions()
+        if self._T.open and (not allowed or self._T.openedFrom ~= entry) then self:Close() end
+        if isvalid(self.lobbyButton) and isvalid(self.townButton) then
+            self.lobbyButton.Entity:SetEnable(entry == "LOBBY" and self._T.authorized and not self._T.open)
+            self.lobbyButton.Enable = allowed
+            self.townButton.Entity:SetEnable(entry == "TOWN" and allowed and not self._T.open)
+        end
+        if self._T.warpStartedAt and _UtilLogic.ElapsedSeconds - self._T.warpStartedAt > self.LoadTimeoutSeconds then
+            self:FinishTownWarp("未收到傳送確認；請確認位置後再選擇。", false)
         end
         if self._T.open and not self._T.pending and _UtilLogic.ElapsedSeconds - (self._T.dirtyAt or 0) > self.DirtyPollSeconds then
             self._T.dirtyAt = _UtilLogic.ElapsedSeconds
@@ -111,12 +123,20 @@ script GMPanel extends Logic
     @ExecSpace("ClientOnly")
     method void EnsureBound()
         -- Own the connected native button events, including teardown at the end of Play.
-        if self._T.bound or not isvalid(self.lobbyButton) or not isvalid(self.closeButton) then return end
+        if self._T.bound or not isvalid(self.lobbyButton) or not isvalid(self.closeButton) or not isvalid(self.warpButton) or not isvalid(self.townButton) then return end
         self._T.bound = true
         self.panel:SetEnable(false)
         self.rowTemplate:SetEnable(false)
         self:Bind(self.lobbyButton.Entity, function() self:Open() end)
+        self:Bind(self.townButton.Entity, function() self:Open() end)
         self:Bind(self.closeButton.Entity, function() self:Close() end)
+        for index, town in ipairs(_FactionWarTownDocument.TownOrder) do
+            local destination = town
+            local choice = self.townWarpRow:GetChildByName("Town" .. tostring(index))
+            choice.TextGUIRendererComponent.Text = _FactionWarTownDocument:StanceName(destination, "")
+            self:Bind(choice, function() self:SelectTown(destination) end)
+        end
+        self:Bind(self.warpButton.Entity, function() self:ConfirmTownWarp() end)
         self:Bind(self.loadButton.Entity, function() self:Load(self.targetInput.Text) end)
         self:Bind(self.selfButton.Entity, function() self:Load("") end)
         self:Bind(self.saveButton.Entity, function() self:Save() end)
@@ -154,11 +174,21 @@ script GMPanel extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method string EntryContext(Entity player)
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return "" end
+        if _FactionWarTownDocument:IsTown(player.CurrentMapName) then
+            -- FormationLobby stops updating its cached map while its root is hidden in town.
+            if _FormationLobby:IsTownPanelOpen() then return "LOBBY" end
+            if _FactionWarTeam:IsOpen() or _FactionWarMapUI:BlocksInteraction() then return "" end
+            return "TOWN"
+        end
+        if _FormationLobby:OnLobbyScreen() and isvalid(_FormationLobby.root) and _FormationLobby.root.EnabledInHierarchy then return "LOBBY" end
+        return ""
+    end
+
+    @ExecSpace("ClientOnly")
     method boolean CanOpen()
-        -- Reuse the lobby's matchmaking lock; the server rechecks permission for every command.
-        local player = _UserService.LocalPlayer
-        return self._T.authorized and isvalid(player) and _FormationLobby:OnLobbyScreen()
-            and _MatchFlowInput:AllowsFormationActions()
+        return self._T.authorized and self:EntryContext(_UserService.LocalPlayer) ~= "" and _MatchFlowInput:AllowsFormationActions()
     end
 
     @ExecSpace("ClientOnly")
@@ -166,13 +196,16 @@ script GMPanel extends Logic
         -- Open the panel and load the displayed target through the normal RPC path.
         if not self:CanOpen() or self._T.open then return end
         self._T.open = true
+        self._T.openedFrom = self:EntryContext(_UserService.LocalPlayer)
+        if not self._T.warpStartedAt then self.warpText.Text = "選擇自己的目的地" end
         self.panel:SetEnable(true)
         self:Load(self.targetInput.Text)
     end
 
     @ExecSpace("ClientOnly")
     method void Close()
-        -- Invalidate outstanding loads so a late reply cannot repopulate a closed panel.
+        -- Closing discards the selection, not a warp already sent to the server.
+        self._T.warpDestination = nil
         self._T.open = false
         self._T.pending = false
         self._T.enteringTestBattle = false
@@ -611,20 +644,80 @@ script GMPanel extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void SelectTown(string destination)
+        if not self._T.open or not self:CanOpen() or self._T.warpStartedAt or not _FactionWarTownDocument:IsTown(destination) then return end
+        self._T.warpDestination = destination
+        self.warpText.Text = "目的地：" .. _FactionWarTownDocument:StanceName(destination, "")
+        self:UpdateWarpButton()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void UpdateWarpButton()
+        self.warpButton.Enable = self._T.warpDestination ~= nil and not self._T.warpStartedAt and not self._T.pending and not self._T.enteringTestBattle
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ConfirmTownWarp()
+        local destination = self._T.warpDestination
+        if not self._T.open or not self:CanOpen() or self._T.pending or self._T.enteringTestBattle or self._T.warpStartedAt then return end
+        if destination == nil or not _FactionWarTownDocument:IsTown(destination) then return end
+        self._T.warpDestination = nil
+        self._T.serial = self._T.serial + 1
+        self._T.warpRequest = self._T.serial
+        self._T.warpStartedAt = _UtilLogic.ElapsedSeconds
+        self._T.warpFromTownPanel = _FormationLobby:IsTownPanelOpen()
+        self.warpText.Text = "正在傳送至" .. _FactionWarTownDocument:StanceName(destination, "")
+        self:UpdateWarpButton()
+        if isvalid(self.testBattleButton) then self.testBattleButton.Enable = false end
+        _GMPanelService:Request(self._T.warpRequest, "WARP_SELF", "", "", { destination = destination })
+        log("[VRF][GMPanel] self warp requested town=" .. destination)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void FinishTownWarp(string message, boolean travelling)
+        self._T.warpStartedAt = nil
+        self._T.warpRequest = nil
+        self._T.warpFromTownPanel = false
+        if self._T.open then
+            self.warpText.Text = message
+            self:UpdateWarpButton()
+            if isvalid(self.testBattleButton) then
+                self.testBattleButton.Enable = not self._T.pending and not self._T.enteringTestBattle
+            end
+        end
+        -- Travel can hide the panel immediately before or after the reply.
+        if travelling or not self._T.open then _UIToast:ShowMessage(message) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ObserveTownWarp(integer requestId, string status)
+        if requestId ~= self._T.warpRequest then return end
+        local messages = { WARP_OK = "傳送已確認", WARP_BUSY = "目前忙碌，請稍後再試", WARP_INVALID = "目的地無效，請重新選擇",
+            WARP_FAILED = "傳送失敗，請再試一次", FORBIDDEN = "沒有 GM 傳送權限" }
+        if status == "WARP_OK" and self._T.warpFromTownPanel and _FormationLobby:IsTownPanelOpen() then
+            _FormationLobby:CloseTownPanel()
+        end
+        if status == "FORBIDDEN" then self._T.authorized = false self:Close() end
+        self:FinishTownWarp(messages[status] or "傳送結果不明，請確認目前位置", status == "WARP_OK")
+        log("[VRF][GMPanel] self warp reply=" .. status)
+    end
+
+    @ExecSpace("ClientOnly")
     method void ShowTestBattleStatus(string status)
         -- Show travel feedback without replacing the status used for save and audit actions.
         local described = _GMPanelText:Describe({ status = status })
         if isvalid(self.statusText) then self.statusText.Text = described.message end
         self:StyleStatus(status)
         if isvalid(self.testBattleButton) then
-            self.testBattleButton.Enable = not self._T.pending and not self._T.enteringTestBattle
+            self.testBattleButton.Enable = not self._T.pending and not self._T.enteringTestBattle and not self._T.warpStartedAt
         end
+        self:UpdateWarpButton()
     end
 
     @ExecSpace("ClientOnly")
     method void EnterTestBattle()
         -- Request an isolated GM test-battle room from the server without disturbing any ongoing flow.
-        if not self._T.open or not self:CanOpen() or self._T.pending or self._T.enteringTestBattle then return end
+        if not self._T.open or not self:CanOpen() or self._T.pending or self._T.enteringTestBattle or self._T.warpStartedAt then return end
         self._T.enteringTestBattle = true
         self._T.testBattleStartedAt = _UtilLogic.ElapsedSeconds
         self:ShowTestBattleStatus("TEST_BATTLE_ENTERING")
@@ -770,8 +863,9 @@ script GMPanel extends Logic
         self.historyButton.Entity:SetEnable(self._T.loaded ~= "" and not self._T.online)
         self.historyButton.Enable = self._T.loaded ~= "" and not busy and not self._T.online
         if isvalid(self.testBattleButton) then
-            self.testBattleButton.Enable = not busy and not self._T.enteringTestBattle
+            self.testBattleButton.Enable = not busy and not self._T.enteringTestBattle and not self._T.warpStartedAt
         end
+        self:UpdateWarpButton()
     end
 
     @ExecSpace("ClientOnly")

@@ -123,20 +123,34 @@ script TestBattleService extends Logic
                 return { ok = false, status = "TEST_BATTLE_FORMATION_BUSY" }
             end
         end
-        return { ok = true, profile = profile, originMap = mapName }
+        return { ok = true, profile = profile, originMap = mapName, player = player }
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean BeginStandbyTravel(string userId)
+        -- The two GM standby actions share a slot: both may suspend before the source map changes.
+        if self._T.entering[userId] then return false end
+        self._T.entering[userId] = true
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void EndStandbyTravel(string userId)
+        self._T.entering[userId] = nil
     end
 
     @ExecSpace("Server")
     method void RequestEnterTestBattle()
         -- Validate caller GM identity and standby state, allocate an isolated room, and move the GM inside.
         local userId = senderUserId
-        if self._T.entering == nil then self._T.entering = {} end
-        if self._T.entering[userId] == true then
+        if userId == nil or userId == "" then return end
+        if not self:BeginStandbyTravel(userId) then
             self:NotifyEnterStatus("TEST_BATTLE_BUSY", userId)
             return
         end
         local check = self:ValidateEnter(userId)
         if not check.ok then
+            self:EndStandbyTravel(userId)
             if check.status ~= "NOT_GM" then
                 log("[VRF][TestBattle] enter rejected user=" .. userId .. " reason=" .. check.status)
             end
@@ -144,7 +158,6 @@ script TestBattleService extends Logic
             return
         end
 
-        self._T.entering[userId] = true
         self._T.nextSeq = (self._T.nextSeq or 0) + 1
         local guid = _UtilLogic:NewGuid()
         local sessionId = "tb-" .. guid .. "-" .. tostring(self._T.nextSeq)
@@ -165,7 +178,7 @@ script TestBattleService extends Logic
             originRoomKey = originRoomKey,
         })
         if not self:WriteSharedVariable(self:SessionKey(roomKey), payload) then
-            self._T.entering[userId] = nil
+            self:EndStandbyTravel(userId)
             self:NotifyEnterStatus("TEST_BATTLE_UNAVAILABLE", userId)
             return
         end
@@ -173,7 +186,7 @@ script TestBattleService extends Logic
         local room = _RoomService:CreateInstanceRoom(roomKey, { self.TestBattleMapName }, self.FirstUserWaitSeconds)
         if room == nil or not room:IsValid() then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
-            self._T.entering[userId] = nil
+            self:EndStandbyTravel(userId)
             self:NotifyEnterStatus("TEST_BATTLE_ROOM_FAILED", userId)
             return
         end
@@ -182,7 +195,7 @@ script TestBattleService extends Logic
         local recheck = self:ValidateEnter(userId)
         if not recheck.ok or recheck.originMap ~= check.originMap then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
-            self._T.entering[userId] = nil
+            self:EndStandbyTravel(userId)
             local status = recheck.status or "TEST_BATTLE_BUSY"
             log("[VRF][TestBattle] enter cancelled user=" .. userId .. " reason=" .. status)
             self:NotifyEnterStatus(status, userId)
@@ -190,7 +203,7 @@ script TestBattleService extends Logic
         end
 
         local moved = room:MoveUser(userId, self.TestBattleMapName)
-        self._T.entering[userId] = nil
+        self:EndStandbyTravel(userId)
         if not moved then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
             self:NotifyEnterStatus("TEST_BATTLE_MOVE_FAILED", userId)

@@ -7,7 +7,9 @@ script FactionWar extends Logic
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
         self._T.pending = {}
+        self._T.inTransit = {}
         self._T.remembering = {}
+        self._T.gmVisits = {}
         log("[VRF][FactionWar] ready")
     end
 
@@ -102,6 +104,13 @@ script FactionWar extends Logic
             log("[VRF][FactionWar] town remember skipped profile=" .. profile .. " town=" .. town .. "; no profile or not a town")
             return
         end
+        -- LOGIN can observe a retained entity already in town (including on reconnect).
+        -- Ignore only this GM visit; it is not a new last town. Placement/ownership checks still run.
+        local visit = self._T.gmVisits[profile]
+        if visit ~= nil and visit.town == town and self:StillIn(visit.player, visit.userId, town) then
+            log("[VRF][FactionWar] GM visit not remembered town=" .. town)
+            return
+        end
         local running = self._T.remembering[profile]
         if running ~= nil then
             running.want = town
@@ -154,7 +163,7 @@ script FactionWar extends Logic
             self:ReceiveEntry("BLOCKED", userId)
             return
         end
-        if self._T.pending[userId] == player then return end
+        if self._T.pending[userId] == player or self._T.inTransit[userId] ~= nil then return end
         self._T.pending[userId] = player
         local profile = player.PlayerComponent.ProfileCode
         self:ReadFaction(profile, function(faction)
@@ -218,7 +227,8 @@ script FactionWar extends Logic
     method void RequestGate(string destination)
         local userId = senderUserId
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or not isvalid(player.PlayerComponent) or self._T.pending[userId] == player then return end
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return end
+        if self._T.pending[userId] == player or self._T.inTransit[userId] ~= nil then return end
         local origin = player.CurrentMapName
         local gate = self:FindGate(origin, destination)
         if not self:NearGate(player, gate) then return end
@@ -259,14 +269,57 @@ script FactionWar extends Logic
         if not isvalid(map) then return false end
         local arrival = self:FindGate(destination, origin)
         if not isvalid(arrival) then arrival = map:GetChildByName("TownArrival") end
-        if not isvalid(arrival) then return false end
+        if not self:DispatchTownTravel(player, destination, arrival) then return false end
+        -- Gate, entry and eviction are ordinary travel even after a GM visit.
+        if isvalid(player.PlayerComponent) then
+            local profile = player.PlayerComponent.ProfileCode
+            self._T.gmVisits[profile] = nil
+            self:Remember(profile, destination)
+        end
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean DispatchTownTravel(Entity player, string destination, Entity arrival)
+        if not isvalid(arrival) or not isvalid(arrival.TransformComponent) then return false end
         log("[VRF][FactionWar] arrival=" .. destination .. "/" .. arrival.Name)
         local movement = player.MovementComponent
         if isvalid(movement) then movement:Stop() end
         _TeleportService:TeleportToMapPosition(player, arrival.TransformComponent.WorldPosition, destination)
-        -- Gate, entry and eviction all end here, so this is where the new town is kept for the next login.
-        if isvalid(player.PlayerComponent) then self:Remember(player.PlayerComponent.ProfileCode, destination) end
         return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method string VisitTown(Entity player, string userId, string destination)
+        -- Only the authenticated standby RPC calls this. Do not race a lobby entry or gate lookup.
+        if self._T.pending[userId] ~= nil or self._T.inTransit[userId] ~= nil then return "WARP_BUSY" end
+        -- AttackFor reserves its read before a ticket exists (IsEngaged is still false in this window).
+        if _FactionWarAttack:IsResolving(userId) then return "WARP_BUSY" end
+        local origin = player.CurrentMapName
+        if not self:IsTown(destination) or destination == origin then return "WARP_INVALID" end
+        local map = _EntityService:GetEntityByPath("/maps/" .. destination)
+        if not isvalid(map) then return "WARP_FAILED" end
+        local profile = player.PlayerComponent.ProfileCode
+        local previous = self._T.gmVisits[profile]
+        local visit = { player = player, userId = userId, town = destination }
+        local arrival = map:GetChildByName("TownArrival")
+        self._T.gmVisits[profile] = visit
+        self._T.inTransit[userId] = visit
+        local ok, arrived = pcall(function()
+            if not self:DispatchTownTravel(player, destination, arrival) then return false end
+            -- Teleport returns void; confirm the map before reporting success.
+            _FactionWarLanding:WaitWhile(function()
+                return self._T.inTransit[userId] == visit and self:StillIn(player, userId, origin)
+            end, 2)
+            return self:StillIn(player, userId, destination)
+        end)
+        if self._T.inTransit[userId] == visit then self._T.inTransit[userId] = nil end
+        if not ok or not arrived then
+            if self._T.gmVisits[profile] == visit then self._T.gmVisits[profile] = previous end
+            return "WARP_FAILED"
+        end
+        -- Visiting does not judge ownership on arrival; normal gate, siege and login rules still apply.
+        return "WARP_OK"
     end
 
     @ExecSpace("ServerOnly")
@@ -324,13 +377,17 @@ script FactionWar extends Logic
     method void RequestTownStatus()
         local userId = senderUserId
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or not self:IsTown(player.CurrentMapName) then return end
+        if not isvalid(player) or not isvalid(player.PlayerComponent) or not self:IsTown(player.CurrentMapName) then return end
         local town = player.CurrentMapName
+        local profile = player.PlayerComponent.ProfileCode
         _FactionWarTownDocument:Read(function(towns)
             if not self:StillIn(player, userId, town) then return end
             local strength = towns ~= nil and tostring(towns[town].strength) or "讀取失敗"
             self:ReceiveTownStatus(town, strength, userId)
-            -- Arriving in a town the player's faction no longer owns (a missed announcement, a late return) ends in their capital.
+            -- A GM visit is temporary: skip only the HUD's automatic arrival check. Login, siege and gate checks still run.
+            local visit = self._T.gmVisits[profile]
+            if visit ~= nil and visit.player == player and visit.town == town then return end
+            -- Ordinary arrivals still catch a missed announcement or a late return into a lost town.
             if towns ~= nil then _FactionWarLanding:Judge(userId, { kind = "CHECK", town = town, board = towns }) end
         end)
     end
@@ -354,5 +411,7 @@ script FactionWar extends Logic
     @EventSender("Service", "UserService")
     handler HandleUserLeaveEvent(UserLeaveEvent event)
         self._T.pending[event.UserId] = nil
+        self._T.inTransit[event.UserId] = nil
+        if event.ProfileCode ~= nil then self._T.gmVisits[event.ProfileCode] = nil end
     end
 end
