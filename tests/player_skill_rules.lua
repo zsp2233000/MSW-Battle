@@ -881,4 +881,58 @@ do
     check(model:Sync(nil, now, serverNow, 4, nil).aim.mode == "NONE", "leaving the battle clears aim")
 end
 
+-- PERSONAL LOADOUT (#155): PlayerSkillCaster resolves per-player reordered/fifth/empty slots without disturbing legacy profiles.
+do
+    local fifth = copyRow(SHIPPED.rows[1], { SkillId = "fixture_fifth", Slot = "", DisplayName = "備戰第五招", Damage = "33", UsesPerMatch = "4", CooldownSeconds = "6", CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" })
+    local stun = pointRow({ SkillId = "skill_point_stun", Slot = "2", Damage = "12", CooldownSeconds = "12", UsesPerMatch = "2", Radius = "1.4", ControlType = "STUN", StunSeconds = "1" })
+    local knock = pointRow({ SkillId = "skill_point_knockback", Slot = "3", Damage = "15", CooldownSeconds = "9", UsesPerMatch = "2", Radius = "1.4", ControlType = "KNOCKBACK", KnockbackDistance = "0.8" })
+    local rows = {
+        copyRow(SHIPPED.rows[1], { CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" }),
+        stun,
+        knock,
+        pointRow({}),
+        fifth,
+    }
+    local catalog = instance(_PlayerSkillCatalog)
+    check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "five-skill catalog loads: " .. catalog.ErrorMessage)
+    local world, caster = battlefield(catalog)
+    local enemy = world:add("enemy", "ENEMY", 200, 3, 1)
+
+    caster:SetPlayerLoadout("home", { "fixture_fifth", "", "skill_field_damage", "skill_point_stun" })
+    caster:SetPlayerLoadout("emptyUser", { "", "", "", "" })
+
+    check(caster:ResolveSkill("home", 1).SkillId == "fixture_fifth", "reordered fifth skill resolves in slot 1")
+    check(caster:ResolveSkill("home", 2) == nil, "cleared slot 2 resolves to nil")
+    check(caster:ResolveSkill("home", 3).SkillId == "skill_field_damage", "reordered field skill resolves in slot 3")
+    check(caster:ResolveSkill("home", 4).SkillId == "skill_point_stun", "reordered point stun resolves in slot 4")
+    check(caster:ResolveSkill("away", 1).SkillId == "skill_field_damage", "unconfigured profile keeps legacy fixed-slot order")
+    check(caster:ResolveSkill("emptyUser", 1) == nil and caster:ResolveSkill("emptyUser", 4) == nil, "all-empty loadout never falls back to defaults")
+
+    local homeBar = caster:BuildSkillBarForProfile("home")
+    local decodedHome = _SkillWireCodec:Decode(homeBar.definition, homeBar.details, "")
+    check(decodedHome[1].name == "備戰第五招" and decodedHome[2] == nil and decodedHome[3].name == SHIPPED.rows[1].DisplayName and decodedHome[4].aims,
+        "bar definition aligns with player slot numbers and leaves cleared slots absent: " .. tostring(homeBar.definition))
+    local emptyBar = caster:BuildSkillBarForProfile("emptyUser")
+    check(emptyBar.definition == "" and emptyBar.details == "" and #caster:CaptureSlotState("emptyUser") == 0,
+        "all-empty loadout builds an empty bar and empty state")
+
+    check(caster:CastForParticipant(homeParticipant, 2, nil).reason == "NO_SKILL", "cleared slot cannot be cast")
+    check(caster:CastForParticipant({ profile = "emptyUser", side = "PLAYER" }, 1, nil).reason == "NO_SKILL", "all-empty loadout casts nothing")
+    check(caster:CastForParticipant(homeParticipant, 3, { x = 3, y = 1 }).reason == "NOT_POINT_SKILL", "swapped field skill keeps field validation in its new slot")
+    local firstCast = caster:CastForParticipant(homeParticipant, 1, nil)
+    check(firstCast.accepted == true and firstCast.skillId == "fixture_fifth", "fifth skill casts from slot 1")
+    elapse(caster, 1)
+    check(caster:CastForParticipant(homeParticipant, 4, { x = 3, y = 1 }).accepted == true, "swapped point stun casts from slot 4")
+    caster:Advance(0.5)
+    check(enemy.hp == 200 - 33 - 12 and caster:GetStatus("home", 1).usesLeft == 3 and caster:GetStatus("home", 4).usesLeft == 1,
+        "hits use the resolved skills and track uses per equipped skill")
+
+    caster:Reset()
+    check(caster:ResolveSkill("home", 1).SkillId == "fixture_fifth" and caster:GetStatus("home", 1).usesLeft == 4 and caster:GetPendingCount() == 0,
+        "Reset keeps personal loadouts while resetting cooldowns, uses, and pending casts")
+
+    caster:Configure(catalog, world)
+    check(caster:ResolveSkill("home", 1).SkillId == "skill_field_damage", "Configure starts a fresh match with cleared personal loadouts")
+end
+
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

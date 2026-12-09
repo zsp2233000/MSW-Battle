@@ -183,6 +183,8 @@ function lowerMlua(filePath, overrideName) {
 }
 
 const modules = [
+    "RootDesk/MyDesk/Combat/SkillWireCodec.mlua",
+    "RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua",
     "RootDesk/MyDesk/TestBattle/TestBattleReturnEvent.mlua",
     "RootDesk/MyDesk/TestBattle/TestBattleService.mlua",
     "RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua",

@@ -157,7 +157,8 @@ script PlayerSkillInput extends Logic
         local sign = isvalid(view) and view:GetViewerSign() or 1
         return { session = session, matchKey = session:SkillRequestKey(),
             toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end,
-            definition = session.SkillBarDefinition, details = session.SkillBarDetails or "",
+            definition = session:SkillBarDefinitionForProfile(profile),
+            details = session:SkillBarDetailsForProfile(profile) or "",
             state = session:SkillStateForProfile(profile) }
     end
 

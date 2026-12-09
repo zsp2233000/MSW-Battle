@@ -83,6 +83,7 @@ test('TestBattleService enforces server GM identity, standby state, room isolati
     '_FactionWarAttack:IsEngaged\\(userId\\)',
     '_FactionWarLanding:IsJudging\\(userId\\)',
     '_FormationService:GetSession\\(userId\\)',
+    '_PlayerSkillLoadout:IsBusyForUser\\(userId\\)',
   ]) {
     assert.match(validate, new RegExp(guard), `ValidateEnter checks ${guard}`);
   }
@@ -150,7 +151,7 @@ test('GM panel exposes the test battle entry with full status text, styling, and
   const statusCodes = [
     'TEST_BATTLE_ENTERING', 'TEST_BATTLE_BUSY', 'TEST_BATTLE_IN_EDITOR', 'TEST_BATTLE_IN_BATTLE',
     'TEST_BATTLE_INVALID_MAP', 'TEST_BATTLE_MATCH_BUSY', 'TEST_BATTLE_WAR_BUSY',
-    'TEST_BATTLE_LANDING_BUSY', 'TEST_BATTLE_FORMATION_BUSY',
+    'TEST_BATTLE_LANDING_BUSY', 'TEST_BATTLE_FORMATION_BUSY', 'TEST_BATTLE_SKILL_BUSY',
     'TEST_BATTLE_UNAVAILABLE', 'TEST_BATTLE_ROOM_FAILED', 'TEST_BATTLE_MOVE_FAILED',
   ];
   for (const code of statusCodes) {

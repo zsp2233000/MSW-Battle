@@ -44,6 +44,56 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean IsBusyForUser(string userId)
+        -- True while this player still has an unconfirmed or in-flight lobby loadout change.
+        local ticket = self._T.sessions and self._T.sessions[userId]
+        if ticket == nil then return false end
+        if ticket.busy == true then return true end
+        if ticket.saves ~= nil and #ticket.saves > 0 then return true end
+        if ticket.record ~= nil and (ticket.record.busy == true or ticket.record.needsReload == true) then return true end
+        return false
+    end
+
+    @ExecSpace("ServerOnly")
+    method string EntryToken(string userId)
+        -- Fingerprint the active lobby session and last confirmed raw string so entry detects intervening edits.
+        local ticket = self._T.sessions and self._T.sessions[userId]
+        if ticket == nil then return "" end
+        local raw = ticket.record ~= nil and ticket.record.raw or ""
+        return tostring(ticket) .. ":" .. tostring(ticket.sequence or 0) .. ":" .. tostring(raw)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReadStorageSlots(string profile, any complete)
+        -- Read and decode one player's stored loadout without writing or normalizing.
+        if profile == "" or profile == nil then
+            complete(nil, false, "", "無法確認玩家資料")
+            return
+        end
+        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
+            local missing = code == 1000002 or (code == 0 and raw == nil)
+            if not missing and code ~= 0 then
+                complete(nil, false, "", "讀取技能配置失敗（" .. tostring(code) .. "）")
+                return
+            end
+            local slots = missing and { table.unpack(self.Defaults) } or self:Decode(raw)
+            if slots == nil then
+                complete(nil, false, "", "技能配置格式錯誤，未修改存檔")
+                return
+            end
+            complete(slots, missing, raw or "", "")
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReadConfirmed(string profile, any complete)
+        -- Read a player's saved loadout without writing defaults or mutating storage.
+        self:ReadStorageSlots(profile, function(slots, missing, raw, message)
+            complete(slots, message)
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
     method void LoadFor(string profile, table library, any complete)
         -- Read a single player's loadout. Only a confirmed missing key permits defaults.
         local eligible, definitions = {}, {}
@@ -52,11 +102,11 @@ script PlayerSkillLoadout extends Logic
             table.insert(definitions, string.format("%s\t%s\t%s\t%d\t%g\t%d", skill.SkillId,
                 skill.DisplayName, skill.IconRUID, skill.Damage, skill.CooldownSeconds, skill.UsesPerMatch))
         end
-        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            local missing = code == 1000002 or (code == 0 and raw == nil)
-            if not missing and code ~= 0 then complete(nil, "讀取技能配置失敗（" .. tostring(code) .. "）") return end
-            local slots = missing and { table.unpack(self.Defaults) } or self:Decode(raw)
-            if slots == nil then complete(nil, "技能配置格式錯誤，未修改存檔") return end
+        self:ReadStorageSlots(profile, function(slots, missing, raw, errMessage)
+            if slots == nil then
+                complete(nil, errMessage)
+                return
+            end
             local retired = {}
             for slot, id in ipairs(slots) do
                 if id ~= "" and not eligible[id] then

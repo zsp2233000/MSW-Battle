@@ -223,3 +223,31 @@ test('the point skill: the click belongs to the client, the judgement to the ser
     assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
   }
 });
+
+test('personal loadouts wire per-side replicated bars and read-only TestBattle entry without breaking legacy mode (#155)', () => {
+  const session = source(SESSION);
+  for (const name of [
+    'HomeSkillBarDefinition', 'HomeSkillBarDetails',
+    'AwaySkillBarDefinition', 'AwaySkillBarDetails',
+  ]) {
+    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
+  }
+  for (const name of ['HomeSkillLoadoutActive', 'AwaySkillLoadoutActive']) {
+    assert.match(session, new RegExp(`@Sync property boolean ${name} = false`));
+  }
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean SetPlayerLoadout\(string profile, any slots\)/);
+  assert.match(body(session, 'LoadPlayerSkills'), /self:ClearPersonalSkillBars\(\)/);
+  assert.match(body(source(INPUT), 'ReadBattle'), /session:SkillBarDefinitionForProfile\(profile\)/);
+  assert.match(body(source(INPUT), 'ReadBattle'), /session:SkillBarDetailsForProfile\(profile\)/);
+
+  const loadout = source('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
+  const readStorage = body(loadout, 'ReadStorageSlots');
+  const readConfirmed = body(loadout, 'ReadConfirmed');
+  assert.match(readStorage, /_FormationStorage:Read\(/);
+  assert.match(readConfirmed, /self:ReadStorageSlots\(/);
+  assert.doesNotMatch(readStorage + readConfirmed, /:Swap\(|:Write\(|SetAsync|SetAndWait|BatchSet/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_PlayerSkillLoadout:ReadConfirmed\(/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_PlayerSkillLoadout:Encode\(slots\)/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /_PlayerSkillLoadout:Decode\(data\.skillLoadout\)/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /battle:SetPlayerLoadout\(/);
+});
