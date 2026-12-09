@@ -174,10 +174,19 @@ script MatchedBattle extends Component
         local homeUnits = admission.absent == "home" and absentUnits or _FormationHandoff:Roster(admission.homeTicket)
         local awayUnits = admission.absent == "away" and absentUnits
             or (admission.guard and _FactionWarGuard:Roster(admission.awayTown) or _FormationHandoff:Roster(admission.awayTicket))
+        local homeLoadout = admission.absent == "home" and nil or _FormationHandoff:SkillLoadout(admission.homeTicket)
+        local awayLoadout = (admission.absent == "away" or admission.guard) and nil or _FormationHandoff:SkillLoadout(admission.awayTicket)
         local guardAway = _FactionWarGuard:IsGuardProfile(admission.away)
-        self._T.started = homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
-            and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil)
-            and battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
+        local startedMatch = false
+        if homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
+            and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil) then
+            if homeLoadout ~= nil or awayLoadout ~= nil then
+                startedMatch = battle:InitializeMatchedBattleWithLoadouts(admission.key, admission.home, admission.away, homeUnits, awayUnits, homeLoadout, awayLoadout)
+            else
+                startedMatch = battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
+            end
+        end
+        self._T.started = startedMatch
         -- A war match carries the two towns it was queued for; a lobby match leaves them empty.
         self._T.homeTown = admission.homeTown
         self._T.awayTown = admission.awayTown

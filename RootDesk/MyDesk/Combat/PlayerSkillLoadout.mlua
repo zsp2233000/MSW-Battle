@@ -43,15 +43,27 @@ script PlayerSkillLoadout extends Logic
         return nextSlots
     end
 
+    method string ValidatedRaw(table slots)
+        -- Serialize and verify one four-slot loadout before locking or sending it.
+        if type(slots) ~= "table" then return "" end
+        local raw = self:Encode(slots)
+        return self:Decode(raw) ~= nil and raw or ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string LobbyBlockState(string userId)
+        -- Return server-side skill save state so returning to the lobby reflects mid-save failures.
+        local ticket = self._T.sessions and self._T.sessions[userId]
+        if ticket == nil then return "" end
+        if ticket.busy == true or (ticket.saves ~= nil and #ticket.saves > 0) or (ticket.record ~= nil and ticket.record.busy == true) then return "SAVING" end
+        if ticket.record ~= nil and ticket.record.needsReload == true then return "UNCONFIRMED" end
+        return ""
+    end
+
     @ExecSpace("ServerOnly")
     method boolean IsBusyForUser(string userId)
         -- True while this player still has an unconfirmed or in-flight lobby loadout change.
-        local ticket = self._T.sessions and self._T.sessions[userId]
-        if ticket == nil then return false end
-        if ticket.busy == true then return true end
-        if ticket.saves ~= nil and #ticket.saves > 0 then return true end
-        if ticket.record ~= nil and (ticket.record.busy == true or ticket.record.needsReload == true) then return true end
-        return false
+        return self:LobbyBlockState(userId) ~= ""
     end
 
     @ExecSpace("ServerOnly")
@@ -217,6 +229,15 @@ script PlayerSkillLoadout extends Logic
         end
         if sequence <= ticket.sequence then return end
         local record = ticket.record
+        if (_MatchFlow ~= nil and _MatchFlow:IsBusyForUser(userId))
+            or (_FormationHandoff ~= nil and (_FormationHandoff:IsLocked(record.profile) or _FormationHandoff:IsLockedForUser(userId))) then
+            ticket.sequence = sequence
+            ticket.tail = -sequence
+            while #ticket.saves > (ticket.busy and 1 or 0) do table.remove(ticket.saves) end
+            log("[VRF][SkillLoadout] drop rejected user=" .. userId .. " reason=MATCH_LOCKED")
+            self:ReceiveDrop(sequence, "", "配對或戰鬥進行中，取消完成或返回大廳後可變更技能配置", false, userId)
+            return
+        end
         ---@type PlayerSkillCatalog
         local catalog = player.CurrentMap:GetComponent("script.PlayerSkillCatalog")
         if not isvalid(catalog) or not catalog.IsLoaded or catalog:GetLibrary(userId) ~= record.library then
@@ -251,9 +272,29 @@ script PlayerSkillLoadout extends Logic
             log("[VRF][SkillLoadout] save confirmed=" .. tostring(ok) .. " destination=" .. tostring(edit.destination))
             if self._T.sessions[userId] == ticket and self:LobbyPlayer(userId) == ticket.player then
                 self:ReceiveDrop(edit.sequence, ok and self:Encode(record.slots) or "", message, record.needsReload == true, userId)
+                self:PushState(userId)
             end
             if ok then self:SaveNext(userId, ticket) end
         end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PushState(string userId)
+        -- Push current server-known save confirmation state when the player is present in the lobby.
+        if not isvalid(self:LobbyPlayer(userId)) then return end
+        self:ReceiveState(self:LobbyBlockState(userId), userId)
+    end
+
+    @ExecSpace("Server")
+    method void RequestState()
+        -- Sync any off-lobby save timeout back to the lobby UI upon return.
+        self:PushState(senderUserId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveState(string state)
+        -- Update client awareness of server-side skill confirmation state.
+        _PlayerSkillManagement:ReceiveServerState(state)
     end
 
     @ExecSpace("Client")

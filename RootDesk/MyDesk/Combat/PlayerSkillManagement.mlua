@@ -12,11 +12,29 @@ script PlayerSkillManagement extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method string MatchBlockState()
+        -- Explain any pending or unconfirmed skill save that must settle before matchmaking begins.
+        if self._T.pending == "SAVE" or (self._T.saves ~= nil and #self._T.saves > 0) or self._T.serverState == "SAVING" then return "SAVING" end
+        if self._T.pending == "LOAD" then return "LOADING" end
+        if self._T.unconfirmedSave == true or self._T.serverState == "UNCONFIRMED" then return "UNCONFIRMED" end
+        return ""
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReceiveServerState(string state)
+        -- Re-align local blocking state with server truth when returning to the lobby after a map change.
+        self._T.serverState = type(state) == "string" and state or ""
+    end
+
+    @ExecSpace("ClientOnly")
     method void OnBeginPlay()
         -- Start closed and wire both real UI touch input and Maker's screen input.
         self._T.sequence = 0
         self._T.bindings = {}
         self._T.saves = {}
+        self._T.unconfirmedSave = false
+        self._T.serverState = ""
+        self._T.inLobby = false
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
         self:Bind(_InputService, ScreenTouchEvent, function(event)
             -- Maker's mouse simulator reports right-click as a screen touch, not Mouse1.
@@ -64,15 +82,28 @@ script PlayerSkillManagement extends Logic
         -- Map transitions cancel unplaced skills and invalidate callbacks to the old screen.
         local player = _UserService.LocalPlayer
         local inLobby = isvalid(player) and player.CurrentMapName == _PlayerSkillLoadout.LobbyMap
-        if isvalid(self.openButton) and self._T.entryVisible ~= inLobby then
-            self._T.entryVisible = inLobby
-            self.openButton:SetEnable(inLobby)
+        if inLobby and not self._T.inLobby then
+            self._T.inLobby = true
+            if _PlayerSkillLoadout ~= nil then _PlayerSkillLoadout:RequestState() end
+        elseif not inLobby and self._T.inLobby then
+            self._T.inLobby = false
+        end
+        local canEdit = inLobby and (_MatchFlowInput == nil or _MatchFlowInput:AllowsFormationActions())
+        if isvalid(self.openButton) then
+            if self._T.entryVisible ~= inLobby then
+                self._T.entryVisible = inLobby
+                self.openButton:SetEnable(inLobby)
+            end
+            local btn = self.openButton.ButtonComponent
+            if isvalid(btn) and btn.Enable ~= canEdit then btn.Enable = canEdit end
         end
         if not self._T.open and not self._T.pending then return end
         if not inLobby then
             self:Close()
             self._T.sequence = self._T.sequence + 1
             self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
+        elseif not canEdit and self._T.open then
+            self:Close()
         end
     end
 
@@ -81,6 +112,7 @@ script PlayerSkillManagement extends Logic
         -- Reopening during a save keeps the same pending operation and snapshot.
         local player = _UserService.LocalPlayer
         if not isvalid(self.overlay) or not isvalid(player) or player.CurrentMapName ~= _PlayerSkillLoadout.LobbyMap then return end
+        if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then return end
         if self._T.open then return end
         self._T.open = true
         self.overlay:SetEnable(true)
@@ -118,6 +150,10 @@ script PlayerSkillManagement extends Logic
         self._T.message = saveError and (saveError .. (message ~= "" and "\n" .. message or "")) or message
         self._T.closedSaveError = nil
         self._T.reload = self._T.slots == nil
+        if self._T.slots ~= nil then
+            self._T.unconfirmedSave = false
+            self._T.serverState = ""
+        end
         for line in string.gmatch(definitions, "[^\n]+") do
             local fields = _SkillWireCodec:SplitCells(line)
             local row = { id = fields[1], name = fields[2] ~= "" and fields[2] or fields[1], icon = fields[3],
@@ -145,6 +181,7 @@ script PlayerSkillManagement extends Logic
             local reply = edit.reply
             self._T.message, self._T.reload = reply.message, reply.reload
             if reply.slots == "" then
+                if reply.reload == true then self._T.unconfirmedSave = true end
                 self._T.tail, self._T.saves = -edit.sequence, {}
                 self:CancelPlacement()
                 if not self._T.open then self._T.closedSaveError = reply.message end
@@ -152,6 +189,10 @@ script PlayerSkillManagement extends Logic
                 break
             end
             self._T.slots = _PlayerSkillLoadout:Decode(reply.slots)
+            if self._T.slots ~= nil then
+                self._T.unconfirmedSave = false
+                self._T.serverState = ""
+            end
         end
         if #self._T.saves == 0 then self._T.preview, self._T.pending = nil, nil else self._T.message = "儲存技能配置中…" end
         self:Render()
@@ -172,6 +213,7 @@ script PlayerSkillManagement extends Logic
     method void Grab(integer touchId, Vector2 point)
         -- A held skill arms a click; otherwise a library card or occupied key arms a drag.
         if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.reload or not self._T.slots then return end
+        if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then return end
         local slots = self._T.preview or self._T.slots
         local slot = self:SlotAt(point)
         if self._T.held ~= nil then
@@ -187,10 +229,22 @@ script PlayerSkillManagement extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method boolean CancelLockedDrag()
+        -- Drop active drag state immediately if matchmaking or battle locks skill edits.
+        if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then
+            self._T.drag = nil
+            self:CancelPlacement()
+            return true
+        end
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
     method void Move(integer touchId, Vector2 point)
         -- Show a cursor-following label only after a genuine drag; a click on a library row cannot unload it.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
+        if self:CancelLockedDrag() then return end
         local frame = self.overlay.UITransformComponent
         local start = _UILogic:ScreenToLocalUIPosition(drag.origin, frame)
         local cursor = _UILogic:ScreenToLocalUIPosition(point, frame)
@@ -204,6 +258,7 @@ script PlayerSkillManagement extends Logic
         -- Resolve the destination at release, including any blank area within the library viewport.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
+        if self:CancelLockedDrag() then return end
         self:Move(touchId, point)
         self._T.drag = nil
         local destination = self:SlotAt(point)

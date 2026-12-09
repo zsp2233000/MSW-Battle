@@ -99,9 +99,8 @@ script MatchFlowInput extends Logic
         self.Snapshot = snapshot
         self._T.pending = false
         self._T.pendingAction = ""
-        if snapshot.eventCode == "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" then _UIToast:ShowMessage("請先儲存隊伍並設為出戰，儲存完成後再試。") end
-        if snapshot.eventCode == "MONSTER_LEVELS_READ_FAILED" then _UIToast:ShowMessage("讀取怪物等級失敗，請稍後重新配對。") end
-        if snapshot.eventCode == "MATCHMAKING_NOT_CONFIGURED" then _UIToast:ShowMessage("線上配對服務尚未設定") end
+        local toast = _MatchFlowState:EventToastMessage(snapshot.eventCode)
+        if toast ~= "" then _UIToast:ShowMessage(toast) end
         self:Render()
         log("[VRF][MatchFlowUI] snapshot state=" .. snapshot.state .. " reason=" .. snapshot.reasonCode)
     end
@@ -133,6 +132,7 @@ script MatchFlowInput extends Logic
             ready = _FormationSchema:IsLoadConfirmed(_FormationEditSession.Snapshot.loadState),
             editBusy = _FormationEditSession:Busy(), unconfirmed = _FormationEditSession:Unconfirmed(),
             confirming = _FormationEditSession.ConfirmKind ~= "", hasActive = _FormationEditSession:HasValidActive(),
+            skillPending = _PlayerSkillManagement ~= nil and _PlayerSkillManagement:MatchBlockState() or "",
             inLobby = map == "formationlobby" })
     end
 
