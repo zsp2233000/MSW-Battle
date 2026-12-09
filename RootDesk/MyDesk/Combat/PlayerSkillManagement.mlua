@@ -16,8 +16,17 @@ script PlayerSkillManagement extends Logic
         -- Start closed and wire both real UI touch input and Maker's screen input.
         self._T.sequence = 0
         self._T.bindings = {}
+        self._T.saves = {}
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
-        self:Bind(_InputService, ScreenTouchEvent, function(event) self:Grab(event.TouchId, event.TouchPoint) end)
+        self:Bind(_InputService, ScreenTouchEvent, function(event)
+            -- Maker's mouse simulator reports right-click as a screen touch, not Mouse1.
+            if event.TouchId == 2 and Environment:IsMakerPlay() and Environment:IsPCPlatform() then
+                if self._T.open then self:CancelPlacement() end
+                return
+            end
+            self:Grab(event.TouchId, event.TouchPoint)
+        end)
+        self:Bind(_InputService, MouseMoveEvent, self.FollowCursor)
         self:Bind(_InputService, ScreenTouchHoldEvent, function(event) self:Move(event.TouchId, event.TouchPoint) end)
         self:Bind(_InputService, ScreenTouchReleaseEvent, function(event) self:Release(event.TouchId, event.TouchPoint) end)
         self:Bind(_InputService, MouseScrollEvent, self.HandleScroll)
@@ -63,7 +72,7 @@ script PlayerSkillManagement extends Logic
         if not inLobby then
             self:Close()
             self._T.sequence = self._T.sequence + 1
-            self._T.pending, self._T.preview = nil, nil
+            self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
         end
     end
 
@@ -80,8 +89,8 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Close()
-        -- Closing cancels only the gesture, not a write already sent.
-        self:CancelDrag()
+        -- Closing cancels only placement; all completed edits still go through the save queue.
+        self:CancelPlacement()
         self._T.open = false
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
     end
@@ -104,7 +113,10 @@ script PlayerSkillManagement extends Logic
         if sequence ~= self._T.sequence or self._T.pending ~= "LOAD" then return end
         self._T.pending = nil
         self._T.slots = slots ~= "" and _PlayerSkillLoadout:Decode(slots) or nil
-        self._T.message = message
+        self._T.tail = sequence
+        local saveError = self._T.closedSaveError
+        self._T.message = saveError and (saveError .. (message ~= "" and "\n" .. message or "")) or message
+        self._T.closedSaveError = nil
         self._T.reload = self._T.slots == nil
         for line in string.gmatch(definitions, "[^\n]+") do
             local fields = _SkillWireCodec:SplitCells(line)
@@ -119,11 +131,29 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void ReceiveDrop(integer sequence, string slots, string message, boolean reload)
-        -- On failure discard the preview; the confirmed snapshot has not been changed.
-        if sequence ~= self._T.sequence or self._T.pending ~= "SAVE" then return end
-        if slots ~= "" then self._T.slots = _PlayerSkillLoadout:Decode(slots) end
-        self._T.preview, self._T.pending = nil, nil
-        self._T.message, self._T.reload = message, reload
+        -- Process acknowledgements in placement order; a newer preview stays visible while saving.
+        if self._T.pending ~= "SAVE" then return end
+        local saves = self._T.saves
+        for _, edit in ipairs(saves) do
+            if edit.sequence == sequence and edit.reply == nil then
+                edit.reply = { slots = slots, message = message, reload = reload }
+                break
+            end
+        end
+        while saves[1] ~= nil and saves[1].reply ~= nil do
+            local edit = table.remove(saves, 1)
+            local reply = edit.reply
+            self._T.message, self._T.reload = reply.message, reply.reload
+            if reply.slots == "" then
+                self._T.tail, self._T.saves = -edit.sequence, {}
+                self:CancelPlacement()
+                if not self._T.open then self._T.closedSaveError = reply.message end
+                log("[VRF][SkillManagement] rolled back sequence=" .. tostring(edit.sequence))
+                break
+            end
+            self._T.slots = _PlayerSkillLoadout:Decode(reply.slots)
+        end
+        if #self._T.saves == 0 then self._T.preview, self._T.pending = nil, nil else self._T.message = "儲存技能配置中…" end
         self:Render()
     end
 
@@ -140,12 +170,15 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Grab(integer touchId, Vector2 point)
-        -- A drag starts on a library card or occupied key. It never writes at pickup.
-        if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.pending or self._T.reload or not self._T.slots then return end
-        local skillId = ""
-        for slot = 1, 4 do
-            if self:Contains(self:Ui("Window/Slot" .. tostring(slot)), point) then skillId = self._T.slots[slot] end
+        -- A held skill arms a click; otherwise a library card or occupied key arms a drag.
+        if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.reload or not self._T.slots then return end
+        local slots = self._T.preview or self._T.slots
+        local slot = self:SlotAt(point)
+        if self._T.held ~= nil then
+            if slot > 0 then self._T.drag = { id = self._T.held, origin = point, slot = slot, moved = false } end
+            return
         end
+        local skillId = slot > 0 and slots[slot] or ""
         for index = 1, self.VisibleRows do
             local row = self._T.rows[self._T.offset + index]
             if row ~= nil and self:Contains(self:Ui("Window/Library/Row" .. tostring(index)), point) then skillId = row.id end
@@ -158,16 +191,12 @@ script PlayerSkillManagement extends Logic
         -- Show a cursor-following label only after a genuine drag; a click on a library row cannot unload it.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
-        local ghost = self:Ui("Ghost")
-        if not isvalid(ghost) then return end
         local frame = self.overlay.UITransformComponent
         local start = _UILogic:ScreenToLocalUIPosition(drag.origin, frame)
         local cursor = _UILogic:ScreenToLocalUIPosition(point, frame)
         if not drag.moved and math.abs(start.x - cursor.x) + math.abs(start.y - cursor.y) < 8 then return end
+        if not drag.moved and drag.slot == nil then self:ShowGhost(drag.id, point) else self:MoveGhost(point) end
         drag.moved = true
-        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(105, 28)
-        self:SetText("Ghost", self._T.byId[drag.id].name)
-        ghost:SetEnable(true)
     end
 
     @ExecSpace("ClientOnly")
@@ -176,26 +205,76 @@ script PlayerSkillManagement extends Logic
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
         self:Move(touchId, point)
-        self:CancelDrag()
-        if not drag.moved then return end
-        local destination = -1
-        if self:Contains(self:Ui("Window/Library"), point) then destination = 0 end
-        for slot = 1, 4 do
-            if self:Contains(self:Ui("Window/Slot" .. tostring(slot)), point) then destination = slot end
+        self._T.drag = nil
+        local destination = self:SlotAt(point)
+        if drag.slot ~= nil then
+            if drag.moved or destination ~= drag.slot then return end
+        else
+            self:CancelPlacement()
+            if not drag.moved then return end
+            if destination == -1 and self:Contains(self:Ui("Window/Library"), point) then destination = 0 end
         end
-        local preview = _PlayerSkillLoadout:PlanDrop(self._T.slots, drag.id, destination)
+        local slots = self._T.preview or self._T.slots
+        local preview = _PlayerSkillLoadout:PlanDrop(slots, drag.id, destination)
         if preview == nil then return end
+        self:CancelPlacement()
+        local displaced = destination > 0 and slots[destination] or ""
+        if displaced ~= "" then
+            self._T.held = displaced
+            self:ShowGhost(displaced, point)
+        end
         self._T.preview = preview
-        self._T.pending, self._T.message = "SAVE", "儲存技能配置中…"
+        self._T.message = "儲存技能配置中…"
+        local predecessor = self._T.tail
         self._T.sequence = self._T.sequence + 1
+        local sequence = self._T.sequence
+        self._T.tail, self._T.pending = sequence, "SAVE"
+        table.insert(self._T.saves, { sequence = sequence })
+        log("[VRF][SkillManagement] placed=" .. drag.id .. " slot=" .. tostring(destination) .. " held=" .. displaced)
         self:Render()
-        _PlayerSkillLoadout:RequestDrop(self._T.sequence, drag.id, destination)
+        _PlayerSkillLoadout:RequestDrop(sequence, predecessor, drag.id, destination)
     end
 
     @ExecSpace("ClientOnly")
-    method void CancelDrag()
-        -- Hide the ghost without writing or touching slots.
-        self._T.drag = nil
+    method integer SlotAt(Vector2 point)
+        -- Return only actual slot hits; the rest of the window is not a destination.
+        for slot = 1, 4 do
+            if self:Contains(self:Ui("Window/Slot" .. tostring(slot)), point) then return slot end
+        end
+        return -1
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ShowGhost(string skillId, Vector2 point)
+        -- Match the library's icon and name without intercepting slot input.
+        local ghost = self:Ui("Ghost")
+        if not isvalid(ghost) then return end
+        local row = self._T.byId[skillId]
+        self:SetText("Ghost/Name", row.name)
+        self:SetIcon("Ghost/Icon", row.icon ~= "" and row.icon or "1705e3c5b2c146ac9a699f96fb067408")
+        self:MoveGhost(point)
+        ghost:SetEnable(true)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void FollowCursor()
+        -- The displaced skill follows even while no mouse button is pressed.
+        if self._T.held ~= nil then self:MoveGhost(_InputService:GetCursorPosition()) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void MoveGhost(Vector2 point)
+        -- Offset the non-interactive ghost from the pointer so the destination remains visible.
+        local ghost = self:Ui("Ghost")
+        if not isvalid(ghost) then return end
+        local cursor = _UILogic:ScreenToLocalUIPosition(point, self.overlay.UITransformComponent)
+        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(105, 28)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void CancelPlacement()
+        -- Clear the pointer, not an already-completed placement or its save.
+        self._T.drag, self._T.held = nil, nil
         local ghost = self:Ui("Ghost")
         if isvalid(ghost) then ghost:SetEnable(false) end
     end
@@ -204,9 +283,9 @@ script PlayerSkillManagement extends Logic
     method void HandleKey(KeyDownEvent event)
         -- Escape cancels a held skill first; right-click never closes the page.
         if not self._T.open then return end
-        if event.key == KeyboardKey.Mouse1 then self:CancelDrag() end
+        if event.key == KeyboardKey.Mouse1 then self:CancelPlacement() end
         if event.key == KeyboardKey.Escape then
-            if self._T.drag ~= nil then self:CancelDrag() else self:Close() end
+            if self._T.drag ~= nil or self._T.held ~= nil then self:CancelPlacement() else self:Close() end
         end
     end
 

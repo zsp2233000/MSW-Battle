@@ -35,7 +35,7 @@ b.addComponent('Overlay/Input', 'MOD.Core.UITouchReceiveComponent');
 const w = 'Overlay/Window';
 box(w, rect(0, 0, 1200, 800), '#30251F');
 label(`${w}/Title`, '技能管理', rect(-320, 337, 420, 58), 42, { bold: true, alignment: 3 });
-label(`${w}/Handbook`, '拖到空鍵位裝備；拖回技能庫卸下。', rect(-200, 278, 660, 42), 25, { alignment: 3 });
+label(`${w}/Handbook`, '拖入鍵位裝備；被換下的技能可點另一格放入，或按右鍵／Esc 取消。拖回技能庫可卸下。', rect(-108, 278, 960, 42), 21, { alignment: 3 });
 button(`${w}/Close`, '關閉', rect(490, 330, 148, 88));
 const library = `${w}/Library`;
 box(library, rect(-254, -12, 600, 452), '#1E1917');
@@ -62,6 +62,6 @@ label(`${w}/Status`, '', rect(150, -293, 480, 76), 23, { alignment: 3, color: '#
 button(`${w}/Retry`, '重新載入', rect(470, -293, 163, 88));
 b.patch(`${w}/Retry`, { enable: false });
 box('Overlay/Ghost', rect(0, 0, 192, 50), '#805036', { enable: false });
-b.addComponent('Overlay/Ghost', text, { Text: '', FontSize: 24, FontColor: { r: 1, g: 1, b: 1, a: 1 }, RaycastTarget: false });
-b.patchComponent('Overlay/Ghost', sprite, { RaycastTarget: false });
+b.sprite('Overlay/Ghost/Icon', { ...rect(-72, 0, 36, 36), image_ruid: fallback, color: '#FFFFFF', sprite_type: 0, enable: false });
+label('Overlay/Ghost/Name', '', rect(22, 0, 135, 46), 22, { alignment: 3, overflow: 1 });
 b.write(group, { bind: { mlua: 'RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua', props: { overlay: 'Overlay', openButton: 'Open' } } });
