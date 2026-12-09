@@ -67,7 +67,8 @@ local function open(user, seq)
 end
 local function drop(user, seq, id, slot)
     senderUserId = user
-    loadout:RequestDrop(seq, id, slot)
+    local previous = inbox[user]
+    loadout:RequestDrop(seq, previous.slots and previous.seq or -previous.seq, id, slot)
     return inbox[user]
 end
 assert(open('alice', 1).slots == default)
@@ -75,13 +76,15 @@ assert(string.find(inbox.alice.definitions, '測試第五招', 1, true))
 assert(open('bob', 1).slots == default)
 assert(drop('alice', 2, 'unreleased', 1).slots == nil)
 assert(drop('alice', 3, 'fixture_fifth', 5).slots == nil)
-assert(drop('alice', 4, 'fixture_fifth', 1).slots == nil)
+assert(drop('alice', 4, 'fixture_fifth', -1).slots == nil)
 assert(drop('alice', 5, 'skill_field_damage', 1).slots == nil)
-assert(writes == 0, 'invalid, occupied, and same-position operations do not save')
-drop('alice', 6, 'skill_field_damage', 0)
+assert(writes == 0, 'invalid and same-position operations do not save')
+drop('alice', 6, 'skill_point_stun', 1)
 assert(drop('alice', 7, 'fixture_fifth', 1).slots == nil, 'same player cannot begin another write')
 finish()
-assert(inbox.alice.slots == ',skill_point_stun,skill_point_knockback,skill_point_damage')
+assert(inbox.alice.slots == 'skill_point_stun,,skill_point_knockback,skill_point_damage', 'replacement clears the original slot without swapping')
+drop('alice', 7, 'skill_point_stun', 2)
+finish()
 drop('alice', 8, 'fixture_fifth', 1)
 finish()
 assert(inbox.alice.slots == 'fixture_fifth,skill_point_stun,skill_point_knockback,skill_point_damage')
@@ -120,14 +123,102 @@ assert(open('bob', 4).slots == default)
 saved.B = 'bad payload'
 assert(open('bob', 5).slots == nil, 'corrupt save does not become defaults')
 
--- Client receives a failed save, then a successful save, then the old failure again.
+-- Drive gestures through the client, observe rendered slots and an isolated profile on reopen.
 local ui = _PlayerSkillManagement
-ui.Render = function() end
-ui._T = { pending = 'SAVE', sequence = 8, slots = loadout:Decode('1\t\t\t\t') }
-ui:ReceiveDrop(8, '', 'write failed', false)
-assert(table.concat(ui._T.slots, ',') == ',,,' and ui._T.message == 'write failed')
-ui._T.pending, ui._T.sequence = 'SAVE', 9
-ui:ReceiveDrop(9, '1\tskill_field_damage\t\t\t', 'saved', false)
-ui:ReceiveDrop(8, '', 'late failure', true)
-assert(table.concat(ui._T.slots, ',') == 'skill_field_damage,,,' and ui._T.message == 'saved' and not ui._T.reload)
+local nodes = {}
+local function node(path, x)
+    nodes[path] = { UITransformComponent = { x = x or -100, RectSize = Vector2(2, 2), Pivot = Vector2(0.5, 0.5) },
+        TextGUIRendererComponent = {}, SpriteGUIRendererComponent = {},
+        SetEnable = function(n, value) n.Enable = value end }
+    return nodes[path]
+end
+for i = 1, 4 do
+    node('Window/Slot' .. i, i * 10)
+    node('Window/Library/Row' .. i, 100 + i * 10)
+end
+_EntityService = { GetEntityByPath = function(_, path) return nodes[path:match('/Overlay/(.*)')] end }
+_UILogic = { ScreenToLocalUIPosition = function(_, p, frame) return Vector2(p.x - frame.x, p.y) end }
+_InputService = { GetCursorPosition = function() return Vector2(20, 0) end, ConnectEvent = function() end }
+KeyboardKey = { Escape = 27, Mouse1 = 324 }
+DataRef = function(ruid) return ruid end
+local vector = { __add = function(p, q) return Vector2(p.x + q.x, p.y + q.y) end }
+Vector2 = function(x, y) return setmetatable({ x = x, y = y }, vector) end
+ui.overlay = node('Overlay', 0)
+ui.openButton = nil
+ui:OnBeginPlay()
+node('Ghost'); node('Ghost/Icon'); node('Ghost/Name'); node('Window/Status')
+for i = 1, 4 do node('Window/Slot' .. i .. '/Name') end
+_UserService.LocalPlayer = a
+senderUserId = 'alice'
+loadout:HandleUserLeave({ UserId = 'alice' })
+saved.A = nil
+loadout.ReceiveOpen = function(_, seq, slots, definitions, message) ui:ReceiveOpen(seq, slots, definitions, message) end
+local oldReply, deferReply, deferredReply
+loadout.ReceiveDrop = function(_, seq, slots, message, reload)
+    oldReply = function() ui:ReceiveDrop(seq, slots, message, reload) end
+    if deferReply then deferredReply = oldReply else oldReply() end
+end
+local function gesture(from, to)
+    ui:Grab(1, Vector2(from, 0))
+    ui:Release(1, Vector2(to or from, 0))
+end
+local function rendered(slot) return nodes['Window/Slot' .. slot .. '/Name'].TextGUIRendererComponent.Text end
+local function ghost() return nodes.Ghost.Enable and nodes['Ghost/Name'].TextGUIRendererComponent.Text or nil end
+ui:Open()
+local names = { rendered(1), rendered(2), rendered(3), rendered(4) }
+local before = writes
+gesture(10, 20)
+assert(rendered(1) == '空鍵位' and rendered(2) == names[1] and ghost() == names[2])
+gesture(80)
+assert(ghost() == names[2] and writes == before + 1, 'blank click neither places nor saves')
+gesture(30)
+assert(rendered(3) == names[2] and ghost() == names[3] and writes == before + 1, 'next placement works before the first save reply')
+finish()
+assert(writes == before + 2 and ghost() == names[3], 'first acknowledgement starts the second save without changing the held skill')
+local repeatFirstReply = oldReply
+gesture(10)
+assert(rendered(1) == names[3] and ghost() == nil, 'an empty slot accepts the held skill with one click')
+repeatFirstReply()
+assert(rendered(1) == names[3], 'a stale reply cannot undo later preview')
+writeError = 1000005
+finish()
+writeError = 0
+assert(rendered(1) == '空鍵位' and rendered(2) == names[1] and rendered(3) == names[3] and ghost() == nil)
+assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, '1000005'))
+assert(pending == nil and writes == before + 2, 'a failed save discards dependent moves')
+gesture(20, 30)
+ui:HandleKey({ key = KeyboardKey.Mouse1 })
+assert(ghost() == nil and ui.overlay.Enable and writes == before + 3)
+finish()
+gesture(30, 40)
+ui:HandleKey({ key = KeyboardKey.Escape })
+assert(ghost() == nil and ui.overlay.Enable and writes == before + 4)
+ui:HandleKey({ key = KeyboardKey.Escape })
+assert(not ui.overlay.Enable)
+finish()
+ui:Open()
+assert(rendered(1) == '空鍵位' and rendered(2) == '空鍵位' and rendered(3) == '空鍵位' and rendered(4) == names[1])
+
+-- Both placements reach storage even if the first acknowledgement has not been delivered.
+gesture(120, 40)
+gesture(10)
+deferReply = true
+finish()
+local firstReply = deferredReply
+deferReply = false
+finish()
+firstReply()
+assert(rendered(1) == names[1] and rendered(4) == names[2] and ghost() == nil)
+assert(nodes['Window/Status'].TextGUIRendererComponent.Text == '已儲存')
+
+-- Once admitted, queued writes keep saving across a map departure without the old UI.
+gesture(40, 10)
+gesture(20)
+a.CurrentMapName = 'nanzih'
+ui:OnUpdate(0)
+assert(not ui.overlay.Enable)
+finish(); finish()
+a.CurrentMapName = 'formationlobby'
+ui:Open()
+assert(rendered(1) == names[2] and rendered(2) == names[1] and rendered(4) == '空鍵位')
 print('PLAYER_SKILL_LOADOUT_PASS')

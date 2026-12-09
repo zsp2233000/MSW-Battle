@@ -33,10 +33,10 @@ script PlayerSkillLoadout extends Logic
     end
 
     method table PlanDrop(table slots, string skillId, integer destination)
-        -- Zero means the library. Invalid, occupied, and same-slot drops never alter the source.
+        -- Zero means the library. A placement clears its source and overwrites its destination, never swaps.
         if skillId == "" or destination < 0 or destination > 4 or destination % 1 ~= 0 then return nil end
         local source = self:FindSlot(slots, skillId)
-        if destination == source or (destination > 0 and slots[destination] ~= "") then return nil end
+        if destination == source then return nil end
         local nextSlots = { slots[1], slots[2], slots[3], slots[4] }
         if source > 0 then nextSlots[source] = "" end
         if destination > 0 then nextSlots[destination] = skillId end
@@ -127,7 +127,7 @@ script PlayerSkillLoadout extends Logic
                 return
             end
         end
-        local ticket = { player = player, sequence = sequence, busy = true }
+        local ticket = { player = player, sequence = sequence, tail = sequence, busy = true, saves = {} }
         self._T.sessions[userId] = ticket
         local profile = player.PlayerComponent.ProfileCode
         ---@type PlayerSkillCatalog
@@ -155,8 +155,8 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("Server")
-    method void RequestDrop(integer sequence, string skillId, integer destination)
-        -- Only the active, loaded session can change a slot; serialize writes for this requester.
+    method void RequestDrop(integer sequence, integer predecessor, string skillId, integer destination)
+        -- Only the active lobby session can enqueue an edit; accepted edits finish even after departure.
         local userId = senderUserId
         local player = self:LobbyPlayer(userId)
         if not isvalid(player) then return end
@@ -173,17 +173,36 @@ script PlayerSkillLoadout extends Logic
             self:ReceiveDrop(sequence, "", "技能庫已更新，請重新載入", true, userId)
             return
         end
-        if ticket.busy or record.needsReload then
+        if record.needsReload or predecessor ~= ticket.tail then
             self:ReceiveDrop(sequence, "", "配置尚未確認，請重新載入", true, userId)
             return
         end
-        ticket.sequence = sequence
+        ticket.sequence, ticket.tail = sequence, sequence
+        table.insert(ticket.saves, { sequence = sequence, id = skillId, destination = destination })
+        self:SaveNext(userId, ticket)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SaveNext(string userId, table ticket)
+        -- Run one CAS at a time. A failed write invalidates edits planned on top of it.
+        local edit = ticket.saves[1]
+        if ticket.busy or edit == nil then return end
         ticket.busy = true
-        self:ApplyFor(record, skillId, destination, function(ok, message)
+        local record = ticket.record
+        self:ApplyFor(record, edit.id, edit.destination, function(ok, message)
             ticket.busy = false
-            if self._T.sessions[userId] ~= ticket or self:LobbyPlayer(userId) ~= player then return end
-            log("[VRF][SkillLoadout] save confirmed=" .. tostring(ok) .. " destination=" .. tostring(destination))
-            self:ReceiveDrop(sequence, ok and self:Encode(record.slots) or "", message, record.needsReload == true, userId)
+            if ok then
+                table.remove(ticket.saves, 1)
+            else
+                ticket.saves = {}
+                -- Negative predecessor means the client received the failure and replanned from confirmed slots.
+                ticket.tail = -edit.sequence
+            end
+            log("[VRF][SkillLoadout] save confirmed=" .. tostring(ok) .. " destination=" .. tostring(edit.destination))
+            if self._T.sessions[userId] == ticket and self:LobbyPlayer(userId) == ticket.player then
+                self:ReceiveDrop(edit.sequence, ok and self:Encode(record.slots) or "", message, record.needsReload == true, userId)
+            end
+            if ok then self:SaveNext(userId, ticket) end
         end)
     end
 
