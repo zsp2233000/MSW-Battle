@@ -1,5 +1,22 @@
 # Battle verification
 
+## 大廳配對：鎖定雙方的本局技能配置（#156）
+
+- **離線邏輯與靜態契約**：
+  - `node --test tests/formation_contract.test.cjs tests/match_flow_contract.test.cjs tests/match_queue_contract.test.cjs tests/matched_absent_contract.test.cjs tests/player_skill_contract.test.cjs tests/player_skill_data_contract.test.cjs`
+  - `node tests/match_status_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/player_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/matched_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/matched_absent_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/test_battle_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+- **Maker Play 探針**（[`matched_skill_loadout_runtime_probe.lua`](matched_skill_loadout_runtime_probe.lua)；Refresh → 確認 Build Console 無 Error → Play，並加入虛擬玩家 `hf6935`）：
+  1. `client` 執行 `STEP = "LOBBY_UI"`：驗證 `LOADING`／`SAVING`／`UNCONFIRMED` 均停用排隊鈕並保留開啟技能管理重試，確認載入後恢復（`LOBBY_UI_PASS`）。
+  2. `server_main` 執行 `STEP = "FIXTURE"`（隔離 `I156Forms20261209`／`I156Levels20261209`／`I156Skills20261209`，備份還原 `_FormationHandoff.StorageKey`）：驗證忙碌中與損毀讀檔拒排（`SKILL_LOADOUT_PENDING`／`SKILL_LOADOUT_READ_FAILED`）、先排再取消重設後固定新配置、鎖定後修改存檔在正常入場時不受影響，並連續完成兩輪配對與清理還原（`FIXTURE_CLEANUP_PASS`）。
+  3. 第 1 輪於 `client` 跑 `R1_CLIENT` 與 `server_instance_*` 跑 `R1_ROOM`：驗證雙方同鍵位 `1–4` 不同配置（主方 `震盪衝擊／空／天怒／破陣強風`、客方 `天怒／高空箭／空／空`）、戰鬥中停用大廳技能管理、空鍵位拒放、`FIELD` 與 `POINT` 實際施放並自然結算返回。
+  4. 第 2 輪於 `client` 跑 `R2_CLIENT` 與 `server_instance_*` 跑 `R2_ROOM`：驗證主方明確全空（`{"","","",""}`）不退回預設四招且熱鍵與點按均不施放，客方仍帶入並施放 `skill_point_damage`。
+  5. 回大廳後於 `server_main` 執行 `STEP = "LEGACY"`：驗證無 `skillLoadout` 之升級前舊票券解碼為 `nil` 並沿用固定四招、明確全空保留四個空字串、損毀欄位拒絕票券（`LEGACY_PASS`）。
+
 ## 大廳技能管理（#153）
 
 ```sh

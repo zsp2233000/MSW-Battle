@@ -46,7 +46,18 @@ local idle = status:Present(idleSnapshot, idleContext)
 assert(idle.text == "" and idle.label == "開始配對" and idle.action == "QUEUE" and idle.enabled)
 idleSnapshot.reasonCode = "MONSTER_LEVELS_READ_FAILED"
 assert(status:Present(idleSnapshot, idleContext).text == "讀取怪物等級失敗，請稍後重新配對。")
+idleSnapshot.reasonCode = "SKILL_LOADOUT_PENDING"
+assert(status:Present(idleSnapshot, idleContext).text ~= "" and status:Present(idleSnapshot, idleContext).enabled)
+idleSnapshot.reasonCode = "SKILL_LOADOUT_READ_FAILED"
+assert(status:Present(idleSnapshot, idleContext).text ~= "" and status:Present(idleSnapshot, idleContext).enabled)
 idleSnapshot.reasonCode = ""
+idleContext.skillPending = "SAVING"
+local skillSaving = status:Present(idleSnapshot, idleContext)
+assert(not skillSaving.enabled and skillSaving.action == "QUEUE" and skillSaving.text ~= "" and skillSaving.allowsFormationActions)
+idleContext.skillPending = "UNCONFIRMED"
+local skillUnconfirmed = status:Present(idleSnapshot, idleContext)
+assert(not skillUnconfirmed.enabled and skillUnconfirmed.action == "QUEUE" and skillUnconfirmed.text ~= "" and skillUnconfirmed.allowsFormationActions)
+idleContext.skillPending = ""
 idleContext.ready = false
 assert(status:Present(idleSnapshot, idleContext).label == "等待讀取" and status:Present(idleSnapshot, idleContext).text ~= "")
 idleContext.ready, idleContext.hasActive = true, false

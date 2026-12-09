@@ -40,6 +40,7 @@ script FormationHandoff extends Logic
         return type(transfer) == "table" and transfer.coordinateSchema == 2
             and type(transfer.saved) == "string" and type(transfer.fixed) == "string"
             and type(transfer.confirmedRaw) == "string" and _FormationSchema:IsFinite(transfer.editSlot)
+            and (transfer.skillLoadout == nil or type(transfer.skillLoadout) == "string")
     end
 
     @ExecSpace("ServerOnly")
@@ -313,20 +314,68 @@ script FormationHandoff extends Logic
         if type(request) ~= "table" or type(request.attempt) ~= "string" or type(request.requestId) ~= "string" then return false end
         local transfer = _FormationService:ExportConfirmed(forUserId)
         if transfer == nil then return false end
+        local skillToken = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:EntryToken(forUserId) or ""
+        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(forUserId) then
+            ticket.failure = "SKILL_LOADOUT_PENDING"
+            return false
+        end
         record.opening = true
+        local timeout = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
+        local awaitSignal = function(isDone)
+            local remaining = timeout
+            while not isDone() and remaining > 0 and self:Current(ticket, record) do
+                wait(0.05)
+                remaining = remaining - 0.05
+            end
+            return isDone()
+        end
         local done, code, levels = false, -1, nil
         _MonsterLevelStorage:Read(ticket.profile, function(result, document)
             code, levels, done = result, document ~= nil and document.monsters or nil, true
         end)
-        local remaining = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
-        while not done and remaining > 0 and self:Current(ticket, record) do wait(0.05) remaining = remaining - 0.05 end
-        record.opening = false
-        if not done or code ~= 0 then
+        if not awaitSignal(function() return done end) or code ~= 0 then
+            record.opening = false
             ticket.failure = "MONSTER_LEVELS_READ_FAILED"
             log("[VRF][Handoff] level read failed; queue rejected")
             return false
         end
-        if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then return false end
+        if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then
+            record.opening = false
+            return false
+        end
+        if _PlayerSkillLoadout ~= nil then
+            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or _PlayerSkillLoadout:EntryToken(forUserId) ~= skillToken then
+                record.opening = false
+                ticket.failure = "SKILL_LOADOUT_PENDING"
+                log("[VRF][Handoff] skill loadout pending or changed; queue rejected")
+                return false
+            end
+            local skillDone, skillSlots = false, nil
+            _PlayerSkillLoadout:ReadConfirmed(ticket.profile, function(resolved)
+                skillSlots, skillDone = resolved, true
+            end)
+            local skillFinished = awaitSignal(function() return skillDone end)
+            record.opening = false
+            if not skillFinished or skillSlots == nil then
+                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
+                log("[VRF][Handoff] skill loadout read failed; queue rejected")
+                return false
+            end
+            if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then return false end
+            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or _PlayerSkillLoadout:EntryToken(forUserId) ~= skillToken then
+                ticket.failure = "SKILL_LOADOUT_PENDING"
+                log("[VRF][Handoff] skill loadout changed during read; queue rejected")
+                return false
+            end
+            local encodedLoadout = _PlayerSkillLoadout:ValidatedRaw(skillSlots)
+            if encodedLoadout == "" then
+                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
+                return false
+            end
+            transfer.skillLoadout = encodedLoadout
+        else
+            record.opening = false
+        end
         transfer.levels = {}
         for _, unit in ipairs(formation.units) do
             local progress = levels[unit.monsterId]
@@ -360,7 +409,7 @@ script FormationHandoff extends Logic
         end
         self:Publish(ticket, record)
         if outcome ~= "OK" then ticket.failure = "RESERVATION_SAVE_FAILED" return false end
-        log("[VRF][Handoff] reserved fixed roster and levels")
+        log("[VRF][Handoff] reserved fixed roster, levels and skill loadout=" .. tostring(transfer.skillLoadout ~= nil))
         return true
     end
 
@@ -424,6 +473,7 @@ script FormationHandoff extends Logic
         if latest == nil or not current() then return false end
         latest.fixed = record.transfer.fixed
         latest.levels = record.transfer.levels
+        latest.skillLoadout = record.transfer.skillLoadout
         record.transfer = latest
         record.sealed = true
         self:Retain(record, ticket.id)
@@ -500,14 +550,29 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method any Roster(string ticketId)
-        -- Return a detached validated roster from cached authority; admission owns participant and room checks.
+    method any DecodeTicket(string ticketId)
+        -- Decode one active cached transfer ticket through the single authority validator.
+        if self._T == nil or self._T.byId == nil or self._T.ended then return nil end
         local record = self._T.byId[ticketId]
         local catalog = _FormationService:GetCatalog()
-        if record == nil or record.transfer == nil or catalog == nil or self._T.ended or record.metadata == nil or record.metadata.attempt ~= ticketId
+        if record == nil or record.transfer == nil or catalog == nil or record.metadata == nil or record.metadata.attempt ~= ticketId
             or record.metadata.state == "CANCELLED" or record.metadata.state == "RETURNED" then return nil end
-        local decoded = self:DecodeTransfer(record.transfer, catalog)
+        return self:DecodeTransfer(record.transfer, catalog)
+    end
+
+    @ExecSpace("ServerOnly")
+    method any Roster(string ticketId)
+        -- Return a detached validated roster from cached authority; admission owns participant and room checks.
+        local decoded = self:DecodeTicket(ticketId)
         return decoded ~= nil and decoded.units or nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method any SkillLoadout(string ticketId)
+        -- Return a detached four-slot loadout (or nil for pre-upgrade legacy tickets) from cached authority.
+        local decoded = self:DecodeTicket(ticketId)
+        if decoded == nil or decoded.skillLoadout == nil then return nil end
+        return { decoded.skillLoadout[1], decoded.skillLoadout[2], decoded.skillLoadout[3], decoded.skillLoadout[4] }
     end
 
     @ExecSpace("ServerOnly")
@@ -635,7 +700,15 @@ script FormationHandoff extends Logic
             if not _MonsterProgression:IsValidLevel(level) then return nil end
             unit.level = level
         end
-        return { document = doc, units = fixed }
+        local skillLoadout = nil
+        if transfer.skillLoadout ~= nil then
+            if type(transfer.skillLoadout) ~= "string" then return nil end
+            if _PlayerSkillLoadout ~= nil then
+                skillLoadout = _PlayerSkillLoadout:Decode(transfer.skillLoadout)
+                if skillLoadout == nil then return nil end
+            end
+        end
+        return { document = doc, units = fixed, skillLoadout = skillLoadout }
     end
 
     @ExecSpace("ServerOnly")

@@ -1707,4 +1707,203 @@ do
     _RoomService, _GMCommandService, _HttpService, _EntityService, _MatchTransfer = oldRoom, oldGM, oldHttp, oldEntities, oldTransfer
 end
 
+-- #156: MatchedBattle:StartMatch applies each side's ticket skill loadout so both players see and cast different skills on the same keys, plus legacy nil fallback.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    local fifth = copyRow(SHIPPED.rows[1], { SkillId = "fixture_fifth", Slot = "", DisplayName = "第五秘技", Damage = "35", CooldownSeconds = "5", UsesPerMatch = "3",
+        CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" })
+    local shippedWithFifth = {}
+    for _, row in ipairs(SHIPPED.rows) do table.insert(shippedWithFifth, row) end
+    table.insert(shippedWithFifth, fifth)
+    extraDatasets.MatchedLoadoutTest = shippedWithFifth
+
+    local oldRoom, oldGM, oldEntities, oldKey, oldUiLogic, oldInput, oldSpawn = _RoomService, _GMCommandService, _EntityService, KeyboardKey, _UILogic, _InputService, _SpawnService
+    KeyboardKey = { Alpha1 = 49, Alpha2 = 50, Alpha3 = 51, Alpha4 = 52, Keypad1 = 257, Keypad2 = 258, Keypad3 = 259, Keypad4 = 260, Escape = 27, Mouse1 = 324 }
+    _GMCommandService = { IsGM = function() return false end }
+    _UILogic = { ScreenToWorldPosition = function(_, p) return Vector2(p.x, p.y) end }
+    _InputService = {
+        ConnectEvent = function() return {} end,
+        DisconnectEvent = function() end,
+        GetCursorPosition = function() return Vector2(0, 0) end,
+        IsPointerOverUI = function() return false end,
+    }
+    _SpawnService = { SpawnByModelId = function() return nil end }
+
+    local function setupMatchedRoom(homeSlots, awaySlots, run)
+        local match = newMatch({ matched = true })
+        local session, map, coordinator = match.session, match.map, match.coordinator
+        local inputsByUser = {}
+        function session:ReceiveCastReply(matchKey, serial, accepted, reason, userId)
+            if inputsByUser[userId] ~= nil then inputsByUser[userId]:OnCastReply(self, matchKey, serial, accepted, reason) end
+        end
+        _EntityService = { GetEntityByPath = function(_, path)
+            return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end }
+        end }
+        session.PlayerSkillDataSetName = "MatchedLoadoutTest"
+        session.Phase = "WAITING"
+        session.MatchKey = ""
+        session.HomeProfile = ""
+        session.AwayProfile = ""
+        session.SkillBarDefinition = ""
+        session:ClearPersonalSkillBars()
+        check(session:LoadPlayerSkills(), "matched room loads SkillData with fifth skill")
+        session._T.initialized, session._T.dataReady = true, true
+        session._T.monsterCatalog = {
+            GetEffectOffset = function() return { x = 0, y = 0 } end,
+            GetProfile = function(_, id) return { ModelId = "battleunit", MonsterId = id, MonsterName = id, Hp = 400 } end,
+        }
+        function session:GetMonsterProfile(id) return { ModelId = "battleunit", MonsterId = id, MonsterName = id, Hp = 400 } end
+        local roster = {}
+        function session:SpawnConfiguredUnit(_, name, side, profile, position)
+            local fighter = match:unit(name, side, profile.MonsterId, 400)
+            fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, 0)
+            table.insert(roster, fighter)
+            return fighter.entity
+        end
+
+        local home = match:user("u-home", "home")
+        local away = match:user("u-away", "away")
+        _RoomService = { RoomKey = "match-loadout-1", IsInstanceRoom = function() return true end }
+
+        local prevRoster = _FormationHandoff.Roster
+        local prevSkillLoadout = _FormationHandoff.SkillLoadout
+        local rosters = {
+            ["ticket-home"] = { { monsterId = "monster_home", x = -3, y = 0, level = 1 } },
+            ["ticket-away"] = { { monsterId = "monster_away", x = -3, y = 0, level = 1 } },
+        }
+        local loadouts = {
+            ["ticket-home"] = homeSlots,
+            ["ticket-away"] = awaySlots,
+        }
+        function _FormationHandoff:Roster(tid) return rosters[tid] end
+        function _FormationHandoff:SkillLoadout(tid) return loadouts[tid] end
+
+        local admission = {
+            key = "match-loadout-1", home = "home", away = "away",
+            homeTicket = "ticket-home", awayTicket = "ticket-away",
+            homeTown = "", awayTown = "", guard = false,
+            absent = nil, absentProfile = nil,
+        }
+        coordinator:StartMatch(session, admission, nil)
+        _FormationHandoff.Roster = prevRoster
+        _FormationHandoff.SkillLoadout = prevSkillLoadout
+
+        check(coordinator._T.started and session.Phase == "BATTLE", "StartMatch enters active BATTLE")
+        local homeEntity = session:GetLivingUnits("PLAYER")[1]
+        local awayEntity = session:GetLivingUnits("ENEMY")[1]
+        local homeUnit = homeEntity:GetComponent("script.BattleUnit")
+        local awayUnit = awayEntity:GetComponent("script.BattleUnit")
+        run(match, session, home, away, homeUnit, awayUnit, homeEntity, awayEntity, inputsByUser)
+    end
+
+    -- Asymmetric loadouts on identical keys: Home key 1=POINT slow, key 3=FIELD 35; Away key 1=FIELD 35, key 2=FIELD 20, key 4=POINT knockback.
+    setupMatchedRoom(
+        { "skill_point_damage", "", "fixture_fifth", "" },
+        { "fixture_fifth", "skill_field_damage", "", "skill_point_knockback" },
+        function(match, session, home, away, homeUnit, awayUnit, homeEntity, awayEntity, inputsByUser)
+            local homeInput, homeParts = skillBarClient()
+            local awayInput, awayParts = skillBarClient()
+            _InputService.GetCursorPosition = function() return Vector2(0, 0) end
+            _InputService.IsPointerOverUI = function() return false end
+            homeInput.ClickSoundRUID = ""
+            awayInput.ClickSoundRUID = ""
+            inputsByUser["u-home"] = homeInput
+            inputsByUser["u-away"] = awayInput
+
+            _UserService.LocalPlayer = home
+            homeInput:OnUpdate(0)
+            check(homeParts.Name1.TextGUIRendererComponent.Text == "高空箭"
+                and homeParts.Icon1.SpriteGUIRendererComponent.ImageRUID == "fd767f7da6c147a09c1a41aa28bf3b45"
+                and homeParts.Count1.TextGUIRendererComponent.Text == "x3"
+                and homeParts.Slot1.ButtonComponent.Enable
+                and homeParts.Icon1.Enable, "home sees its own slot 1 name/icon/uses")
+            check(homeParts.Name2.TextGUIRendererComponent.Text == ""
+                and not homeParts.Slot2.ButtonComponent.Enable
+                and not homeParts.Icon2.Enable, "home slot 2 is empty and disabled")
+            check(homeParts.Name3.TextGUIRendererComponent.Text == "第五秘技"
+                and homeParts.Icon3.SpriteGUIRendererComponent.ImageRUID == "054c16d663704a87baa9520bf88a0e24"
+                and homeParts.Count3.TextGUIRendererComponent.Text == "x3", "home slot 3 sees fifth skill")
+
+            _UserService.LocalPlayer = away
+            awayInput:OnUpdate(0)
+            check(awayParts.Name1.TextGUIRendererComponent.Text == "第五秘技"
+                and awayParts.Icon1.SpriteGUIRendererComponent.ImageRUID == "054c16d663704a87baa9520bf88a0e24"
+                and awayParts.Count1.TextGUIRendererComponent.Text == "x3"
+                and awayParts.Slot1.ButtonComponent.Enable
+                and awayParts.Icon1.Enable, "away sees a different skill and icon on the same key 1")
+            check(awayParts.Name2.TextGUIRendererComponent.Text == "天怒"
+                and awayParts.Name3.TextGUIRendererComponent.Text == ""
+                and not awayParts.Slot3.ButtonComponent.Enable
+                and awayParts.Name4.TextGUIRendererComponent.Text == "破陣強風"
+                and awayParts.Icon4.SpriteGUIRendererComponent.ImageRUID == "fd767f7da6c147a09c1a41aa28bf3b45",
+                "away sees its own slots 2, 3 (empty), 4")
+
+            -- Home presses empty key 2 and unequipped skill: nothing casts.
+            _UserService.LocalPlayer = home
+            senderUserId = "u-home"
+            homeInput:HandleKey({ key = KeyboardKey.Alpha2 })
+            check(session:TryCastPlayerSkillForUser("u-home", 2).reason == "NO_SKILL", "home empty slot 2 cannot cast")
+            check(session.HomeSkillState == "", "empty hotkey sends zero casts")
+
+            -- Home casts POINT skill on key 1 via hotkey + world point click -> hits awayUnit (slow + 10 dmg).
+            homeInput:HandleKey({ key = KeyboardKey.Alpha1 })
+            homeInput:OnUpdate(0)
+            check(homeParts.Aim1.Enable, "home key 1 enters point aim mode")
+            local pAway = awayEntity.TransformComponent.WorldPosition
+            homeInput:ConfirmWorldPoint(Vector2(pAway.x, pAway.y), false)
+            match:steps(30)
+            check(awayUnit.Hp == 390, "home point cast on key 1 deals 10 damage to enemy")
+            homeInput:OnUpdate(0)
+            check(homeParts.Count1.TextGUIRendererComponent.Text == "x2" and homeParts.Mask1.Enable,
+                "home HUD updates uses and cooldown after key 1 point cast")
+            _UserService.LocalPlayer = away
+            awayInput:OnUpdate(0)
+            check(awayParts.Count1.TextGUIRendererComponent.Text == "x3" and not awayParts.Mask1.Enable,
+                "away key 1 cooldown and uses stay isolated from home cast")
+
+            -- Away casts FIELD skill on key 1 via button click -> hits homeUnit (35 dmg) without aiming.
+            senderUserId = "u-away"
+            awayInput:Cast(1)
+            match:steps(20)
+            check(homeUnit.Hp == 365, "away field click on key 1 deals 35 damage to home")
+            awayInput:OnUpdate(0)
+            check(awayParts.Count1.TextGUIRendererComponent.Text == "x2" and awayParts.Mask1.Enable
+                and awayParts.Cd1.TextGUIRendererComponent.Text ~= "",
+                "away HUD updates uses and cooldown after key 1 field cast")
+
+            -- Empty slot 3 on away still refuses to cast.
+            check(session:TryCastPlayerSkillForUser("u-away", 3).reason == "NO_SKILL", "away empty slot 3 refuses cast")
+        end
+    )
+
+    -- All-empty loadout on home stays empty while away still has its custom bar.
+    setupMatchedRoom(
+        { "", "", "", "" },
+        { "skill_field_damage", "", "", "" },
+        function(_, session)
+            check(session.HomeSkillLoadoutActive and session:SkillBarDefinitionForProfile("home") == "",
+                "matched all-empty loadout renders empty without defaults fallback")
+            check(session:TryCastPlayerSkillForUser("u-home", 1).reason == "NO_SKILL", "all-empty home cannot cast")
+            check(session.AwaySkillLoadoutActive and session:SkillBarDefinitionForProfile("away") ~= "",
+                "away retains its custom bar alongside home's all-empty loadout")
+        end
+    )
+
+    -- Legacy pre-upgrade tickets (nil SkillLoadout) fall back cleanly to shipped fixed 4 catalog slots.
+    setupMatchedRoom(
+        nil,
+        nil,
+        function(_, session)
+            check(not session.HomeSkillLoadoutActive and not session.AwaySkillLoadoutActive,
+                "legacy tickets leave personal loadout override inactive")
+            check(session:SkillBarDefinitionForProfile("home") == session.SkillBarDefinition
+                and session:SkillBarDefinitionForProfile("away") == session.SkillBarDefinition,
+                "legacy matched tickets preserve shipped fixed 4 catalog slots")
+        end
+    )
+
+    KeyboardKey = oldKey
+    _RoomService, _GMCommandService, _EntityService, _UILogic, _InputService, _SpawnService = oldRoom, oldGM, oldEntities, oldUiLogic, oldInput, oldSpawn
+end
+
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

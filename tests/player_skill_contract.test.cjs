@@ -251,3 +251,19 @@ test('personal loadouts wire per-side replicated bars and read-only TestBattle e
   assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /_PlayerSkillLoadout:Decode\(data\.skillLoadout\)/);
   assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /battle:SetPlayerLoadout\(/);
 });
+
+test('#156 matched battle wires per-side ticket loadouts before combat while preserving 5-arg legacy init', () => {
+  const session = source(SESSION);
+  const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattle\(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits\)/);
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattleWithLoadouts\(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout\)/);
+  const applyMatched = body(session, 'ApplyMatchedBattle');
+  assert.ok(applyMatched.indexOf('SetPlayerLoadout(homeProfile, homeLoadout)') > applyMatched.indexOf('ReplaceRoster(')
+    && applyMatched.indexOf('SetPlayerLoadout(awayProfile, awayLoadout)') < applyMatched.indexOf('TryStartBattle()'),
+    'matched loadouts bind before Phase transitions to BATTLE');
+  const startMatch = body(matched, 'StartMatch');
+  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.homeTicket\)/);
+  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.awayTicket\)/);
+  assert.match(startMatch, /InitializeMatchedBattleWithLoadouts\(/);
+  assert.match(startMatch, /InitializeMatchedBattle\(/);
+});

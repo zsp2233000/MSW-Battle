@@ -153,11 +153,16 @@ senderUserId = 'alice'
 loadout:HandleUserLeave({ UserId = 'alice' })
 saved.A = nil
 loadout.ReceiveOpen = function(_, seq, slots, definitions, message) ui:ReceiveOpen(seq, slots, definitions, message) end
+local lastDropReply
 local oldReply, deferReply, deferredReply
 loadout.ReceiveDrop = function(_, seq, slots, message, reload)
+    lastDropReply = { seq = seq, slots = slots, message = message, reload = reload }
     oldReply = function() ui:ReceiveDrop(seq, slots, message, reload) end
     if deferReply then deferredReply = oldReply else oldReply() end
 end
+local realRequestState = loadout.RequestState
+loadout.RequestState = function(self) return realRequestState(self) end
+loadout.ReceiveState = function(_, state) ui:ReceiveServerState(state) end
 local function gesture(from, to)
     ui:Grab(1, Vector2(from, 0))
     ui:Release(1, Vector2(to or from, 0))
@@ -247,14 +252,67 @@ local retiredRead = assert(readConfirmed('C'))
 assert(table.concat(retiredRead, ',') == 'retired_skill,,skill_point_stun,' and saved.C == '1\tretired_skill\t\tskill_point_stun\t' and writes == beforeReads, 'retired skill is left untouched in storage')
 
 ui:Open()
-assert(not loadout:IsBusyForUser('alice'))
+assert(not loadout:IsBusyForUser('alice') and ui:MatchBlockState() == '')
 gesture(10, 30)
-assert(loadout:IsBusyForUser('alice'), 'in-flight lobby save reports busy')
+assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'SAVING', 'in-flight lobby save reports busy')
 finish()
-assert(not loadout:IsBusyForUser('alice'), 'confirmed save clears busy state')
+assert(not loadout:IsBusyForUser('alice') and ui:MatchBlockState() == '', 'confirmed save clears busy state')
 writeError = 1000004
 gesture(30, 40)
 finish()
-assert(loadout:IsBusyForUser('alice'), 'unconfirmed timeout write reports busy until reloaded')
+assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'unconfirmed timeout write reports unconfirmed until reloaded')
 writeError = 0
+ui:Load()
+assert(ui:MatchBlockState() == '', 'successful reload clears unconfirmed skill save state')
+
+-- Queue/battle lock disables editing UI and rejects RequestDrop on server, then re-enables clean edits on unlock.
+local matchLocked = true
+_MatchFlowInput = { AllowsFormationActions = function() return not matchLocked end }
+_MatchFlow = { IsBusyForUser = function() return matchLocked end }
+_FormationHandoff = { IsLocked = function() return matchLocked end, IsLockedForUser = function() return matchLocked end }
+ui.openButton = node('OpenBtn', 0)
+ui.openButton.ButtonComponent = { Enable = true }
+ui:OnUpdate(0)
+assert(not ui.overlay.Enable and not ui.openButton.ButtonComponent.Enable, 'match lock closes overlay and disables entry button')
+ui:Open()
+assert(not ui.overlay.Enable, 'cannot open skill management while queued or in battle')
+local writesBeforeLockedDrop = writes
+senderUserId = 'alice'
+ui._T.sequence = ui._T.sequence + 1
+loadout:RequestDrop(ui._T.sequence, ui._T.tail, 'skill_field_damage', 2)
+assert(writes == writesBeforeLockedDrop and lastDropReply.slots == '' and not lastDropReply.reload
+    and string.find(lastDropReply.message, '配對', 1, true), 'server rejects RequestDrop while queued')
+matchLocked = false
+ui:OnUpdate(0)
+assert(ui.openButton.ButtonComponent.Enable, 'unlocking re-enables open button')
+ui:Open()
+-- Race: client sends a drop right before learning the player locked in queue, then queue fails back to IDLE without reopening the UI.
+matchLocked = false
+local serverLocked = true
+_MatchFlow.IsBusyForUser = function() return serverLocked end
+_FormationHandoff.IsLocked = function() return serverLocked end
+_FormationHandoff.IsLockedForUser = function() return serverLocked end
+gesture(20, 40)
+assert(lastDropReply.slots == '' and not lastDropReply.reload and ui._T.tail < 0)
+serverLocked = false
+gesture(20, 40)
+finish()
+assert(rendered(4) == names[1] and rendered(2) == '空鍵位', 'locked drop rejection preserves tail sync without reopening UI')
+
+-- Leaving lobby mid-save when the CAS fails unconfirmed restores UNCONFIRMED block upon returning to lobby.
+writeError = 1000004
+gesture(30, 20)
+a.CurrentMapName = 'formationsim'
+ui:OnUpdate(0)
+finish()
+writeError = 0
+assert(ui:MatchBlockState() == '')
+a.CurrentMapName = 'formationlobby'
+ui:OnUpdate(0)
+assert(ui:MatchBlockState() == 'UNCONFIRMED', 'returning to lobby restores unconfirmed save state from server')
+ui:Open()
+assert(ui:MatchBlockState() == '', 'confirmed open clears server unconfirmed state')
+_MatchFlowInput, _MatchFlow, _FormationHandoff = nil, nil, nil
+ui.openButton = nil
+
 print('PLAYER_SKILL_LOADOUT_PASS')

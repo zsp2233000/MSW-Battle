@@ -667,18 +667,22 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
-        -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
+    method any MatchedRoomParticipants(string matchKey, string homeProfile, string awayProfile)
+        -- Validate room readiness and return currently mapped participant profiles in this match instance.
         if self:BattleMode() ~= "MATCHED" or self.Phase ~= "WAITING" or self._T.rebuilding
             or self._T.initialized ~= true or self._T.dataReady ~= true
             or not _RoomService:IsInstanceRoom() or _RoomService.RoomKey ~= matchKey
-            or homeProfile == "" or awayProfile == "" or homeProfile == awayProfile then return false end
+            or homeProfile == "" or awayProfile == "" or homeProfile == awayProfile then return nil end
         local present = {}
         for _, user in ipairs(_UserService.UserEntities.Values) do
             if isvalid(user) and user.CurrentMap == self:GetMapEntity() then present[user.PlayerComponent.ProfileCode] = true end
         end
-        -- The coordinator authorizes the sides; the simulation still requires a participant in this room.
-        if not present[homeProfile] and not present[awayProfile] then return false end
+        return present
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean ApplyMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout)
+        -- Build both rosters, bind locked player skill loadouts, and transition into live battle atomically.
         local home = self:PrepareMatchedRoster(homeUnits, false)
         local away = self:PrepareMatchedRoster(awayUnits, true)
         if home == nil or away == nil then return false end
@@ -697,9 +701,34 @@ script BattleSession extends Component
         local replaced = self:ReplaceRoster(entries, "matched roster")
         self._T.rebuilding = false
         if not replaced then return false end
+        if not self:SetPlayerLoadout(homeProfile, homeLoadout) or not self:SetPlayerLoadout(awayProfile, awayLoadout) then
+            self:FailConfiguration("matched skill loadout setup failed")
+            return false
+        end
         local started = self:TryStartBattle()
-        log("[VRF][MatchedBattle] initialized home=" .. tostring(#home) .. " away=" .. tostring(#away) .. " started=" .. tostring(started))
+        log("[VRF][MatchedBattle] initialized home=" .. tostring(#home) .. " away=" .. tostring(#away)
+            .. " loadouts=" .. tostring(homeLoadout ~= nil) .. "," .. tostring(awayLoadout ~= nil)
+            .. " started=" .. tostring(started))
         return started
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean InitializeMatchedBattleWithLoadouts(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout)
+        -- Validate room ownership and presence, then apply the matched battle with explicit per-side skill loadouts.
+        local present = self:MatchedRoomParticipants(matchKey, homeProfile, awayProfile)
+        if present == nil then return false end
+        if not present[homeProfile] and not present[awayProfile] then return false end
+        return self:ApplyMatchedBattle(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, homeLoadout, awayLoadout)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
+        -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
+        local present = self:MatchedRoomParticipants(matchKey, homeProfile, awayProfile)
+        if present == nil then return false end
+        -- The coordinator authorizes the sides; the simulation still requires a participant in this room.
+        if not present[homeProfile] and not present[awayProfile] then return false end
+        return self:ApplyMatchedBattle(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, nil, nil)
     end
 
     method string ParticipantSide(string profile)
