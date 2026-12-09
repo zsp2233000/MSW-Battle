@@ -81,6 +81,10 @@ script PlayerSkillCatalog extends Component
             self:SetError("SkillData row " .. tostring(rowIndex) .. " missing SkillId")
             return nil
         end
+        if not _SkillWireCodec:CanEncodeLabel(skillId) then
+            self:SetError("invalid SkillId at row " .. tostring(rowIndex))
+            return nil
+        end
         if self._T.byId[skillId] ~= nil then
             self:SetError("duplicate SkillId " .. skillId)
             return nil
@@ -92,9 +96,13 @@ script PlayerSkillCatalog extends Component
         end
 
         local profile = { SkillId = skillId, TargetType = targetType }
-        profile.Slot = self:ReadInteger(row:GetItem("Slot"), "Slot", skillId, 1)
-        if self.ErrorMessage == "" and profile.Slot > self.MaxSlot then self:SetError("invalid numeric value Slot for " .. skillId) end
-        if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
+        -- Transitional legacy combat binding. New library entries leave this cell blank.
+        local legacySlot = row:GetItem("Slot")
+        if not self:IsBlank(legacySlot) then
+            profile.Slot = self:ReadInteger(legacySlot, "Slot", skillId, 1)
+            if self.ErrorMessage == "" and profile.Slot > self.MaxSlot then self:SetError("invalid numeric value Slot for " .. skillId) end
+            if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
+        end
         profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 0)
         profile.HitDelayFrames = self:ReadInteger(row:GetItem("HitDelayFrames"), "HitDelayFrames", skillId, 0)
         profile.CooldownSeconds = self:ReadNumber(row:GetItem("CooldownSeconds"), "CooldownSeconds", skillId, 0)
@@ -206,6 +214,7 @@ script PlayerSkillCatalog extends Component
         self.IsLoaded = false
         self._T.bySlot = {}
         self._T.byId = {}
+        self._T.ordered = {}
         if dataset == nil then return self:SetError("SkillData table unavailable") end
         local requiredColumns = {
             "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "PreHitEffectRUID", "CastSoundRUID",
@@ -227,10 +236,12 @@ script PlayerSkillCatalog extends Component
             if profile == nil then
                 self._T.bySlot = {}
                 self._T.byId = {}
+                self._T.ordered = {}
                 return false
             end
-            self._T.bySlot[profile.Slot] = profile
+            if profile.Slot ~= nil then self._T.bySlot[profile.Slot] = profile end
             self._T.byId[profile.SkillId] = profile
+            table.insert(self._T.ordered, profile)
         end
         self.IsLoaded = true
         log("[VRF][PlayerSkill] catalog loaded rows=" .. tostring(rowCount))
@@ -254,6 +265,12 @@ script PlayerSkillCatalog extends Component
     method any GetSkillBySlot(integer slot)
         -- Resolve the skill a hotkey or button slot stands for; nil when the slot has none.
         return self._T.bySlot[slot]
+    end
+
+    @ExecSpace("ServerOnly")
+    method table GetLibrary(string userId)
+        -- The first release grants every published skill to every player. Keep eligibility here, not in the UI.
+        return self._T.ordered or {}
     end
 
     method any GetSkill(string skillId)

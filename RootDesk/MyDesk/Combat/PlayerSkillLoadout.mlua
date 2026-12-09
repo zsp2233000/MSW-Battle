@@ -1,0 +1,208 @@
+@Logic
+script PlayerSkillLoadout extends Logic
+
+    property string StorageKey = "PlayerSkillLoadoutV1"
+    property table Defaults = { "skill_field_damage", "skill_point_stun", "skill_point_knockback", "skill_point_damage" }
+    property string LobbyMap = "formationlobby"
+
+    method string Encode(table slots)
+        -- The version marker distinguishes four empty slots from a missing save.
+        return "1\t" .. table.concat(slots, "\t")
+    end
+
+    method table Decode(string raw)
+        -- Reject malformed saved values instead of replacing them with defaults.
+        local fields = _SkillWireCodec:SplitCells(raw)
+        if #fields ~= 5 or fields[1] ~= "1" then return nil end
+        local slots, seen = {}, {}
+        for slot = 1, 4 do
+            local id = fields[slot + 1]
+            if string.find(id, "[\r\n]") or (id ~= "" and seen[id]) then return nil end
+            seen[id] = true
+            slots[slot] = id
+        end
+        return slots
+    end
+
+    method integer FindSlot(table slots, string skillId)
+        -- The library and the equipped strip agree about a skill's source.
+        for slot = 1, 4 do
+            if slots[slot] == skillId then return slot end
+        end
+        return 0
+    end
+
+    method table PlanDrop(table slots, string skillId, integer destination)
+        -- Zero means the library. Invalid, occupied, and same-slot drops never alter the source.
+        if skillId == "" or destination < 0 or destination > 4 or destination % 1 ~= 0 then return nil end
+        local source = self:FindSlot(slots, skillId)
+        if destination == source or (destination > 0 and slots[destination] ~= "") then return nil end
+        local nextSlots = { slots[1], slots[2], slots[3], slots[4] }
+        if source > 0 then nextSlots[source] = "" end
+        if destination > 0 then nextSlots[destination] = skillId end
+        return nextSlots
+    end
+
+    @ExecSpace("ServerOnly")
+    method void LoadFor(string profile, table library, any complete)
+        -- Read a single player's loadout. Only a confirmed missing key permits defaults.
+        local eligible, definitions = {}, {}
+        for _, skill in ipairs(library) do
+            eligible[skill.SkillId] = true
+            table.insert(definitions, string.format("%s\t%s\t%s\t%d\t%g\t%d", skill.SkillId,
+                skill.DisplayName, skill.IconRUID, skill.Damage, skill.CooldownSeconds, skill.UsesPerMatch))
+        end
+        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
+            local missing = code == 1000002 or (code == 0 and raw == nil)
+            if not missing and code ~= 0 then complete(nil, "讀取技能配置失敗（" .. tostring(code) .. "）") return end
+            local slots = missing and { table.unpack(self.Defaults) } or self:Decode(raw)
+            if slots == nil then complete(nil, "技能配置格式錯誤，未修改存檔") return end
+            local retired = {}
+            for slot, id in ipairs(slots) do
+                if id ~= "" and not eligible[id] then
+                    slots[slot] = ""
+                    table.insert(retired, tostring(slot))
+                end
+            end
+            local message = #retired > 0 and ("技能已下架或無法使用，已清空鍵位 " .. table.concat(retired, "、")) or ""
+            local record = { profile = profile, raw = missing and "" or raw, slots = slots, library = library,
+                eligible = eligible, definitions = table.concat(definitions, "\n") }
+            if missing or #retired == 0 then complete(record, message) return end
+            -- Persist only the targeted removal. A republished skill must not silently re-equip itself.
+            local cleaned = self:Encode(slots)
+            _FormationStorage:Swap(profile, self.StorageKey, raw, cleaned, function(writeCode)
+                if writeCode == 0 then
+                    record.raw = cleaned
+                    complete(record, message)
+                else
+                    complete(nil, "無法清除已下架的技能（" .. tostring(writeCode) .. "），請重新載入")
+                end
+            end)
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ApplyFor(table record, string skillId, integer destination, any complete)
+        -- Recheck eligibility and destination on the server, then commit the entire move as one CAS.
+        if record.busy then complete(false, "正在儲存技能配置") return end
+        if record.needsReload then complete(false, "配置尚未確認，請重新載入") return end
+        if not record.eligible[skillId] then complete(false, "此技能不在你的技能庫中") return end
+        local nextSlots = self:PlanDrop(record.slots, skillId, destination)
+        if nextSlots == nil then complete(false, "無法放到這個鍵位") return end
+        local raw = self:Encode(nextSlots)
+        record.busy = true
+        _FormationStorage:Swap(record.profile, self.StorageKey, record.raw, raw, function(code)
+            record.busy = false
+            if code == 0 then
+                record.slots, record.raw = nextSlots, raw
+                complete(true, "已儲存")
+            else
+                -- A timeout/conflict may leave our version stale. Verify the store before accepting another edit.
+                record.needsReload = code == 1000004 or code == 2000000
+                complete(false, "儲存技能配置失敗（" .. tostring(code) .. "）")
+            end
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method Entity LobbyPlayer(string userId)
+        -- Resolve the actual requester, not a client-supplied profile or target.
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or player.CurrentMapName ~= self.LobbyMap or not isvalid(player.PlayerComponent) then return nil end
+        return player
+    end
+
+    @ExecSpace("Server")
+    method void RequestOpen(integer sequence)
+        -- Bind the read to the current player object so a callback cannot reach a new login.
+        local userId = senderUserId
+        local player = self:LobbyPlayer(userId)
+        if not isvalid(player) then return end
+        self._T.sessions = self._T.sessions or {}
+        local previous = self._T.sessions[userId]
+        if previous ~= nil and previous.player == player then
+            if sequence <= previous.sequence then return end
+            if previous.busy then
+                self:ReceiveOpen(sequence, "", "", "正在儲存技能配置，請稍後重試", userId)
+                return
+            end
+        end
+        local ticket = { player = player, sequence = sequence, busy = true }
+        self._T.sessions[userId] = ticket
+        local profile = player.PlayerComponent.ProfileCode
+        ---@type PlayerSkillCatalog
+        local catalog = player.CurrentMap:GetComponent("script.PlayerSkillCatalog")
+        local function respond(record, message)
+            if self._T.sessions[userId] ~= ticket then return end
+            ticket.busy = false
+            ticket.record = record
+            if self:LobbyPlayer(userId) ~= player then return end
+            local slots = record and self:Encode(record.slots) or ""
+            local definitions = record and record.definitions or ""
+            self:ReceiveOpen(sequence, slots, definitions, message, userId)
+        end
+        if not isvalid(catalog) or not catalog.IsLoaded then
+            if isvalid(catalog) and not self._T.loadingCatalog then
+                self._T.loadingCatalog = true
+                catalog:Load("SkillData")
+                self._T.loadingCatalog = false
+            end
+            if not isvalid(catalog) or not catalog.IsLoaded then respond(nil, "技能庫尚未就緒，請重試") return end
+        end
+        if self:LobbyPlayer(userId) ~= player then ticket.busy = false return end
+        if profile == "" or profile == nil then respond(nil, "無法確認玩家資料") return end
+        self:LoadFor(profile, catalog:GetLibrary(userId), respond)
+    end
+
+    @ExecSpace("Server")
+    method void RequestDrop(integer sequence, string skillId, integer destination)
+        -- Only the active, loaded session can change a slot; serialize writes for this requester.
+        local userId = senderUserId
+        local player = self:LobbyPlayer(userId)
+        if not isvalid(player) then return end
+        local ticket = self._T.sessions and self._T.sessions[userId]
+        if ticket == nil or ticket.player ~= player or ticket.record == nil then
+            self:ReceiveDrop(sequence, "", "尚未載入技能配置，請重新開啟", true, userId)
+            return
+        end
+        if sequence <= ticket.sequence then return end
+        local record = ticket.record
+        ---@type PlayerSkillCatalog
+        local catalog = player.CurrentMap:GetComponent("script.PlayerSkillCatalog")
+        if not isvalid(catalog) or not catalog.IsLoaded or catalog:GetLibrary(userId) ~= record.library then
+            self:ReceiveDrop(sequence, "", "技能庫已更新，請重新載入", true, userId)
+            return
+        end
+        if ticket.busy or record.needsReload then
+            self:ReceiveDrop(sequence, "", "配置尚未確認，請重新載入", true, userId)
+            return
+        end
+        ticket.sequence = sequence
+        ticket.busy = true
+        self:ApplyFor(record, skillId, destination, function(ok, message)
+            ticket.busy = false
+            if self._T.sessions[userId] ~= ticket or self:LobbyPlayer(userId) ~= player then return end
+            log("[VRF][SkillLoadout] save confirmed=" .. tostring(ok) .. " destination=" .. tostring(destination))
+            self:ReceiveDrop(sequence, ok and self:Encode(record.slots) or "", message, record.needsReload == true, userId)
+        end)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveOpen(integer sequence, string slots, string definitions, string message)
+        -- Forward the private snapshot to the local presentation.
+        _PlayerSkillManagement:ReceiveOpen(sequence, slots, definitions, message)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveDrop(integer sequence, string slots, string message, boolean reload)
+        -- Empty wire means failure, not an empty loadout.
+        _PlayerSkillManagement:ReceiveDrop(sequence, slots, message, reload)
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserLeave(UserLeaveEvent event)
+        -- A login never inherits another connection's pending reply.
+        if self._T.sessions ~= nil then self._T.sessions[event.UserId] = nil end
+    end
+end

@@ -1,5 +1,19 @@
 # Battle verification
 
+## 大廳技能管理（#153）
+
+```sh
+node tests/player_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
+```
+
+本機測試走正式的開啟／落格請求，使用假存檔驗證第五招、預設配置、無效落點、玩家隔離、重登、全空、下架及儲存失敗；另驗舊回覆不會蓋掉已確認的畫面。
+
+Maker Play 在 `server_main` 執行 [`player_skill_loadout_maker_fixture.lua`](player_skill_loadout_maker_fixture.lua)，把登入角色移回大廳並以隔離存檔鍵載入五招。在「技能管理」將已裝的技能拖回清單、按 `▼` 或在清單內滾輪，把第五招拖到空位；核對行內名稱、數值、已裝鍵位和 `[VRF][SkillLoadout]` 的儲存結果。可執行 `_FormationStorage:ConfigureMakerFaults(0,1,0.4)` 注入下一筆失敗，再拖曳確認畫面恢復。重開頁面確認成功的配置仍在；在 `server_main` 將大廳的 `PlayerSkillCatalog` 重新 `Load("SkillData")`，確認未重開的頁面不能再送出舊配置。重新載入後應只清掉第五招所在的鍵位並提示；再次重開不再提示，也不會恢復已清除的技能。
+
+停止 Play 前，在 `server_main` 用 `_DataStorageService:GetUserDataStorage(profile):DeleteAndWait(key)` 清除每位測試者的隔離鍵；**只刪** fixture 印出的 `Issue153Probe…` 鍵，不要刪正式鍵 `PlayerSkillLoadoutV1`。若用 Maker MCP 滑鼠，原生按鈕可改由其 Entity 發送 `ButtonClickEvent`；拖曳仍用實際滑鼠輸入路徑。
+
+原生首次寫入逾時和明確拒絕不同：共用 `FormationStorage` 會保留建立鎖，直到讀到預期資料，避免較晚完成的原生寫入覆蓋新配置。若原生服務始終未建立記錄，重試可能仍被鎖住；Maker 注入的拒絕並不涵蓋此情境。
+
 ## 戰鬥模式與觀戰投影
 
 ```sh
