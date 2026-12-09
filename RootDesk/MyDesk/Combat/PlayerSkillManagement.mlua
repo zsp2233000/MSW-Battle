@@ -2,8 +2,71 @@
 script PlayerSkillManagement extends Logic
 
     property Entity openButton = "78b89eb4-d6d1-4937-b39a-3f38434fc1c0"
+    property Entity townButton = "cefc8677-48d5-4e43-8727-583e9b79a7ac"
     property Entity overlay = "b5957651-a083-48e8-8661-d414ada93af7"
     property integer VisibleRows = 4
+
+    @ExecSpace("ClientOnly")
+    method boolean IsOpen()
+        -- Allow town HUD components to defer cleanly while skill management is visible.
+        return self._T.open == true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean SupportsMap(string mapName)
+        -- Reuse one client skill UI across the lobby and supported faction-war towns.
+        if mapName == "" or mapName == nil then return false end
+        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout.SupportsMap ~= nil then
+            return _PlayerSkillLoadout:SupportsMap(mapName)
+        end
+        if mapName == "formationlobby" then return true end
+        if _FactionWar ~= nil and _FactionWar.IsTown ~= nil and _FactionWar:IsTown(mapName) then return true end
+        return _FactionWarTownDocument ~= nil and _FactionWarTownDocument.IsTown ~= nil and _FactionWarTownDocument:IsTown(mapName)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean IsModalBlocked()
+        -- Hide town entry and close cleanly while a full-screen town dialog or lobby overlay owns the screen.
+        if _FormationLobby ~= nil and _FormationLobby.IsTownPanelOpen ~= nil and _FormationLobby:IsTownPanelOpen() then return true end
+        if _EntityService == nil then return false end
+        for _, path in ipairs({
+            "/ui/WorldMapGroup/Overlay", "/ui/WorldMapGroup/Confirm", "/ui/WorldMapGroup/Message",
+            "/ui/FactionWarGroup/TeamPreview", "/ui/FactionWarGroup/FactionChoice", "/ui/AbsentResultGroup/Popup",
+        }) do
+            local node = _EntityService:GetEntityByPath(path)
+            if isvalid(node) and node.Enable then return true end
+        end
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
+    method void LockTownControl(Entity player)
+        -- Pause town movement keys while the modal skill editor is open without altering lobby identity behavior.
+        if self._T.ctrlSaved ~= nil or not isvalid(player) then return end
+        local controller = player.PlayerControllerComponent
+        local was = not isvalid(controller) or controller.Enable
+        self._T.ctrlSaved = { player = player, enabled = was }
+        if isvalid(controller) then controller.Enable = false end
+        local movement = player.MovementComponent
+        if isvalid(movement) then movement:Stop() end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RestoreTownControl()
+        -- Restore the movement state captured when the town editor opened.
+        local saved = self._T.ctrlSaved
+        if saved == nil then return end
+        self._T.ctrlSaved = nil
+        if not isvalid(saved.player) then return end
+        local controller = saved.player.PlayerControllerComponent
+        if isvalid(controller) then controller.Enable = saved.enabled end
+    end
+
+    method any UiEntity(any ref)
+        -- Unresolved Entity property strings occur when a Lua test harness only mocks a subset of UI references.
+        if not isvalid(ref) or type(ref) == "string" then return nil end
+        return ref
+    end
 
     @ExecSpace("ClientOnly")
     method Entity Ui(string path)
@@ -35,7 +98,12 @@ script PlayerSkillManagement extends Logic
         self._T.unconfirmedSave = false
         self._T.serverState = ""
         self._T.inLobby = false
+        self._T.activeMap = ""
+        local openBtn = self:UiEntity(self.openButton)
+        local townBtn = self:UiEntity(self.townButton)
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
+        if isvalid(openBtn) then openBtn:SetEnable(false) end
+        if isvalid(townBtn) then townBtn:SetEnable(false) end
         self:Bind(_InputService, ScreenTouchEvent, function(event)
             -- Maker's mouse simulator reports right-click as a screen touch, not Mouse1.
             if event.TouchId == 2 and Environment:IsMakerPlay() and Environment:IsPCPlatform() then
@@ -53,7 +121,8 @@ script PlayerSkillManagement extends Logic
         self:Bind(surface, UITouchDownEvent, function(event) self:Grab(event.TouchId, event.TouchPoint) end)
         self:Bind(surface, UITouchDragEvent, function(event) self:Move(event.TouchId, event.TouchPoint) end)
         self:Bind(surface, UITouchUpEvent, function(event) self:Release(event.TouchId, event.TouchPoint) end)
-        self:Bind(self.openButton, ButtonClickEvent, self.Open)
+        self:Bind(openBtn, ButtonClickEvent, self.Open)
+        self:Bind(townBtn, ButtonClickEvent, self.Open)
         self:Bind(self:Ui("Window/Close"), ButtonClickEvent, self.Close)
         self:Bind(self:Ui("Window/Up"), ButtonClickEvent, function() self:Scroll(-1) end)
         self:Bind(self:Ui("Window/Down"), ButtonClickEvent, function() self:Scroll(1) end)
@@ -72,36 +141,65 @@ script PlayerSkillManagement extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Release all input handlers, even when Play ends on the open page.
+        self:RestoreTownControl()
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.source) then binding.source:DisconnectEvent(binding.eventType, binding.key) end
         end
     end
 
     @ExecSpace("ClientOnly")
+    method void SyncEntryButton(Entity button, boolean visible, boolean enabled, string cacheKey)
+        -- Toggle each entry only when its map or matchmaking availability changes.
+        if not isvalid(button) then return end
+        if self._T[cacheKey] ~= visible then
+            self._T[cacheKey] = visible
+            button:SetEnable(visible)
+        end
+        local comp = button.ButtonComponent
+        if isvalid(comp) and comp.Enable ~= enabled then comp.Enable = enabled end
+    end
+
+    @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
         -- Map transitions cancel unplaced skills and invalidate callbacks to the old screen.
         local player = _UserService.LocalPlayer
-        local inLobby = isvalid(player) and player.CurrentMapName == _PlayerSkillLoadout.LobbyMap
-        if inLobby and not self._T.inLobby then
-            self._T.inLobby = true
-            if _PlayerSkillLoadout ~= nil then _PlayerSkillLoadout:RequestState() end
-        elseif not inLobby and self._T.inLobby then
-            self._T.inLobby = false
-        end
-        local canEdit = inLobby and (_MatchFlowInput == nil or _MatchFlowInput:AllowsFormationActions())
-        if isvalid(self.openButton) then
-            if self._T.entryVisible ~= inLobby then
-                self._T.entryVisible = inLobby
-                self.openButton:SetEnable(inLobby)
+        local mapName = isvalid(player) and player.CurrentMapName or ""
+        local supported = self:SupportsMap(mapName)
+        local lobbyMap = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout.LobbyMap or "formationlobby"
+        local inLobby = supported and mapName == lobbyMap
+        local inTown = supported and not inLobby
+        if mapName ~= self._T.activeMap then
+            local wasOpen = self._T.open or self._T.pending ~= nil
+            self._T.activeMap = mapName
+            if wasOpen then
+                self:Close()
+                -- Supported maps share the same pending save and its acknowledgment.
+                if not supported then
+                    self._T.sequence = self._T.sequence + 1
+                    self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
+                end
+            else
+                self:RestoreTownControl()
             end
-            local btn = self.openButton.ButtonComponent
-            if isvalid(btn) and btn.Enable ~= canEdit then btn.Enable = canEdit end
+            if supported and _PlayerSkillLoadout ~= nil then _PlayerSkillLoadout:RequestState() end
         end
+        self._T.inLobby = inLobby
+        local modalBlocked = self:IsModalBlocked()
+        local canEdit = supported and not modalBlocked and (_MatchFlowInput == nil or _MatchFlowInput:AllowsFormationActions())
+        local openBtn = self:UiEntity(self.openButton)
+        local townBtn = self:UiEntity(self.townButton)
+        local hasTownButton = isvalid(townBtn)
+        local showLobbyButton = inLobby or (inTown and not hasTownButton and not modalBlocked)
+        local showTownButton = inTown and hasTownButton and not modalBlocked
+        self:SyncEntryButton(openBtn, showLobbyButton, canEdit, "entryVisible")
+        if hasTownButton then self:SyncEntryButton(townBtn, showTownButton, canEdit, "townEntryVisible") end
         if not self._T.open and not self._T.pending then return end
-        if not inLobby then
+        if not supported or modalBlocked then
             self:Close()
-            self._T.sequence = self._T.sequence + 1
-            self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
+            if not supported then
+                self._T.sequence = self._T.sequence + 1
+                self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
+            end
         elseif not canEdit and self._T.open then
             self:Close()
         end
@@ -111,11 +209,15 @@ script PlayerSkillManagement extends Logic
     method void Open()
         -- Reopening during a save keeps the same pending operation and snapshot.
         local player = _UserService.LocalPlayer
-        if not isvalid(self.overlay) or not isvalid(player) or player.CurrentMapName ~= _PlayerSkillLoadout.LobbyMap then return end
+        if not isvalid(self.overlay) or not isvalid(player) or not self:SupportsMap(player.CurrentMapName) then return end
+        if self:IsModalBlocked() then return end
         if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then return end
         if self._T.open then return end
         self._T.open = true
         self.overlay:SetEnable(true)
+        local lobbyMap = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout.LobbyMap or "formationlobby"
+        if player.CurrentMapName ~= lobbyMap then self:LockTownControl(player) end
+        log("[VRF][SkillManagement] open map=" .. player.CurrentMapName)
         if self._T.pending == nil then self:Load() else self:Render() end
     end
 
@@ -124,6 +226,7 @@ script PlayerSkillManagement extends Logic
         -- Closing cancels only placement; all completed edits still go through the save queue.
         self:CancelPlacement()
         self._T.open = false
+        self:RestoreTownControl()
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
     end
 

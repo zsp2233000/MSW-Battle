@@ -1,5 +1,19 @@
 # Battle verification
 
+## 城鎮技能管理與國戰出戰（#157）
+
+- **離線契約與規則（不需啟動 Maker）**：
+  - `node --test tests/town_skill_loadout_contract.test.cjs`
+  - `node tests/town_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/faction_war_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node .agents/skills/msw-ui-system/scripts/preview_ui_layout.cjs ui/SkillManagementGroup.ui`
+- **Maker Play 驗收**：使用可丟棄的測試世界及兩個可操作的測試玩家，正式國戰流程會儲存隊伍、技能、兵力與戰果。保持相鄰的左營屬 A 方、鼓山屬 B 方，兩邊各有已確認的出戰隊伍。[探針](town_skill_loadout_runtime_probe.lua)只讀正式結果、不替玩家寫入測試存檔。
+  1. 在左營按右上角、國戰大地圖按鈕下方的「技能管理」。在 `client` 跑 `STEP = "TOWN_UI"` 檢查按鈕、共用視窗及關閉後的 HUD（`TOWN_UI_PASS`）。在城鎮實際拖放，等顯示「已儲存」後，用 Maker 伺服器探針將同一測試玩家移到 `formationlobby`，從大廳的技能管理入口重開，確認相同四格；再移回原城繼續驗收。
+  2. **真人國戰**：從城鎮把左營玩家設為「震盪衝擊／空／天怒／破陣強風」，鼓山玩家設為「天怒／高空箭／空／空」。關閉技能管理，各自到國戰 NPC 按 `E`，選對方城鎮，再按「是」。選完目標、尚未按「是」時可在 `client` 跑 `CONFIRM`，驗證儲存中／未確認會停用「是」，確認後恢復。兩人入場後在 `server_instance_*` 跑 `REAL_ROOM`，再實際試兩方不同的 `1`、空格、一次全場技與一次選點技，觀察技能命中、次數與冷卻，結算後返回原城。
+  3. **守衛國戰**：左營玩家回城後從「技能管理」改成「高空箭／空／天怒／空」，儲存後走同一個國戰 NPC 及確認流程攻打鼓山。鼓山玩家不要排隊；等守衛計時到期後，於 `server_instance_*` 跑 `GUARD_ROOM`（`GUARD_ROOM_PASS`）。左營玩家驗證只帶入這次的配置，按 `2` 不施放，結算後返回左營。確認兵力與戰果仍按原規則結算。
+  4. 增補：取消一次未找到對手的排隊，回城換招並重新排隊，入場才應使用新配置。發布世界跨實例須另驗，不能以離線測試或 Maker Play 取代。
+- **驗證結果**：Maker Build 0 Error；Play Test 觀察到 `TOWN_UI_PASS`、`CONFIRM_PASS`、`TOWN_SAVE_PASS`、`LOBBY_REOPEN_PASS`（一次性技能保存鍵已清除）。真人與守衛的入場／施放規則已跑過 Fengari，未在 Maker 或發布世界中重跑完整戰鬥。全套 Node 為 332 通過，10 個失敗與變更前的 `2aed73e` 相同。
+
 ## 大廳配對：鎖定雙方的本局技能配置（#156）
 
 - **離線邏輯與靜態契約**：

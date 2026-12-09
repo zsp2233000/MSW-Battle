@@ -166,11 +166,27 @@ script PlayerSkillLoadout extends Logic
         end)
     end
 
+    method boolean SupportsMap(string mapName)
+        -- Skill management shares one save and catalog across the lobby and supported faction-war towns.
+        if mapName == self.LobbyMap then return true end
+        if _FactionWar ~= nil and _FactionWar.IsTown ~= nil and _FactionWar:IsTown(mapName) then return true end
+        return _FactionWarTownDocument ~= nil and _FactionWarTownDocument.IsTown ~= nil and _FactionWarTownDocument:IsTown(mapName)
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ResolveCatalog(Entity player)
+        -- Reuse the lobby map's single PlayerSkillCatalog when editing from a town without its own catalog component.
+        local catalog = isvalid(player) and isvalid(player.CurrentMap) and player.CurrentMap:GetComponent("script.PlayerSkillCatalog") or nil
+        if isvalid(catalog) then return catalog end
+        local lobby = _EntityService ~= nil and _EntityService:GetEntityByPath("/maps/" .. self.LobbyMap) or nil
+        return isvalid(lobby) and lobby:GetComponent("script.PlayerSkillCatalog") or nil
+    end
+
     @ExecSpace("ServerOnly")
     method Entity LobbyPlayer(string userId)
-        -- Resolve the actual requester, not a client-supplied profile or target.
+        -- Resolve the actual requester on an editable lobby or town map, never a client-supplied target.
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or player.CurrentMapName ~= self.LobbyMap or not isvalid(player.PlayerComponent) then return nil end
+        if not isvalid(player) or not self:SupportsMap(player.CurrentMapName) or not isvalid(player.PlayerComponent) then return nil end
         return player
     end
 
@@ -193,7 +209,7 @@ script PlayerSkillLoadout extends Logic
         self._T.sessions[userId] = ticket
         local profile = player.PlayerComponent.ProfileCode
         ---@type PlayerSkillCatalog
-        local catalog = player.CurrentMap:GetComponent("script.PlayerSkillCatalog")
+        local catalog = self:ResolveCatalog(player)
         local function respond(record, message)
             if self._T.sessions[userId] ~= ticket then return end
             ticket.busy = false
@@ -201,6 +217,7 @@ script PlayerSkillLoadout extends Logic
             if self:LobbyPlayer(userId) ~= player then return end
             local slots = record and self:Encode(record.slots) or ""
             local definitions = record and record.definitions or ""
+            log("[VRF][SkillLoadout] open map=" .. tostring(player.CurrentMapName) .. " ok=" .. tostring(record ~= nil))
             self:ReceiveOpen(sequence, slots, definitions, message, userId)
         end
         if not isvalid(catalog) or not catalog.IsLoaded then
@@ -239,7 +256,7 @@ script PlayerSkillLoadout extends Logic
             return
         end
         ---@type PlayerSkillCatalog
-        local catalog = player.CurrentMap:GetComponent("script.PlayerSkillCatalog")
+        local catalog = self:ResolveCatalog(player)
         if not isvalid(catalog) or not catalog.IsLoaded or catalog:GetLibrary(userId) ~= record.library then
             self:ReceiveDrop(sequence, "", "技能庫已更新，請重新載入", true, userId)
             return
@@ -280,7 +297,7 @@ script PlayerSkillLoadout extends Logic
 
     @ExecSpace("ServerOnly")
     method void PushState(string userId)
-        -- Push current server-known save confirmation state when the player is present in the lobby.
+        -- Push current server-known save confirmation state when the player stands on a supported lobby or town map.
         if not isvalid(self:LobbyPlayer(userId)) then return end
         self:ReceiveState(self:LobbyBlockState(userId), userId)
     end
