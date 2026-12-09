@@ -20,7 +20,10 @@ end
 -- The native JSON encoder, enough of it for the documents the match writes: nested tables, arrays, strings and numbers, keys in order.
 local function jsonEncode(value)
     if type(value) == "number" then return tostring(value) end
-    if type(value) == "string" then return '"' .. value .. '"' end
+    if type(value) == "string" then
+        local escaped = value:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\t", "\\t"):gsub("\n", "\\n"):gsub("\r", "\\r")
+        return '"' .. escaped .. '"'
+    end
     if type(value) == "table" then
         if #value > 0 then
             local items = {}
@@ -1418,6 +1421,290 @@ do
     input:Cast(4)
     input:Refresh(session)
     check(parts.Cd1.Enable == false, "aiming after the authoritative clear does not restore the sync hint")
+end
+
+-- #155: GM test battle uses SetPlayerLoadout + SkillBarDefinitionForProfile, isolating empty slots, non-owners, and legacy matches.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    local fifth = copyRow(SHIPPED.rows[1], { SkillId = "fixture_fifth", Slot = "", DisplayName = "第五秘技", Damage = "35", CooldownSeconds = "5", UsesPerMatch = "3",
+        CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" })
+    local shippedWithFifth = {}
+    for _, row in ipairs(SHIPPED.rows) do
+        table.insert(shippedWithFifth, row)
+    end
+    table.insert(shippedWithFifth, fifth)
+    extraDatasets.PersonalFifth = shippedWithFifth
+
+    local match = newMatch({ matched = false })
+    local battle, map = match.session, match.map
+    battle.PlayerSkillDataSetName = "PersonalFifth"
+    local owner = match:user("gm-user", "gm-profile")
+    local outsider = match:user("other-user", "other-gm")
+    for _, user in ipairs(match.users) do
+        user.GetComponent = function() return nil end
+        user.GetChildComponentsByTypeName = function() return {} end
+    end
+    local room = instance(_TestBattleRoom, map)
+    map.components["script.TestBattleRoom"] = room
+    function room:IsServer() return true end
+    local oldRoom, oldGM, oldEntities = _RoomService, _GMCommandService, _EntityService
+    _EntityService = { GetEntityByPath = function(_, path)
+        if path == "/maps/testbattle" then
+            return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end }
+        end
+    end }
+    _RoomService = { RoomKey = "test-personal-1", IsInstanceRoom = function() return true end }
+    _GMCommandService = { IsGM = function(_, profile) return profile == "gm-profile" or profile == "other-gm" end }
+    function room:LoadSession(key)
+        return { roomKey = key, sessionId = "personal-1", ownerUserId = "gm-user", ownerProfile = "gm-profile", originMap = "formationlobby" }
+    end
+    battle.SessionGeneration = 0
+    function battle:GetDeploymentOptions() return { { monsterId = "tank", monsterName = "Tank" } } end
+    function battle:GetMonsterProfile() return { ModelId = "battleunit" } end
+    local roster = {}
+    function battle:SpawnConfiguredUnit(_, name, side, _, position)
+        local fighter = match:unit(name, side, "tank", 400)
+        fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
+        fighter.entity.KinematicbodyComponent = { SetWorldPosition = function(_, point)
+            fighter.entity.TransformComponent.WorldPosition = Vector3(point.x, point.y, 0)
+        end }
+        table.insert(roster, fighter)
+        return fighter.entity
+    end
+    local oldKey = KeyboardKey
+    KeyboardKey = { Alpha1 = 49, Alpha2 = 50, Alpha3 = 51, Alpha4 = 52, Keypad1 = 257, Keypad2 = 258, Keypad3 = 259, Keypad4 = 260, Escape = 27, Mouse1 = 324 }
+    local input, parts
+    local replies = {}
+    function battle:ReceiveCastReply(matchKey, serial, accepted, reason, userId)
+        table.insert(replies, { matchKey = matchKey, serial = serial, accepted = accepted, reason = reason, userId = userId })
+        if input ~= nil and userId == "gm-user" then input:OnCastReply(self, matchKey, serial, accepted, reason) end
+    end
+    room:OnBeginPlay()
+    check(battle:SetPlayerLoadout("gm-profile", { "skill_point_knockback", "", "fixture_fifth", "skill_field_damage" }),
+        "session binds owner's personal loadout")
+
+    senderUserId = "gm-user"
+    room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
+    room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
+    room:RequestDeployment("START", "", "", 0, 0, 0)
+
+    input, parts = skillBarClient()
+    input.ClickSoundRUID = ""
+    _UserService.LocalPlayer = owner
+    input:OnUpdate(0)
+    check(parts.Slot1.ButtonComponent.Enable == true and parts.Name1.TextGUIRendererComponent.Text == "破陣強風" and parts.Count1.TextGUIRendererComponent.Text == "x10",
+        "slot 1 displays reordered point knockback")
+    check(parts.Slot2.ButtonComponent.Enable == false and parts.Name2.TextGUIRendererComponent.Text == "" and parts.Icon2.Enable == false and parts.Count2.Enable == false,
+        "slot 2 renders as an empty disabled slot")
+    check(parts.Slot3.ButtonComponent.Enable == true and parts.Name3.TextGUIRendererComponent.Text == "第五秘技" and parts.Count3.TextGUIRendererComponent.Text == "x3",
+        "slot 3 displays the fifth field skill")
+    check(parts.Slot4.ButtonComponent.Enable == true and parts.Name4.TextGUIRendererComponent.Text == "天怒" and parts.Count4.TextGUIRendererComponent.Text == "x2",
+        "slot 4 displays swapped field damage skill")
+
+    check(battle:SkillBarDefinitionForProfile("other-gm") == "" and battle:SkillBarDetailsForProfile("other-gm") == "",
+        "non-owner GM receives no skill bar definition")
+    _UserService.LocalPlayer = outsider
+    check(_PlayerSkillInput:GetCastableSession() == nil, "non-owner cannot view or cast")
+    _UserService.LocalPlayer = owner
+
+    senderUserId = "gm-user"
+    input:HandleKey({ key = KeyboardKey.Alpha2 })
+    check(battle.HomeSkillState == "", "pressing an empty hotkey sends no cast")
+    check(battle:TryCastPlayerSkillForUser("gm-user", 2).reason == "NO_SKILL", "server rejects empty slot with NO_SKILL")
+
+    senderUserId = "gm-user"
+    input:HandleKey({ key = KeyboardKey.Alpha3 })
+    match:steps(15)
+    check(battle:GetLivingUnits("ENEMY")[1]:GetComponent("script.BattleUnit").Hp == 365, "hotkey 3 hits enemy with the fifth skill's damage")
+    check(battle:TryCastPlayerSkillAtForUser("gm-user", 1, 6, 0).reason == "SHARED_COOLDOWN", "shared cooldown still blocks slot 1 inside 1s")
+
+    match:steps(46)
+    input:OnUpdate(0)
+    senderUserId = "gm-user"
+    input:Cast(1)
+    input:ConfirmWorldPoint(Vector2(6, 0), false)
+    match:steps(13)
+    local enemyUnit = battle:GetLivingUnits("ENEMY")[1]:GetComponent("script.BattleUnit")
+    check(enemyUnit.Hp == 350, "reordered point knockback in slot 1 hits the aimed target")
+    input:OnUpdate(0)
+    check(parts.Count1.TextGUIRendererComponent.Text == "x9" and parts.Count3.TextGUIRendererComponent.Text == "x2",
+        "HUD shows remaining uses per equipped slot")
+
+    -- REPLAY resets per-round uses/cooldowns/pending while retaining the entry personal loadout.
+    battle:QueueDamage(roster[1].entity, 400, battle:GetLivingUnits("ENEMY")[1])
+    match:steps(1)
+    check(battle.Phase == "RESULT", "round finishes before replay")
+    senderUserId = "gm-user"
+    room:RequestRoundAction("REPLAY", battle.SessionGeneration)
+    check(battle:IsBattleActive(), "replay starts active round")
+    input:OnUpdate(0)
+    check(parts.Name3.TextGUIRendererComponent.Text == "第五秘技" and parts.Count3.TextGUIRendererComponent.Text == "x3" and parts.Count1.TextGUIRendererComponent.Text == "x10",
+        "replay retains personal loadout and restores all uses")
+    senderUserId = "gm-user"
+    input:HandleKey({ key = KeyboardKey.Alpha3 })
+    match:steps(15)
+    check(battle:GetLivingUnits("ENEMY")[1]:GetComponent("script.BattleUnit").Hp == 365, "fifth skill deals full damage after replay")
+
+    -- All-empty loadout renders 4 disabled empty slots and never falls back to Defaults.
+    senderUserId = "gm-user"
+    room:RequestRoundAction("STOP", battle.SessionGeneration)
+    check(battle:SetPlayerLoadout("gm-profile", { "", "", "", "" }), "session accepts all-empty loadout")
+    senderUserId = "gm-user"
+    room:RequestDeployment("START", "", "", 0, 0, 0)
+    input:OnUpdate(0)
+    check(battle:SkillBarDefinitionForProfile("gm-profile") == "" and battle:SkillBarDetailsForProfile("gm-profile") == "",
+        "all-empty loadout syncs an empty definition without fallback")
+    senderUserId = "gm-user"
+    for s = 1, 4 do
+        check(parts["Slot" .. s].ButtonComponent.Enable == false and parts["Name" .. s].TextGUIRendererComponent.Text == ""
+            and parts["Icon" .. s].Enable == false and parts["Count" .. s].Enable == false,
+            "all-empty bar disables and blanks slot " .. tostring(s))
+        input:HandleKey({ key = KeyboardKey["Alpha" .. s] })
+        check(battle:TryCastPlayerSkillForUser("gm-user", s).reason == "NO_SKILL", "all-empty slot " .. tostring(s) .. " cannot cast")
+    end
+    check(battle.HomeSkillState == "", "all-empty presses produce no skill spend")
+    KeyboardKey = oldKey
+    _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
+end
+
+-- Legacy MATCHED battle without SetPlayerLoadout preserves shipped catalog slot order.
+do
+    local match = newMatch()
+    match:user("u-home", "home")
+    match:user("u-away", "away")
+    match:unit("home_1", "PLAYER", "monster_home", 400)
+    match:unit("away_1", "ENEMY", "monster_away", 400)
+    match:begin()
+    check(match.session:SkillBarDefinitionForProfile("home") == match.session.SkillBarDefinition
+        and match.session:SkillBarDefinitionForProfile("away") == match.session.SkillBarDefinition,
+        "legacy MATCHED mode preserves catalog SkillBarDefinition for both participants")
+end
+
+-- Real TestBattleRoom:LoadSession decodes skillLoadout from SharedMemory, keeps it across STOP/EDIT/REPLAY, and reads a new loadout after RequestLeave + re-entry.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    local fifth = copyRow(SHIPPED.rows[1], { SkillId = "fixture_fifth", Slot = "", DisplayName = "第五秘技", Damage = "35", CooldownSeconds = "5", UsesPerMatch = "3",
+        CastEffectRUID = "", HitEffectRUID = "", PreHitEffectRUID = "", CastSoundRUID = "" })
+    local shippedWithFifth = {}
+    for _, row in ipairs(SHIPPED.rows) do table.insert(shippedWithFifth, row) end
+    table.insert(shippedWithFifth, fifth)
+    extraDatasets.RoomLoadoutTest = shippedWithFifth
+
+    local sharedVars = {}
+    local oldRoom, oldGM, oldHttp, oldEntities, oldTransfer = _RoomService, _GMCommandService, _HttpService, _EntityService, _MatchTransfer
+    _GMCommandService = { IsGM = function(_, profile) return profile == "gm-profile" end }
+    SharedMemoryResultCode = { OK = 0, NotFound = 1 }
+    SendEventRequestResultCode = { OK = 0 }
+    local oldReturnEvt = TestBattleReturnEvent
+    TestBattleReturnEvent = function() return {} end
+    _TestBattleService = {
+        LobbyMapName = "formationlobby",
+        SessionKey = function(_, rk) return "session_" .. rk end,
+        LobbyReturnKey = function(_, uid) return "lobbyReturn_" .. uid end,
+        LobbyReturnToken = function(_, sid) return sid .. "|9999999" end,
+        WriteSharedVariable = function(_, k, v) sharedVars[k] = v return true end,
+        DeleteSharedVariable = function(_, k) sharedVars[k] = nil return true end,
+    }
+    _MatchTransfer = { MoveToLobby = function() return true end, MoveToTown = function() return true end }
+    _HttpService = {
+        JSONEncode = function(_, tbl) return jsonEncode(tbl) end,
+        JSONDecode = function(_, str)
+            local out = {}
+            for k, v in string.gmatch(str, '"([^"]+)":"([^"]*)"') do
+                out[k] = v:gsub("\\t", "\t"):gsub("\\n", "\n"):gsub("\\r", "\r"):gsub('\\\\', "\\")
+            end
+            return out
+        end,
+    }
+
+    local function runRoom(roomKey, loadoutStr, action)
+        local match = newMatch({ matched = false })
+        local battle, map = match.session, match.map
+        battle.PlayerSkillDataSetName = "RoomLoadoutTest"
+        battle.SessionGeneration = 0
+        local owner = match:user("gm-user", "gm-profile")
+        owner.GetComponent = function() return nil end
+        owner.GetChildComponentsByTypeName = function() return {} end
+        local room = instance(_TestBattleRoom, map)
+        map.components["script.TestBattleRoom"] = room
+        function room:IsServer() return true end
+        _EntityService = { GetEntityByPath = function(_, path)
+            if path == "/maps/testbattle" then return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end } end
+        end }
+        sharedVars["session_" .. roomKey] = jsonEncode({
+            sessionId = "s-" .. roomKey, roomKey = roomKey,
+            ownerUserId = "gm-user", ownerProfile = "gm-profile",
+            originMap = "formationlobby", originRoomKey = "static-1",
+            skillLoadout = loadoutStr,
+        })
+        local mem = {
+            GetVariableAndWait = function(_, k)
+                if sharedVars[k] == nil then return { Code = 1 } end
+                return { Code = 0, Info = { Value = sharedVars[k] } }
+            end,
+            SetVariableAndWait = function(_, k, v) sharedVars[k] = v return { Code = 0 } end,
+            DeleteVariableAndWait = function(_, k) sharedVars[k] = nil return 0 end,
+        }
+        _RoomService = {
+            RoomKey = roomKey, StaticRoomKey = "static-1",
+            IsInstanceRoom = function() return true end,
+            GetSharedMemory = function() return 0, mem end,
+            RequestSendEventToRoomAndWait = function() return 0 end,
+        }
+        function battle:GetDeploymentOptions() return { { monsterId = "tank", monsterName = "Tank" } } end
+        function battle:GetMonsterProfile() return { ModelId = "battleunit" } end
+        local roster = {}
+        function battle:SpawnConfiguredUnit(_, name, side, _, position)
+            local fighter = match:unit(name, side, "tank", 400)
+            fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
+            fighter.entity.KinematicbodyComponent = { SetWorldPosition = function(_, pt)
+                fighter.entity.TransformComponent.WorldPosition = Vector3(pt.x, pt.y, 0)
+            end }
+            table.insert(roster, fighter)
+            return fighter.entity
+        end
+        room:OnBeginPlay()
+        action(room, battle, match, owner, roster)
+    end
+
+    runRoom("room-a", _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_field_damage", "skill_point_stun" }), function(room, battle, match, owner, roster)
+        senderUserId = "gm-user"
+        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
+        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
+        room:RequestDeployment("START", "", "", 0, 0, 0)
+        local castPending = battle:TryCastPlayerSkillForUser("gm-user", 1)
+        check(castPending.accepted and castPending.skillId == "fixture_fifth", "room-a entry loadout queues slot 1 fifth skill from SharedMemory")
+        check(battle:TryCastPlayerSkillForUser("gm-user", 2).reason == "NO_SKILL", "room-a slot 2 is empty")
+        -- Changing sharedVars after entry cannot alter the current room across STOP/EDIT/REPLAY; pending cast is canceled on STOP.
+        sharedVars["session_room-a"] = jsonEncode({
+            sessionId = "s-room-a", roomKey = "room-a", ownerUserId = "gm-user", ownerProfile = "gm-profile",
+            originMap = "formationlobby", skillLoadout = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" }),
+        })
+        senderUserId = "gm-user"
+        room:RequestRoundAction("STOP", battle.SessionGeneration)
+        senderUserId = "gm-user"
+        room:RequestDeployment("START", "", "", 0, 0, 0)
+        match:steps(30)
+        check(battle:GetLivingUnits("ENEMY")[1]:GetComponent("script.BattleUnit").Hp == 400, "pending personal-loadout cast from before STOP never lands in new round")
+        check(battle:TryCastPlayerSkillForUser("gm-user", 1).skillId == "fixture_fifth", "same-room STOP+START retains entry loadout")
+        senderUserId = "gm-user"
+        room:RequestLeave()
+        check(room.SessionState == "RECLAIMED" and sharedVars["session_room-a"] == nil, "RequestLeave reclaims room-a")
+    end)
+
+    runRoom("room-b", _PlayerSkillLoadout:Encode({ "skill_point_damage", "skill_field_damage", "", "" }), function(room, battle)
+        senderUserId = "gm-user"
+        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
+        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
+        room:RequestDeployment("START", "", "", 0, 0, 0)
+        check(battle:TryCastPlayerSkillForUser("gm-user", 1).reason == "NEEDS_POINT", "re-entry room-b loads updated point skill in slot 1")
+        check(battle:TryCastPlayerSkillForUser("gm-user", 2).skillId == "skill_field_damage", "re-entry room-b loads updated field skill in slot 2")
+        check(battle:TryCastPlayerSkillForUser("gm-user", 3).reason == "NO_SKILL" and battle:TryCastPlayerSkillForUser("gm-user", 4).reason == "NO_SKILL",
+            "re-entry room-b clears unequipped slots 3 and 4")
+    end)
+
+    TestBattleReturnEvent = oldReturnEvt
+    _RoomService, _GMCommandService, _HttpService, _EntityService, _MatchTransfer = oldRoom, oldGM, oldHttp, oldEntities, oldTransfer
 end
 
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

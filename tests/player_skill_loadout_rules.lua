@@ -221,4 +221,40 @@ finish(); finish()
 a.CurrentMapName = 'formationlobby'
 ui:Open()
 assert(rendered(1) == names[2] and rendered(2) == names[1] and rendered(4) == '空鍵位')
+
+-- ReadConfirmed reads entry-time loadouts without writing defaults or mutating retired entries.
+local confirmed, confirmErr
+local function readConfirmed(profile)
+    confirmed, confirmErr = nil, nil
+    loadout:ReadConfirmed(profile, function(slots, err)
+        confirmed, confirmErr = slots, err
+    end)
+    return confirmed, confirmErr
+end
+local beforeReads = writes
+assert(not loadout:IsBusyForUser('alice') and not loadout:IsBusyForUser('nobody'))
+local cSlots = assert(readConfirmed('C'))
+assert(table.concat(cSlots, ',') == default and writes == beforeReads, 'missing key reads defaults without writing')
+saved.C = loadout:Encode({ '', '', '', '' })
+assert(table.concat(assert(readConfirmed('C')), ',') == ',,,' and writes == beforeReads, 'all-empty save reads empty without fallback')
+readError = 1000004
+assert(readConfirmed('C') == nil and confirmErr ~= '' and confirmErr ~= nil, 'failed read refuses defaults')
+readError = 0
+saved.C = 'corrupt'
+assert(readConfirmed('C') == nil and confirmErr ~= '' and confirmErr ~= nil, 'corrupt save refuses defaults')
+saved.C = '1\tretired_skill\t\tskill_point_stun\t'
+local retiredRead = assert(readConfirmed('C'))
+assert(table.concat(retiredRead, ',') == 'retired_skill,,skill_point_stun,' and saved.C == '1\tretired_skill\t\tskill_point_stun\t' and writes == beforeReads, 'retired skill is left untouched in storage')
+
+ui:Open()
+assert(not loadout:IsBusyForUser('alice'))
+gesture(10, 30)
+assert(loadout:IsBusyForUser('alice'), 'in-flight lobby save reports busy')
+finish()
+assert(not loadout:IsBusyForUser('alice'), 'confirmed save clears busy state')
+writeError = 1000004
+gesture(30, 40)
+finish()
+assert(loadout:IsBusyForUser('alice'), 'unconfirmed timeout write reports busy until reloaded')
+writeError = 0
 print('PLAYER_SKILL_LOADOUT_PASS')

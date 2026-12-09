@@ -6,6 +6,7 @@ script TestBattleService extends Logic
     property string LobbyMapName = "formationlobby"
     property number FirstUserWaitSeconds = 15
     property number LobbyReturnLifetimeMs = 60000
+    property number LoadoutReadTimeoutSeconds = 6
 
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
@@ -123,6 +124,9 @@ script TestBattleService extends Logic
                 return { ok = false, status = "TEST_BATTLE_FORMATION_BUSY" }
             end
         end
+        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(userId) then
+            return { ok = false, status = "TEST_BATTLE_SKILL_BUSY" }
+        end
         return { ok = true, profile = profile, originMap = mapName, player = player }
     end
 
@@ -136,7 +140,25 @@ script TestBattleService extends Logic
 
     @ExecSpace("ServerOnly")
     method void EndStandbyTravel(string userId)
+        -- Release the shared standby travel slot.
         self._T.entering[userId] = nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ReadConfirmedLoadout(string profile)
+        -- Read confirmed entry slots without touching DataStorage or falling back on errors.
+        if _PlayerSkillLoadout == nil then return nil end
+        local done, slots = false, nil
+        _PlayerSkillLoadout:ReadConfirmed(profile, function(resolved, err)
+            slots, done = resolved, true
+        end)
+        local remaining = math.max(1, math.min(10, self.LoadoutReadTimeoutSeconds))
+        while not done and remaining > 0 do
+            wait(0.05)
+            remaining = remaining - 0.05
+        end
+        if not done or type(slots) ~= "table" then return nil end
+        return slots
     end
 
     @ExecSpace("Server")
@@ -158,6 +180,20 @@ script TestBattleService extends Logic
             return
         end
 
+        local skillToken = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:EntryToken(userId) or ""
+        local slots = self:ReadConfirmedLoadout(check.profile)
+        if slots == nil then
+            self:EndStandbyTravel(userId)
+            self:NotifyEnterStatus("TEST_BATTLE_UNAVAILABLE", userId)
+            return
+        end
+        local afterRead = self:ValidateEnter(userId)
+        if not afterRead.ok or afterRead.originMap ~= check.originMap or _PlayerSkillLoadout:EntryToken(userId) ~= skillToken then
+            self:EndStandbyTravel(userId)
+            local status = afterRead.status or (afterRead.originMap ~= check.originMap and "TEST_BATTLE_BUSY" or "TEST_BATTLE_SKILL_BUSY")
+            self:NotifyEnterStatus(status, userId)
+            return
+        end
         self._T.nextSeq = (self._T.nextSeq or 0) + 1
         local guid = _UtilLogic:NewGuid()
         local sessionId = "tb-" .. guid .. "-" .. tostring(self._T.nextSeq)
@@ -176,6 +212,7 @@ script TestBattleService extends Logic
             ownerProfile = check.profile,
             originMap = check.originMap,
             originRoomKey = originRoomKey,
+            skillLoadout = _PlayerSkillLoadout:Encode(slots),
         })
         if not self:WriteSharedVariable(self:SessionKey(roomKey), payload) then
             self:EndStandbyTravel(userId)
@@ -193,10 +230,10 @@ script TestBattleService extends Logic
 
         -- Re-check standby eligibility in case shared-memory or room creation suspended into an active queue/save.
         local recheck = self:ValidateEnter(userId)
-        if not recheck.ok or recheck.originMap ~= check.originMap then
+        if not recheck.ok or recheck.originMap ~= check.originMap or _PlayerSkillLoadout:EntryToken(userId) ~= skillToken then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
             self:EndStandbyTravel(userId)
-            local status = recheck.status or "TEST_BATTLE_BUSY"
+            local status = recheck.status or (recheck.originMap ~= check.originMap and "TEST_BATTLE_BUSY" or "TEST_BATTLE_SKILL_BUSY")
             log("[VRF][TestBattle] enter cancelled user=" .. userId .. " reason=" .. status)
             self:NotifyEnterStatus(status, userId)
             return

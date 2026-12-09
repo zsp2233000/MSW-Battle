@@ -1104,3 +1104,18 @@ Maker 端到端（Play，一個真人、不需要大廳配對）：
 已在 Maker 驗證（2026-11-30，build 0 Error）：主場與客場各一次完整流程（`4` → 亮框與圈 → 點擊 → `CONFIRM` → `CAST` 與 `CAST_EFFECT`、落點的命中前 `POINT_EFFECT`、`CAST_SOUND` → `REPLY accepted` → `HIT targets=1` → 落點的命中 `POINT_EFFECT` → `DAMAGE`）；客場畫面點 (4, -2) 送出的是戰場座標 (-3.0, -2.0)，特效在 (4.0, -2.0) 播；第 2 次確認在共同冷卻中被拒絕（`REJECT SHARED_COOLDOWN`、`REPLY accepted=false`、亮框滅、回到未瞄準，沒有施放或命中特效）；`Esc` 取消；離開戰鬥時瞄準與技能列一併清除；伺服器直接送圓心 (3, 1)，距離剛好 1.6 的 `edge`（float32 的 4.5999999）命中（`targets=2`）；`1` 還在冷卻、已同步到客戶端時，按 `4` 進入瞄準再按真的 `1`，不送請求、瞄準保留（`mode=AIMING`）。瞄準圈的圖在全新 Play 的第一次回答可能是尚未載入完成的 sprite，程式會再要一次、失敗則半秒後重試（探針在全新 Play 通過 `CLIENT PASS`）。
 
 沒有驗證：右鍵取消（Maker 的滑鼠模擬器不送 `KeyDownEvent` 的 `Mouse1`，要在真的 PC 上試）、在 HUD 上點擊與隱藏圈（`IsPointerOverUI` 讀的是真實滑鼠，模擬點擊時使用者的滑鼠若在視窗外就恆為 true，所以這輪的模擬點擊要在真實滑鼠位於視窗內時才會通過）、瞄準圈在真實戰場上的顏色與層次（圈只在真實游標在視窗內時顯示，沒有截圖）、發布環境與兩個真實帳號、延遲與斷線重連。
+
+### GM 測試戰場：個人技能配置（#155）
+
+- 本機（Fengari）：
+  - `player_skill_loadout_local.cjs` / `player_skill_loadout_rules.lua`：`PlayerSkillLoadout:IsBusyForUser` 與唯讀 `ReadConfirmed`（缺少存檔讀回預設、全空配置、讀取失敗／損壞不回退預設、停用技能保留於存檔且零寫入、寫入未確認時拒進場）。
+  - `player_skill_local.cjs` / `player_skill_rules.lua`：`PlayerSkillCaster:SetPlayerLoadout`、`ResolveSkill`、`BuildSkillBarForProfile`（第 5 招 `Slot = ""` 與重排鍵位、空鍵位拒絕、4 格全空零回退、`Reset` 保留配置、`Configure` 清除、未設定個人配置的玩家保留舊版固定欄位）。
+  - `player_skill_session_local.cjs` / `player_skill_session_rules.lua`：`BattleSession:SetPlayerLoadout` 與 `SkillBarDefinitionForProfile` / `SkillBarDetailsForProfile`、`PlayerSkillInput:ReadBattle`、重排範圍＋選點施放與剩餘次數／冷卻、`STOP` / `REPLAY` 保留進場配置、全空 4 格禁用不回退、非擁有者與敵方隔離、`RequestLeave` 離房換裝重進更新、以及舊版 `MATCHED` 保留固定欄位。
+  - `test_battle_local.cjs` / `test_battle_rules.lua`：`TestBattleService` 攔截技能儲存忙線（`TEST_BATTLE_SKILL_BUSY`）與不可讀／損壞存檔（`TEST_BATTLE_UNAVAILABLE`）、進場零寫入帶入配置（含預設與全空）、`TestBattleRoom:EnsureBattleReady` 延後初始化完成後套用、同房重建不重讀存檔、離房後重進讀取新配置。
+- 契約（Node）：`player_skill_contract.test.cjs` 與 `test_battle_contract.test.cjs`。
+- Maker（Play，使用獨立測試存檔鍵避免汙染正式存檔）：
+  - `tests/test_battle_skill_loadout_client_runtime_probe.lua`（可透過 `node tests/test_battle_probe.cjs loadouts [--step=CUSTOM|EMPTY]` 與 `test_battle_deployment_helper.lua` 組合）：
+    - `STEP = 'CUSTOM'`：從大廳透過 `PlayerSkillManagement` 拖放改為 `高空箭 / 空 / 天怒 / 震盪衝擊`（未裝備 `破陣強風`）進場，驗證 `SkillBar` 顯示、空熱鍵 `2` 無效、熱鍵 `3` 範圍扣血、熱鍵 `1` 選點減速、`Stop` → `Start` 重置次數與冷卻且保留配置、以及離場回大廳。
+    - `STEP = 'EMPTY'`：大廳全數卸除成 4 空位（`,,,`）後重進新房，驗證 4 格全部禁用無名無圖示、熱鍵 `1–4` 不送請求，以及 `server_instance` 拒收非擁有者與空鍵位。
+  - 已在 Maker 驗證（2026-12-09，build `0 Error`，僅保留既有 `IsPCPlatform()` deprecated `LWA-1110` 警告）：`[VRF][TestBattleSkillLoadoutProbe] BAR_CUSTOM_PASS`、`CAST_FIELD_SLOT3_PASS`、`CAST_POINT_SLOT1_PASS`、`STOP_START_RESET_PASS`、`SERVER_ISOLATION_PASS`、`ALL_EMPTY_PASS`，以及臨時存檔鍵清除（`cleanup code=0`）。因正式出貨 `SkillData.csv` 僅含 4 招，第 5 招（`Slot = ""`）與停用技能於本機 Fengari fixture 驗證；已發布環境、雙人線上房間隔離與網路延遲超時未於實機測試。
+

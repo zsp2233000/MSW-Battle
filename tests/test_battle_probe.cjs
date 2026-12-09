@@ -7,6 +7,7 @@ const PROBES = {
     deployment: "test_battle_deployment_client_runtime_probe.lua",
     skills: "test_battle_skills_client_runtime_probe.lua",
     rounds: "test_battle_rounds_client_runtime_probe.lua",
+    loadouts: "test_battle_skill_loadout_client_runtime_probe.lua",
 };
 
 function composeProbe(name, options = {}) {
@@ -28,7 +29,7 @@ function composeProbe(name, options = {}) {
 if (require.main === module) {
     const [, , name, ...flags] = process.argv;
     if (!name) {
-        console.error("Usage: node tests/test_battle_probe.cjs <deployment|skills|rounds> [--step=ENTER|INPUT|BATTLE] [--use-keys]");
+        console.error("Usage: node tests/test_battle_probe.cjs <deployment|skills|rounds|loadouts> [--step=ENTER|INPUT|BATTLE|CUSTOM|EMPTY] [--use-keys]");
         process.exit(1);
     }
     const options = {};
