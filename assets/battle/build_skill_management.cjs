@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+'use strict';
+
+const { existsSync } = require('node:fs');
+const { UIBuilder } = require('../../.agents/skills/msw-ui-system/scripts/msw_ui_builder.cjs');
+const group = 'ui/SkillManagementGroup.ui';
+const b = existsSync(group) ? UIBuilder.load(group) : new UIBuilder('SkillManagementGroup', 6);
+b.patchComponent('SkillManagementGroup', 'MOD.Core.UIGroupComponent', { GroupOrder: 6 });
+const sprite = 'MOD.Core.SpriteGUIRendererComponent';
+const text = 'MOD.Core.TextGUIRendererComponent';
+const { solid } = require('../worldmap/ruids.json');
+const fallback = '1705e3c5b2c146ac9a699f96fb067408';
+const rect = (x, y, w, h) => ({ pos: [x, y], rect_size: [w, h] });
+const box = (path, bounds, color, more = {}) => b.sprite(path, { ...bounds, image_ruid: solid, sprite_type: 0, color, ...more });
+const label = (path, value, bounds, size, more = {}) => {
+  b.text(path, value, { ...bounds, size, color: '#F5EBDA', ...more });
+  b.patchComponent(path, text, { RaycastTarget: false, IsRichText: false });
+};
+const button = (path, value, bounds) => b.button(path, value, {
+  ...bounds, image_ruid: solid, sprite_type: 0, font_size: 28, bg_color: '#805036',
+});
+
+const lobby = UIBuilder.load('ui/FormationGroup.ui');
+const edit = lobby.getComponent('Lobby/Edit', sprite);
+const uiButton = 'MOD.Core.ButtonComponent';
+b.button('Open', '技能管理', {
+  ...rect(748, -28, 180, 88), anchor: 'top-left', pivot: [0, 1], enable: false,
+  image_ruid: edit.ImageRUID.DataId, bg_color: edit.Color, font_size: 32,
+});
+b.patchComponent('Open', uiButton, { Colors: lobby.getComponent('Lobby/Edit', uiButton).Colors });
+
+b.empty('Overlay', { ...rect(0, 0, 1920, 1080), enable: false });
+box('Overlay/Input', rect(0, 0, 1920, 1080), '#110E13', { alpha: 0.72, raycast: true });
+b.addComponent('Overlay/Input', 'MOD.Core.UITouchReceiveComponent');
+const w = 'Overlay/Window';
+box(w, rect(0, 0, 1200, 800), '#30251F');
+label(`${w}/Title`, '技能管理', rect(-320, 337, 420, 58), 42, { bold: true, alignment: 3 });
+label(`${w}/Handbook`, '拖到空鍵位裝備；拖回技能庫卸下。', rect(-200, 278, 660, 42), 25, { alignment: 3 });
+button(`${w}/Close`, '關閉', rect(490, 330, 148, 88));
+const library = `${w}/Library`;
+box(library, rect(-254, -12, 600, 452), '#1E1917');
+label(`${w}/LibraryTitle`, '技能庫', rect(-416, 245, 270, 38), 29, { bold: true, alignment: 3 });
+label(`${w}/KeyTitle`, '快捷鍵位', rect(169, 245, 200, 38), 29, { bold: true, alignment: 3 });
+for (let i = 1; i <= 4; i++) {
+  const y = 165 - (i - 1) * 110;
+  const row = `${library}/Row${i}`;
+  box(row, rect(0, y, 574, 100), '#46392E');
+  b.sprite(`${row}/Icon`, { ...rect(-233, 0, 66, 66), image_ruid: fallback, color: '#FFFFFF', sprite_type: 0, enable: false });
+  label(`${row}/Name`, '', rect(-30, 21, 315, 42), 26, { bold: true, alignment: 3, overflow: 1 });
+  label(`${row}/Detail`, '', rect(35, -21, 445, 34), 22, { alignment: 3, color: '#E6CDB2' });
+  label(`${row}/Badge`, '', rect(221, 21, 106, 34), 22, { color: '#F3C476' });
+  const slot = `${w}/Slot${i}`;
+  box(slot, rect(316, y - 12, 468, 100), '#503C31');
+  label(`${slot}/Key`, `${i}`, rect(-176, 0, 62, 58), 40, { bold: true, color: '#F3C476' });
+  b.sprite(`${slot}/Icon`, { ...rect(-95, 0, 64, 64), image_ruid: fallback, color: '#FFFFFF', sprite_type: 0, enable: false });
+  label(`${slot}/Name`, '', rect(85, 0, 250, 45), 27, { alignment: 3, overflow: 1 });
+}
+button(`${w}/Up`, '▲', rect(-347, -293, 88, 88));
+button(`${w}/Down`, '▼', rect(-161, -293, 88, 88));
+label(`${w}/Count`, '', rect(-254, -293, 96, 42), 20);
+label(`${w}/Status`, '', rect(150, -293, 480, 76), 23, { alignment: 3, color: '#F3C476' });
+button(`${w}/Retry`, '重新載入', rect(470, -293, 163, 88));
+b.patch(`${w}/Retry`, { enable: false });
+box('Overlay/Ghost', rect(0, 0, 192, 50), '#805036', { enable: false });
+b.addComponent('Overlay/Ghost', text, { Text: '', FontSize: 24, FontColor: { r: 1, g: 1, b: 1, a: 1 }, RaycastTarget: false });
+b.patchComponent('Overlay/Ghost', sprite, { RaycastTarget: false });
+b.write(group, { bind: { mlua: 'RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua', props: { overlay: 'Overlay', openButton: 'Open' } } });

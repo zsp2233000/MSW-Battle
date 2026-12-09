@@ -1,0 +1,278 @@
+@Logic
+script PlayerSkillManagement extends Logic
+
+    property Entity openButton = "78b89eb4-d6d1-4937-b39a-3f38434fc1c0"
+    property Entity overlay = "b5957651-a083-48e8-8661-d414ada93af7"
+    property integer VisibleRows = 4
+
+    @ExecSpace("ClientOnly")
+    method Entity Ui(string path)
+        -- Resolve the authored subtree by its stable path.
+        return _EntityService:GetEntityByPath("/ui/SkillManagementGroup/Overlay/" .. path)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Start closed and wire both real UI touch input and Maker's screen input.
+        self._T.sequence = 0
+        self._T.bindings = {}
+        if isvalid(self.overlay) then self.overlay:SetEnable(false) end
+        self:Bind(_InputService, ScreenTouchEvent, function(event) self:Grab(event.TouchId, event.TouchPoint) end)
+        self:Bind(_InputService, ScreenTouchHoldEvent, function(event) self:Move(event.TouchId, event.TouchPoint) end)
+        self:Bind(_InputService, ScreenTouchReleaseEvent, function(event) self:Release(event.TouchId, event.TouchPoint) end)
+        self:Bind(_InputService, MouseScrollEvent, self.HandleScroll)
+        self:Bind(_InputService, KeyDownEvent, self.HandleKey)
+        local surface = self:Ui("Input")
+        self:Bind(surface, UITouchDownEvent, function(event) self:Grab(event.TouchId, event.TouchPoint) end)
+        self:Bind(surface, UITouchDragEvent, function(event) self:Move(event.TouchId, event.TouchPoint) end)
+        self:Bind(surface, UITouchUpEvent, function(event) self:Release(event.TouchId, event.TouchPoint) end)
+        self:Bind(self.openButton, ButtonClickEvent, self.Open)
+        self:Bind(self:Ui("Window/Close"), ButtonClickEvent, self.Close)
+        self:Bind(self:Ui("Window/Up"), ButtonClickEvent, function() self:Scroll(-1) end)
+        self:Bind(self:Ui("Window/Down"), ButtonClickEvent, function() self:Scroll(1) end)
+        self:Bind(self:Ui("Window/Retry"), ButtonClickEvent, self.Load)
+        log("[VRF][SkillManagement] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Bind(any source, any eventType, any callback)
+        -- Store the handler with its source for teardown.
+        if not isvalid(source) then return end
+        local key = source:ConnectEvent(eventType, callback)
+        table.insert(self._T.bindings, { source = source, eventType = eventType, key = key })
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Release all input handlers, even when Play ends on the open page.
+        for _, binding in ipairs(self._T.bindings or {}) do
+            if isvalid(binding.source) then binding.source:DisconnectEvent(binding.eventType, binding.key) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Map transitions cancel unplaced skills and invalidate callbacks to the old screen.
+        local player = _UserService.LocalPlayer
+        local inLobby = isvalid(player) and player.CurrentMapName == _PlayerSkillLoadout.LobbyMap
+        if isvalid(self.openButton) and self._T.entryVisible ~= inLobby then
+            self._T.entryVisible = inLobby
+            self.openButton:SetEnable(inLobby)
+        end
+        if not self._T.open and not self._T.pending then return end
+        if not inLobby then
+            self:Close()
+            self._T.sequence = self._T.sequence + 1
+            self._T.pending, self._T.preview = nil, nil
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Open()
+        -- Reopening during a save keeps the same pending operation and snapshot.
+        local player = _UserService.LocalPlayer
+        if not isvalid(self.overlay) or not isvalid(player) or player.CurrentMapName ~= _PlayerSkillLoadout.LobbyMap then return end
+        if self._T.open then return end
+        self._T.open = true
+        self.overlay:SetEnable(true)
+        if self._T.pending == nil then self:Load() else self:Render() end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Close()
+        -- Closing cancels only the gesture, not a write already sent.
+        self:CancelDrag()
+        self._T.open = false
+        if isvalid(self.overlay) then self.overlay:SetEnable(false) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Load()
+        -- A failed read is retryable but does not grant an editable default configuration.
+        if not self._T.open or self._T.pending ~= nil then return end
+        self._T.slots, self._T.rows, self._T.byId = nil, {}, {}
+        self._T.offset, self._T.reload = 0, false
+        self._T.sequence = self._T.sequence + 1
+        self._T.pending, self._T.message = "LOAD", "載入技能配置中…"
+        self:Render()
+        _PlayerSkillLoadout:RequestOpen(self._T.sequence)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReceiveOpen(integer sequence, string slots, string definitions, string message)
+        -- Accept only the current read; an old answer cannot unlock a newer operation.
+        if sequence ~= self._T.sequence or self._T.pending ~= "LOAD" then return end
+        self._T.pending = nil
+        self._T.slots = slots ~= "" and _PlayerSkillLoadout:Decode(slots) or nil
+        self._T.message = message
+        self._T.reload = self._T.slots == nil
+        for line in string.gmatch(definitions, "[^\n]+") do
+            local fields = _SkillWireCodec:SplitCells(line)
+            local row = { id = fields[1], name = fields[2] ~= "" and fields[2] or fields[1], icon = fields[3],
+                detail = "傷害 " .. fields[4] .. "　冷卻 " .. fields[5] .. " 秒　每場 " .. fields[6] .. " 次" }
+            table.insert(self._T.rows, row)
+            self._T.byId[row.id] = row
+        end
+        log("[VRF][SkillManagement] loaded rows=" .. tostring(#self._T.rows) .. " ready=" .. tostring(not self._T.reload))
+        self:Render()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReceiveDrop(integer sequence, string slots, string message, boolean reload)
+        -- On failure discard the preview; the confirmed snapshot has not been changed.
+        if sequence ~= self._T.sequence or self._T.pending ~= "SAVE" then return end
+        if slots ~= "" then self._T.slots = _PlayerSkillLoadout:Decode(slots) end
+        self._T.preview, self._T.pending = nil, nil
+        self._T.message, self._T.reload = message, reload
+        self:Render()
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Contains(Entity entity, Vector2 screenPoint)
+        -- Measure against the authored rect so DPI scaling and viewport offsets agree with touch input.
+        if not isvalid(entity) then return false end
+        local transform = entity.UITransformComponent
+        local point = _UILogic:ScreenToLocalUIPosition(screenPoint, transform)
+        local size, pivot = transform.RectSize, transform.Pivot
+        return point.x >= -size.x * pivot.x and point.x <= size.x * (1 - pivot.x)
+            and point.y >= -size.y * pivot.y and point.y <= size.y * (1 - pivot.y)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Grab(integer touchId, Vector2 point)
+        -- A drag starts on a library card or occupied key. It never writes at pickup.
+        if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.pending or self._T.reload or not self._T.slots then return end
+        local skillId = ""
+        for slot = 1, 4 do
+            if self:Contains(self:Ui("Window/Slot" .. tostring(slot)), point) then skillId = self._T.slots[slot] end
+        end
+        for index = 1, self.VisibleRows do
+            local row = self._T.rows[self._T.offset + index]
+            if row ~= nil and self:Contains(self:Ui("Window/Library/Row" .. tostring(index)), point) then skillId = row.id end
+        end
+        if skillId ~= "" then self._T.drag = { id = skillId, origin = point, moved = false } end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Move(integer touchId, Vector2 point)
+        -- Show a cursor-following label only after a genuine drag; a click on a library row cannot unload it.
+        local drag = self._T.drag
+        if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
+        local ghost = self:Ui("Ghost")
+        if not isvalid(ghost) then return end
+        local frame = self.overlay.UITransformComponent
+        local start = _UILogic:ScreenToLocalUIPosition(drag.origin, frame)
+        local cursor = _UILogic:ScreenToLocalUIPosition(point, frame)
+        if not drag.moved and math.abs(start.x - cursor.x) + math.abs(start.y - cursor.y) < 8 then return end
+        drag.moved = true
+        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(105, 28)
+        self:SetText("Ghost", self._T.byId[drag.id].name)
+        ghost:SetEnable(true)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Release(integer touchId, Vector2 point)
+        -- Resolve the destination at release, including any blank area within the library viewport.
+        local drag = self._T.drag
+        if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
+        self:Move(touchId, point)
+        self:CancelDrag()
+        if not drag.moved then return end
+        local destination = -1
+        if self:Contains(self:Ui("Window/Library"), point) then destination = 0 end
+        for slot = 1, 4 do
+            if self:Contains(self:Ui("Window/Slot" .. tostring(slot)), point) then destination = slot end
+        end
+        local preview = _PlayerSkillLoadout:PlanDrop(self._T.slots, drag.id, destination)
+        if preview == nil then return end
+        self._T.preview = preview
+        self._T.pending, self._T.message = "SAVE", "儲存技能配置中…"
+        self._T.sequence = self._T.sequence + 1
+        self:Render()
+        _PlayerSkillLoadout:RequestDrop(self._T.sequence, drag.id, destination)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void CancelDrag()
+        -- Hide the ghost without writing or touching slots.
+        self._T.drag = nil
+        local ghost = self:Ui("Ghost")
+        if isvalid(ghost) then ghost:SetEnable(false) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HandleKey(KeyDownEvent event)
+        -- Escape cancels a held skill first; right-click never closes the page.
+        if not self._T.open then return end
+        if event.key == KeyboardKey.Mouse1 then self:CancelDrag() end
+        if event.key == KeyboardKey.Escape then
+            if self._T.drag ~= nil then self:CancelDrag() else self:Close() end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HandleScroll(MouseScrollEvent event)
+        -- Wheel only moves the library under the pointer.
+        if not self._T.open or event.ScrollDelta == 0 then return end
+        if self:Contains(self:Ui("Window/Library"), _InputService:GetCursorPosition()) then
+            self:Scroll(event.ScrollDelta > 0 and -1 or 1)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Scroll(integer direction)
+        -- Reuse four rows without imposing a maximum library size.
+        if not self._T.open or self._T.drag or not self._T.rows then return end
+        local nextOffset = math.max(0, math.min(#self._T.rows - self.VisibleRows, self._T.offset + direction))
+        if nextOffset == self._T.offset then return end
+        self._T.offset = nextOffset
+        log("[VRF][SkillManagement] scroll offset=" .. tostring(nextOffset))
+        self:Render()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetText(string path, string value)
+        -- Paint a single label if its UI is present.
+        local node = self:Ui(path)
+        if isvalid(node) then node.TextGUIRendererComponent.Text = value end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetIcon(string path, string ruid)
+        -- Reuse the skill's authored icon, never tint it with the card background.
+        local node = self:Ui(path)
+        if not isvalid(node) then return end
+        if ruid ~= "" then node.SpriteGUIRendererComponent.ImageRUID = DataRef(ruid) end
+        node:SetEnable(ruid ~= "")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Render()
+        -- Paint the tentative change while saving, otherwise show the confirmed configuration.
+        if not self._T.open then return end
+        local slots = self._T.preview or self._T.slots
+        local rows, offset = self._T.rows or {}, self._T.offset or 0
+        for index = 1, self.VisibleRows do
+            local path = "Window/Library/Row" .. tostring(index)
+            local node, row = self:Ui(path), rows[offset + index]
+            if isvalid(node) then node:SetEnable(row ~= nil) end
+            if row ~= nil then
+                local equipped = slots and _PlayerSkillLoadout:FindSlot(slots, row.id) or 0
+                self:SetText(path .. "/Name", row.name)
+                self:SetText(path .. "/Detail", row.detail)
+                self:SetText(path .. "/Badge", equipped > 0 and ("已裝 " .. tostring(equipped)) or "未裝")
+                self:SetIcon(path .. "/Icon", row.icon)
+            end
+        end
+        for slot = 1, 4 do
+            local path = "Window/Slot" .. tostring(slot)
+            local row = slots and self._T.byId[slots[slot]] or nil
+            self:SetText(path .. "/Name", row and row.name or (slots and "空鍵位" or "—"))
+            self:SetIcon(path .. "/Icon", row and row.icon or "")
+        end
+        self:SetText("Window/Count", string.format("%d–%d / %d", #rows > 0 and (offset + 1) or 0, math.min(offset + self.VisibleRows, #rows), #rows))
+        self:SetText("Window/Status", self._T.message or "")
+        local retry = self:Ui("Window/Retry")
+        if isvalid(retry) then retry:SetEnable(self._T.reload == true and self._T.pending == nil) end
+    end
+end
