@@ -29,7 +29,26 @@ b.button('Open', '技能管理', {
 });
 b.patchComponent('Open', uiButton, { Colors: lobby.getComponent('Lobby/Edit', uiButton).Colors });
 
+const CARD_BUTTON = { normal: '9505617fb63c447c8ff9c15c18d88064', highlighted: '398dfdb46d534ea2a2373e4f5d29ae2a', pressed: '1016088c7aca43c78cdd06c01645ab1b' };
+b.button('TownOpen', '技能管理', {
+  ...rect(-24, -254, 210, 88), anchor: 'top-right', pivot: [1, 1], enable: false,
+  image_ruid: CARD_BUTTON.normal, bg_color: '#FFFFFF', color: '#FFFFFF', font_size: 26,
+});
+b.patchComponent('TownOpen', uiButton, {
+  Transition: 2,
+  ImageRUIDs: {
+    HighlightedSprite: { DataId: CARD_BUTTON.highlighted },
+    PressedSprite: { DataId: CARD_BUTTON.pressed },
+    SelectedSprite: { DataId: CARD_BUTTON.normal },
+    DisabledSprite: { DataId: CARD_BUTTON.pressed },
+  },
+});
+b.patchComponent('TownOpen', text, { OutlineColor: { r: 0, g: 0, b: 0, a: 0.7 }, OutlineWidth: 0.2, FaceDilate: 0.2, FontStyle: 1 });
+b.patch('Open', { display_order: 0 });
+b.patch('TownOpen', { display_order: 1 });
+
 b.empty('Overlay', { ...rect(0, 0, 1920, 1080), enable: false });
+b.patch('Overlay', { display_order: 2 });
 box('Overlay/Input', rect(0, 0, 1920, 1080), '#110E13', { alpha: 0.72, raycast: true });
 b.addComponent('Overlay/Input', 'MOD.Core.UITouchReceiveComponent');
 const w = 'Overlay/Window';
@@ -64,4 +83,4 @@ b.patch(`${w}/Retry`, { enable: false });
 box('Overlay/Ghost', rect(0, 0, 192, 50), '#805036', { enable: false });
 b.sprite('Overlay/Ghost/Icon', { ...rect(-72, 0, 36, 36), image_ruid: fallback, color: '#FFFFFF', sprite_type: 0, enable: false });
 label('Overlay/Ghost/Name', '', rect(22, 0, 135, 46), 22, { alignment: 3, overflow: 1 });
-b.write(group, { bind: { mlua: 'RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua', props: { overlay: 'Overlay', openButton: 'Open' } } });
+b.write(group, { lint_verbose: true, bind: { mlua: 'RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua', props: { overlay: 'Overlay', openButton: 'Open', townButton: 'TownOpen' } } });

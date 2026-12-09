@@ -196,6 +196,9 @@ script FactionWarMapSession extends Logic
             if dropped ~= nil then self:SetNotice("REFUSED", dropped) end
             s.relists = s.relists + 1
             return "RELIST"
+        elseif result == "SKILL_LOADOUT_PENDING" or result == "SKILL_LOADOUT_READ_FAILED" then
+            s.note = result
+            return "RENDER"
         end
         s.note = result == "ENGAGED" and "ENGAGED" or "UNAVAILABLE"
         return "RENDER"
@@ -342,7 +345,7 @@ script FactionWarMapSession extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table Selection()
+    method table Selection(any skillBlock)
         local s = self._T.state
         local notice = self:MessageFor(s.noticeKind, {})
         if s.noticeKind == "TARGET" or s.noticeKind == "REFUSED" then
@@ -351,14 +354,31 @@ script FactionWarMapSession extends Logic
         local view = { heading = s.mode == "select" and "選擇進攻目標" or "城鎮兵力", notice = notice }
         local target = s.selected
         if target == nil then return view end
+        local block = type(skillBlock) == "string" and skillBlock or ""
+        local note = s.note
+        local blocked = not s.pending and block ~= ""
+        local status = ""
+        if s.pending then
+            status = "正在加入配對…"
+        elseif note == "ENGAGED" then
+            status = "已在配對中，請先取消目前的配對"
+        elseif note == "SKILL_LOADOUT_PENDING" or block == "SAVING" or block == "LOADING" or block == "UNCONFIRMED" then
+            status = block == "UNCONFIRMED"
+                and "技能配置儲存尚未確認；請開啟技能管理重新載入確認後再配對。"
+                or "技能配置正在儲存或尚未確認，請完成確認後再試。"
+        elseif note == "SKILL_LOADOUT_READ_FAILED" then
+            status = "讀取技能配置失敗，請稍後重新配對。"
+        elseif note == "UNAVAILABLE" then
+            status = "暫時無法配對，請再試一次"
+        end
         view.confirm = {
             title = "進攻 " .. self:TownName(target) .. "？",
             origin = "出發城 " .. self:TownName(s.origin) .. "　" .. self:TownStrength(s.origin),
             target = "目標城 " .. self:TownName(target) .. "　" .. self:TownStrength(target),
             note = _FactionWarTownDocument:IsCapital(target) and "打贏不扣主城兵力" or "",
-            status = s.pending and "正在加入配對…" or (s.note == "ENGAGED" and "已在配對中，請先取消目前的配對"
-                or (s.note == "UNAVAILABLE" and "暫時無法配對，請再試一次" or "")),
+            status = status,
             pending = s.pending,
+            blocked = blocked,
         }
         return view
     end

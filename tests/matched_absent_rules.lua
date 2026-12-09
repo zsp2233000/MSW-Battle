@@ -144,6 +144,7 @@ local function newRoom()
         self.Phase = "BATTLE"
         return true
     end
+    battle.InitializeMatchedBattleWithLoadouts = battle.InitializeMatchedBattle
     local map = { GetComponent = function(_, name) assert(name == "script.BattleSession"); return battle end }
     local match = setmetatable({ _T = {}, Entity = { CurrentMap = map } }, { __index = _MatchedBattle })
     match:OnBeginPlay()

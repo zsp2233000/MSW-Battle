@@ -580,10 +580,10 @@ script FormationHandoff extends Logic
         -- ADR 0017: the match room copies the absent side's sealed roster (levels included) once. The copy is detached from the absent
         -- player's ticket, so Stop Entry or an expired ticket afterwards cannot take it away. complete(units) gets nil when it cannot be fielded.
         local catalog = _FormationService:GetCatalog()
-        if self._T.ended or catalog == nil or type(matched) ~= "table" or type(matched.key) ~= "string" then complete(nil) return end
+        if self._T.ended or catalog == nil or type(matched) ~= "table" or type(matched.key) ~= "string" then complete(nil, nil) return end
         _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
             if self._T.ended then return end
-            local units, reason = nil, "READ_FAILED"
+            local units, skillLoadout, reason = nil, nil, "READ_FAILED"
             if code == 0 and raw ~= nil then
                 local ok, data = pcall(function() return _HttpService:JSONDecode(raw) end)
                 if not ok or not self:ValidEnvelope(data, profile) or type(data.transfer) ~= "table" then
@@ -593,11 +593,13 @@ script FormationHandoff extends Logic
                 else
                     local decoded = self:DecodeTransfer(data.transfer, catalog)
                     units = decoded ~= nil and decoded.units or nil
+                    skillLoadout = decoded ~= nil and decoded.skillLoadout ~= nil
+                        and { decoded.skillLoadout[1], decoded.skillLoadout[2], decoded.skillLoadout[3], decoded.skillLoadout[4] } or nil
                     reason = units ~= nil and "OK" or "INVALID_ROSTER"
                 end
             end
-            log("[VRF][Handoff] absent roster profile=" .. profile .. " result=" .. reason .. " units=" .. tostring(units ~= nil and #units or 0))
-            complete(units)
+            log("[VRF][Handoff] absent roster profile=" .. profile .. " result=" .. reason .. " units=" .. tostring(units ~= nil and #units or 0) .. " loadout=" .. tostring(skillLoadout ~= nil))
+            complete(units, skillLoadout)
         end)
     end
 

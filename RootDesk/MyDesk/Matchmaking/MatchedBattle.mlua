@@ -174,8 +174,14 @@ script MatchedBattle extends Component
         local homeUnits = admission.absent == "home" and absentUnits or _FormationHandoff:Roster(admission.homeTicket)
         local awayUnits = admission.absent == "away" and absentUnits
             or (admission.guard and _FactionWarGuard:Roster(admission.awayTown) or _FormationHandoff:Roster(admission.awayTicket))
-        local homeLoadout = admission.absent == "home" and nil or _FormationHandoff:SkillLoadout(admission.homeTicket)
-        local awayLoadout = (admission.absent == "away" or admission.guard) and nil or _FormationHandoff:SkillLoadout(admission.awayTicket)
+        local absent = self._T.absent
+        local absentLoadout = absent ~= nil and absent.profile == admission.absentProfile and absent.skillLoadout or nil
+        local homeLoadout, awayLoadout = nil, nil
+        if admission.absent == "home" then homeLoadout = absentLoadout
+        elseif admission.homeTicket ~= nil then homeLoadout = _FormationHandoff:SkillLoadout(admission.homeTicket) end
+        if admission.guard then awayLoadout = { "", "", "", "" }
+        elseif admission.absent == "away" then awayLoadout = absentLoadout
+        elseif admission.awayTicket ~= nil then awayLoadout = _FormationHandoff:SkillLoadout(admission.awayTicket) end
         local guardAway = _FactionWarGuard:IsGuardProfile(admission.away)
         local startedMatch = false
         if homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
@@ -208,9 +214,10 @@ script MatchedBattle extends Component
         if slot == nil or slot.profile ~= admission.absentProfile then
             slot = { profile = admission.absentProfile, status = "LOADING" }
             self._T.absent = slot
-            _FormationHandoff:LoadAbsentRoster(slot.profile, admission.pairing, function(units)
+            _FormationHandoff:LoadAbsentRoster(slot.profile, admission.pairing, function(units, skillLoadout)
                 if self._T.absent ~= slot then return end
                 slot.units = units
+                slot.skillLoadout = skillLoadout
                 slot.status = units ~= nil and "READY" or "FAILED"
             end)
         end
