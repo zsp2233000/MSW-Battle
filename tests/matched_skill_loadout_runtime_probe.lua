@@ -89,12 +89,13 @@ local ok, detail = pcall(function()
                     monsters = { monster_tank = { level = p.virtual and 1 or 30, experience = 0 } }, settled = {} })) == 0)
             end
 
-            _PlayerSkillLoadout._T.sessions = _PlayerSkillLoadout._T.sessions or {}
-            local prevSession = _PlayerSkillLoadout._T.sessions[realPlayer.id]
-            _PlayerSkillLoadout._T.sessions[realPlayer.id] = { busy = true, sequence = 1, tail = 1, saves = {} }
+            local profile = _UserService:GetUserEntityByUserId(realPlayer.id).PlayerComponent.ProfileCode
+            _PlayerSkillLoadout._T.profileOperations = _PlayerSkillLoadout._T.profileOperations or {}
+            local prevOperation = _PlayerSkillLoadout._T.profileOperations[profile]
+            _PlayerSkillLoadout._T.profileOperations[profile] = { busy = true, saves = {}, watchers = {} }
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.3)
-            assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "busy save blocked server queue")
-            _PlayerSkillLoadout._T.sessions[realPlayer.id] = prevSession
+            _PlayerSkillLoadout._T.profileOperations[profile] = prevOperation
+            assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "busy profile blocked server queue")
 
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, "CORRUPT_SKILL_DATA") == 0)
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.8)

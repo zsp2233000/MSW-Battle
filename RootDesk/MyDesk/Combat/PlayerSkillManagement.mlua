@@ -161,7 +161,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
-        -- Map transitions cancel unplaced skills and invalidate callbacks to the old screen.
+        -- Map transitions close the editor; submitted saves still need their acknowledgments.
         local player = _UserService.LocalPlayer
         local mapName = isvalid(player) and player.CurrentMapName or ""
         local supported = self:SupportsMap(mapName)
@@ -173,10 +173,10 @@ script PlayerSkillManagement extends Logic
             self._T.activeMap = mapName
             if wasOpen then
                 self:Close()
-                -- Supported maps share the same pending save and its acknowledgment.
-                if not supported then
+                -- Unlike a save, a page load can be abandoned outside the editor's maps.
+                if not supported and self._T.pending == "LOAD" then
                     self._T.sequence = self._T.sequence + 1
-                    self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
+                    self._T.pending = nil
                 end
             else
                 self:RestoreTownControl()
@@ -195,10 +195,10 @@ script PlayerSkillManagement extends Logic
         if hasTownButton then self:SyncEntryButton(townBtn, showTownButton, canEdit, "townEntryVisible") end
         if not self._T.open and not self._T.pending then return end
         if not supported or modalBlocked then
-            self:Close()
-            if not supported then
+            if self._T.open then self:Close() end
+            if not supported and self._T.pending == "LOAD" then
                 self._T.sequence = self._T.sequence + 1
-                self._T.pending, self._T.preview, self._T.saves = nil, nil, {}
+                self._T.pending = nil
             end
         elseif not canEdit and self._T.open then
             self:Close()
@@ -234,8 +234,8 @@ script PlayerSkillManagement extends Logic
     method void Load()
         -- A failed read is retryable but does not grant an editable default configuration.
         if not self._T.open or self._T.pending ~= nil then return end
-        self._T.slots, self._T.rows, self._T.byId = nil, {}, {}
-        self._T.offset, self._T.reload = 0, false
+        -- Keep the last confirmed configuration visible while a reload is unavailable.
+        self._T.reload = true
         self._T.sequence = self._T.sequence + 1
         self._T.pending, self._T.message = "LOAD", "載入技能配置中…"
         self:Render()
@@ -247,24 +247,25 @@ script PlayerSkillManagement extends Logic
         -- Accept only the current read; an old answer cannot unlock a newer operation.
         if sequence ~= self._T.sequence or self._T.pending ~= "LOAD" then return end
         self._T.pending = nil
-        self._T.slots = slots ~= "" and _PlayerSkillLoadout:Decode(slots) or nil
+        local confirmed = slots ~= "" and _PlayerSkillLoadout:Decode(slots) or nil
         self._T.tail = sequence
         local saveError = self._T.closedSaveError
         self._T.message = saveError and (saveError .. (message ~= "" and "\n" .. message or "")) or message
         self._T.closedSaveError = nil
-        self._T.reload = self._T.slots == nil
-        if self._T.slots ~= nil then
+        self._T.reload = confirmed == nil
+        if confirmed ~= nil then
+            self._T.slots, self._T.rows, self._T.byId, self._T.offset = confirmed, {}, {}, 0
             self._T.unconfirmedSave = false
             self._T.serverState = ""
+            for line in string.gmatch(definitions, "[^\n]+") do
+                local fields = _SkillWireCodec:SplitCells(line)
+                local row = { id = fields[1], name = fields[2] ~= "" and fields[2] or fields[1], icon = fields[3],
+                    detail = "傷害 " .. fields[4] .. "　冷卻 " .. fields[5] .. " 秒　每場 " .. fields[6] .. " 次" }
+                table.insert(self._T.rows, row)
+                self._T.byId[row.id] = row
+            end
         end
-        for line in string.gmatch(definitions, "[^\n]+") do
-            local fields = _SkillWireCodec:SplitCells(line)
-            local row = { id = fields[1], name = fields[2] ~= "" and fields[2] or fields[1], icon = fields[3],
-                detail = "傷害 " .. fields[4] .. "　冷卻 " .. fields[5] .. " 秒　每場 " .. fields[6] .. " 次" }
-            table.insert(self._T.rows, row)
-            self._T.byId[row.id] = row
-        end
-        log("[VRF][SkillManagement] loaded rows=" .. tostring(#self._T.rows) .. " ready=" .. tostring(not self._T.reload))
+        log("[VRF][SkillManagement] loaded rows=" .. tostring(#(self._T.rows or {})) .. " ready=" .. tostring(not self._T.reload))
         self:Render()
     end
 
@@ -287,7 +288,10 @@ script PlayerSkillManagement extends Logic
                 if reply.reload == true then self._T.unconfirmedSave = true end
                 self._T.tail, self._T.saves = -edit.sequence, {}
                 self:CancelPlacement()
-                if not self._T.open then self._T.closedSaveError = reply.message end
+                if not self._T.open then
+                    self._T.closedSaveError = reply.message
+                    log("[VRF][SkillManagement] deferred save error until reopen")
+                end
                 log("[VRF][SkillManagement] rolled back sequence=" .. tostring(edit.sequence))
                 break
             end

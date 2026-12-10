@@ -83,4 +83,13 @@ b.patch(`${w}/Retry`, { enable: false });
 box('Overlay/Ghost', rect(0, 0, 192, 50), '#805036', { enable: false });
 b.sprite('Overlay/Ghost/Icon', { ...rect(-72, 0, 36, 36), image_ruid: fallback, color: '#FFFFFF', sprite_type: 0, enable: false });
 label('Overlay/Ghost/Name', '', rect(22, 0, 135, 46), 22, { alignment: 3, overflow: 1 });
+// Existing files may have appended TownOpen after Overlay; Maker draws serialized siblings in order.
+const townOpen = b.find('TownOpen');
+const overlay = b.find('Overlay');
+const townIndex = b.entities.indexOf(townOpen);
+const overlayIndex = b.entities.indexOf(overlay);
+if (townIndex > overlayIndex) {
+  b.entities.splice(townIndex, 1);
+  b.entities.splice(overlayIndex, 0, townOpen);
+}
 b.write(group, { lint_verbose: true, bind: { mlua: 'RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua', props: { overlay: 'Overlay', openButton: 'Open', townButton: 'TownOpen' } } });

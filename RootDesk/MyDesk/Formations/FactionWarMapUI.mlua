@@ -575,6 +575,7 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ConfirmAttack()
+        -- Confirm the selected target only after the shared skill save gate clears.
         local skillBlock = self:SkillBlockState()
         if skillBlock ~= "" then
             self:RenderSelection()

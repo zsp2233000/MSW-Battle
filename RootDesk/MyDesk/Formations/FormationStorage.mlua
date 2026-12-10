@@ -151,7 +151,7 @@ script FormationStorage extends Logic
                 if code ~= 0 then complete(code) return end
                 self:StoreGuarded(guard, expected ~= "", expected, raw, function(writeCode, retainGuard)
                     if not retainGuard then self:EndExclusive(guard) end
-                    complete(writeCode)
+                    complete(writeCode, retainGuard)
                 end)
             end)
         end
@@ -172,12 +172,13 @@ script FormationStorage extends Logic
     method void Swap(string owner, string key, string expected, string raw, any complete)
         -- Compare-and-swap for a table nobody deletes or force-writes (the war town document): the native conditional update alone arbitrates an existing document,
         -- so no guard can be left behind to block every later writer in the world; only the very first creation (expected "") shares Write's guard.
-        -- complete(2000000) means the stored bytes were not the expected ones.
+        -- The optional second callback value is true when the write might still commit; 2000000 is a definite conflict.
         if expected == "" then self:Write(owner, key, expected, raw, complete) return end
         local fault = self:MakerWriteFault()
         local perform = function()
             if fault.fail then complete(self._T.failureCode or 1000004) return end
             self:Storage(owner):UpdateAsync(key, expected, raw, function(code, savedKey, value)
+                if code == 1000004 then complete(code, true) return end
                 complete(code == 1000002 and 2000000 or code)
             end)
         end

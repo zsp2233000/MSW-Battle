@@ -6,6 +6,7 @@ local function check(cond, msg)
 end
 
 local sharedEncodedStore = {}
+local realRequestOpen, realRequestDrop, realRequestState = _PlayerSkillLoadout.RequestOpen, _PlayerSkillLoadout.RequestDrop, _PlayerSkillLoadout.RequestState
 
 local function newHarness()
     local h = {
@@ -143,7 +144,10 @@ local function newHarness()
             h.pendingSkillWrite = function()
                 local code = h.writeSkillError
                 if code == 0 then h.skillSaves[profile] = raw end
-                complete(code)
+                if h.skillWriteMayCommit then
+                    h.landSkillWrite = function() h.skillSaves[profile] = raw end
+                end
+                complete(code, h.skillWriteMayCommit)
             end
         end,
         Write = function(_, profile, key, expected, raw, complete)
@@ -240,13 +244,12 @@ local function newHarness()
     _PlayerSkillManagement.overlay = nodes.Overlay
     h.openButton = node("OpenSkillBtn")
     _PlayerSkillManagement.openButton = h.openButton
+    _PlayerSkillManagement._T = {}
     _PlayerSkillManagement:OnBeginPlay()
-    local realRequestOpen = _PlayerSkillLoadout.RequestOpen
     function _PlayerSkillLoadout:RequestOpen(seq)
         senderUserId = h.localUser
         return realRequestOpen(self, seq)
     end
-    local realRequestDrop = _PlayerSkillLoadout.RequestDrop
     function _PlayerSkillLoadout:RequestDrop(seq, pred, skillId, dest)
         senderUserId = h.localUser
         return realRequestDrop(self, seq, pred, skillId, dest)
@@ -261,7 +264,6 @@ local function newHarness()
         senderUserId = h.localUser
         return realRequestCancel(self, attempt)
     end
-    local realRequestState = _PlayerSkillLoadout.RequestState
     function _PlayerSkillLoadout:RequestState()
         senderUserId = h.localUser
         return realRequestState(self)
@@ -321,6 +323,49 @@ do
     check(_MatchFlow:StateForUser("alice") == "IDLE" and h.notifications[#h.notifications].snapshot.reasonCode == "SKILL_LOADOUT_READ_FAILED",
         "server refuses queue when confirmed loadout storage read fails")
     h.readSkillError = 0
+end
+
+-- Relogging as the same profile cannot queue or overwrite its unresolved save.
+do
+    local h = newHarness()
+    _PlayerSkillManagement:Open()
+    _PlayerSkillManagement:Grab(1, Vector2(10, 0))
+    _PlayerSkillManagement:Release(1, Vector2(20, 0))
+    check(h.pendingSkillWrite ~= nil, "the original connection submitted an asynchronous write")
+    local lobbyMap = h.users.alice.CurrentMap
+    _PlayerSkillLoadout:HandleUserLeave({ UserId = "alice" })
+    h.users.alice = nil
+    h.users.relogin = { Id = "u3", CurrentMapName = "formationlobby", CurrentMap = lobbyMap,
+        PlayerComponent = { UserId = "relogin", ProfileCode = "PA" } }
+    h.localUser = "relogin"
+    _PlayerSkillManagement._T = {}
+    _PlayerSkillManagement:OnBeginPlay()
+    _PlayerSkillManagement:OnUpdate(0.016)
+
+    local function checkQueueBlocked(message)
+        _MatchFlow:QueueForUser("relogin")
+        local reason = h.notifications[#h.notifications].snapshot.reasonCode
+        check(reason == "SKILL_LOADOUT_PENDING" and h.transfers.PA == nil, message .. " (" .. tostring(reason) .. ")")
+    end
+    checkQueueBlocked("a new connection cannot queue while the previous connection's write is pending")
+    _PlayerSkillManagement:Open()
+    checkQueueBlocked("reopening on a new connection cannot replace the active save")
+
+    h.writeSkillError, h.skillWriteMayCommit = 1000004, true
+    h.finishSkillWrite()
+    h.writeSkillError, h.skillWriteMayCommit, h.readSkillError = 0, false, 1000004
+    _PlayerSkillManagement:Load()
+    checkQueueBlocked("a failed reload cannot unlock matchmaking")
+    h.readSkillError = 0
+    _PlayerSkillManagement:Load()
+    checkQueueBlocked("even a successful read of the old missing key cannot confirm the timed-out write")
+
+    h.landSkillWrite()
+    _PlayerSkillManagement:Load()
+    _MatchFlow:QueueForUser("relogin")
+    local ticketId = _MatchFlow:TicketIdForUser("relogin")
+    check(ticketId ~= "" and table.concat(_FormationHandoff:SkillLoadout(ticketId), ",")
+        == ",skill_field_damage,skill_point_knockback,skill_point_damage", "only the late-confirmed save is frozen into the new ticket")
 end
 
 -- Slice 2: MatchFlow + FormationHandoff lock loadout at queue start, preserve across renew/seal, update on cancel+requeue, allow explicit all-empty & legacy tickets.
@@ -392,6 +437,7 @@ do
     _PlayerSkillManagement:Open()
     check(not _PlayerSkillManagement._T.open, "skill management refuses to open while queued")
     local seqBeforeLocked = _PlayerSkillManagement._T.sequence + 1
+    _PlayerSkillManagement._T.sequence = seqBeforeLocked
     _PlayerSkillLoadout:RequestDrop(seqBeforeLocked, _PlayerSkillManagement._T.tail, "skill_point_damage", 1)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\tskill_field_damage\t"),
         "server rejects direct RequestDrop while player is queued")

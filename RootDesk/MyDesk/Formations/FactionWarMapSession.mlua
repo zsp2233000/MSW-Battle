@@ -346,6 +346,7 @@ script FactionWarMapSession extends Logic
 
     @ExecSpace("ClientOnly")
     method table Selection(any skillBlock)
+        -- Present the selected target and explain why an unconfirmed skill save blocks attack.
         local s = self._T.state
         local notice = self:MessageFor(s.noticeKind, {})
         if s.noticeKind == "TARGET" or s.noticeKind == "REFUSED" then

@@ -76,8 +76,11 @@ test('#157 town skill button sits cleanly on normal town HUD without overlapping
   // Vertical spacing check against WorldMapGroup/OpenButton directly above it (top-right stack).
   assert.ok(openButtonRect.minY - townRect.maxY >= 16, 'TownOpen maintains at least 16px gap below OpenButton');
 
-  // Render order: TownOpen draws under SkillManagement/Overlay so Overlay dims everything cleanly.
-  assert.ok(townBtn.jsonString.displayOrder < skillUi.find('Overlay').jsonString.displayOrder, 'TownOpen sits below Overlay in SkillManagementGroup');
+  // Maker takes screen UI draw order from serialized siblings, not the displayOrder field.
+  const entities = skillUi.build().ContentProto.Entities;
+  const townIndex = entities.findIndex(entity => entity.id === skillUi.getId('TownOpen'));
+  const overlayIndex = entities.findIndex(entity => entity.id === skillUi.getId('Overlay'));
+  assert.ok(townIndex >= 0 && overlayIndex > townIndex, 'TownOpen is serialized before Overlay so Overlay dims it');
 
   const mgmt = read('RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua');
   assert.ok(mgmt.includes(`property Entity townButton = "${skillUi.getId('TownOpen')}"`), 'PlayerSkillManagement binds TownOpen UUID');
