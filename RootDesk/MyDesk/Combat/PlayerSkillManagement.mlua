@@ -382,7 +382,7 @@ script PlayerSkillManagement extends Logic
             local row = self._T.rows[self._T.offset + index]
             if row ~= nil and self:Contains(self:Ui("Window/Library/Row" .. tostring(index)), point) then skillId = row.id end
         end
-        if skillId ~= "" then self._T.drag = { id = skillId, origin = point, moved = false } end
+        if skillId ~= "" then self._T.drag = { id = skillId, origin = point, fromSlot = slot > 0, moved = false } end
     end
 
     @ExecSpace("ClientOnly")
@@ -398,7 +398,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Move(integer touchId, Vector2 point)
-        -- Show a cursor-following label only after a genuine drag; a click on a library row cannot unload it.
+        -- Show a cursor-following icon only after a genuine drag; a click on a library row cannot unload it.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
         if self:CancelLockedDrag() then return end
@@ -412,7 +412,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Release(integer touchId, Vector2 point)
-        -- Resolve the destination at release, including any blank area within the library viewport.
+        -- Dropping an equipped skill outside the four slots unequips it; library drags cancel there.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
         if self:CancelLockedDrag() then return end
@@ -424,7 +424,10 @@ script PlayerSkillManagement extends Logic
         else
             self:CancelPlacement()
             if not drag.moved then return end
-            if destination == -1 and self:Contains(self:Ui("Window/Library"), point) then destination = 0 end
+            if destination == -1 then
+                if not drag.fromSlot then return end
+                destination = 0
+            end
         end
         local slots = self._T.preview or self._T.slots
         local preview = _SkillWireCodec:PlanLoadoutDrop(slots, drag.id, destination)
@@ -460,14 +463,16 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowGhost(string skillId, Vector2 point)
-        -- Match the library's icon and name without intercepting slot input.
+        -- Show only the skill icon; the authored sprite supplies opacity and ignores clicks.
         local ghost = self:Ui("Ghost")
         if not isvalid(ghost) then return end
         local row = self._T.byId[skillId]
-        self:SetText("Ghost/Name", row.name)
-        self:SetIcon("Ghost/Icon", row.icon ~= "" and row.icon or self.DefaultIconRUID)
+        if row == nil then return end
+        local ruid = row.icon ~= "" and row.icon or self.DefaultIconRUID
+        self:SetIcon("Ghost/Icon", ruid)
         self:MoveGhost(point)
         ghost:SetEnable(true)
+        log("[VRF][SkillManagement] drag icon=" .. ruid)
     end
 
     @ExecSpace("ClientOnly")
@@ -482,7 +487,7 @@ script PlayerSkillManagement extends Logic
         local ghost = self:Ui("Ghost")
         if not isvalid(ghost) then return end
         local cursor = _UILogic:ScreenToLocalUIPosition(point, self.overlay.UITransformComponent)
-        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(105, 28)
+        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(28, 28)
     end
 
     @ExecSpace("ClientOnly")
@@ -562,6 +567,8 @@ script PlayerSkillManagement extends Logic
             local row = slots and self._T.byId[slots[slot]] or nil
             self:SetText(path .. "/Name", row and row.name or (slots and "空鍵位" or "—"))
             self:SetIcon(path .. "/Icon", row and row.icon or "")
+            local plus = self:Ui(path .. "/Frame/Plus")
+            if isvalid(plus) then plus:SetEnable(slots ~= nil and slots[slot] == "") end
         end
         self:SetText("Window/Count", string.format("%d–%d / %d", #rows > 0 and (offset + 1) or 0, math.min(offset + self.VisibleRows, #rows), #rows))
         self:SetText("Window/Status", self._T.message or "")
