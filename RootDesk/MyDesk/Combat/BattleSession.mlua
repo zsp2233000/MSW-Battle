@@ -728,11 +728,7 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
         -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
-        local present = self:MatchedRoomParticipants(matchKey, homeProfile, awayProfile)
-        if present == nil then return false end
-        -- The coordinator authorizes the sides; the simulation still requires a participant in this room.
-        if not present[homeProfile] and not present[awayProfile] then return false end
-        return self:ApplyMatchedBattle(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, nil, nil)
+        return self:InitializeMatchedBattleWithLoadouts(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, nil, nil)
     end
 
     method string ParticipantSide(string profile)

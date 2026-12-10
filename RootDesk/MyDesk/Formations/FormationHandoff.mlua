@@ -302,85 +302,32 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method boolean Reserve(string forUserId, table ticket, table request)
-        -- Reserve one confirmed roster without accepting caller-authored lifecycle state.
-        if not self:Ready(forUserId, ticket) then return false end
-        local record = self._T.records[ticket.profile]
-        if not self:Current(ticket, record) or record.pending ~= nil or self:IsLocked(ticket.profile) then return false end
-        if record.metadata ~= nil and record.metadata.state ~= "RETURNED" and record.metadata.state ~= "CANCELLED" then return false end
-        ticket.failure = "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE"
-        local formation = _FormationService:ActiveFormation(forUserId)
-        if formation == nil or formation.profile ~= ticket.profile or formation.units == nil then return false end
-        if type(request) ~= "table" or type(request.attempt) ~= "string" or type(request.requestId) ~= "string" then return false end
-        local transfer = _FormationService:ExportConfirmed(forUserId)
-        if transfer == nil then return false end
-        local skillToken = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:EntryToken(forUserId) or ""
-        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(forUserId) then
-            ticket.failure = "SKILL_LOADOUT_PENDING"
-            return false
+    method boolean AwaitTicketSignal(table ticket, table record, any isDone)
+        -- Poll an async read until completion, timeout, or ticket invalidation.
+        local remaining = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
+        while not isDone() and remaining > 0 and self:Current(ticket, record) do
+            wait(0.05)
+            remaining = remaining - 0.05
         end
-        record.opening = true
-        local timeout = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
-        local awaitSignal = function(isDone)
-            local remaining = timeout
-            while not isDone() and remaining > 0 and self:Current(ticket, record) do
-                wait(0.05)
-                remaining = remaining - 0.05
-            end
-            return isDone()
-        end
+        return isDone()
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ReadLevelSnapshot(table ticket, table record)
+        -- Load confirmed monster levels once before sealing a queue ticket.
         local done, code, levels = false, -1, nil
         _MonsterLevelStorage:Read(ticket.profile, function(result, document)
             code, levels, done = result, document ~= nil and document.monsters or nil, true
         end)
-        if not awaitSignal(function() return done end) or code ~= 0 then
-            record.opening = false
-            ticket.failure = "MONSTER_LEVELS_READ_FAILED"
-            log("[VRF][Handoff] level read failed; queue rejected")
-            return false
+        if not self:AwaitTicketSignal(ticket, record, function() return done end) or code ~= 0 then
+            return nil
         end
-        if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then
-            record.opening = false
-            return false
-        end
-        if _PlayerSkillLoadout ~= nil then
-            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or _PlayerSkillLoadout:EntryToken(forUserId) ~= skillToken then
-                record.opening = false
-                ticket.failure = "SKILL_LOADOUT_PENDING"
-                log("[VRF][Handoff] skill loadout pending or changed; queue rejected")
-                return false
-            end
-            local skillDone, skillSlots = false, nil
-            _PlayerSkillLoadout:ReadConfirmed(ticket.profile, function(resolved)
-                skillSlots, skillDone = resolved, true
-            end)
-            local skillFinished = awaitSignal(function() return skillDone end)
-            record.opening = false
-            if not skillFinished or skillSlots == nil then
-                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
-                log("[VRF][Handoff] skill loadout read failed; queue rejected")
-                return false
-            end
-            if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then return false end
-            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or _PlayerSkillLoadout:EntryToken(forUserId) ~= skillToken then
-                ticket.failure = "SKILL_LOADOUT_PENDING"
-                log("[VRF][Handoff] skill loadout changed during read; queue rejected")
-                return false
-            end
-            local encodedLoadout = _PlayerSkillLoadout:ValidatedRaw(skillSlots)
-            if encodedLoadout == "" then
-                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
-                return false
-            end
-            transfer.skillLoadout = encodedLoadout
-        else
-            record.opening = false
-        end
-        transfer.levels = {}
-        for _, unit in ipairs(formation.units) do
-            local progress = levels[unit.monsterId]
-            transfer.levels[unit.monsterId] = progress ~= nil and progress.level or _MonsterProgression.DefaultLevel
-        end
+        return levels
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean CommitReservation(string forUserId, table ticket, table record, table formation, table transfer, table request)
+        -- Freeze metadata and transfer bytes atomically while rolling back cleanly on storage failure.
         local previous = { attempt = record.attempt, metadata = record.metadata, transfer = record.transfer }
         transfer.fixed = _HttpService:JSONEncode(formation.units)
         local metadata = { schema = 1, profile = ticket.profile, attempt = request.attempt, requestId = request.requestId,
@@ -391,9 +338,7 @@ script FormationHandoff extends Logic
         local raw = self:Encode(record, metadata)
         if raw == nil then record.transfer = previous.transfer return false end
         if record.attempt ~= "" then self._T.byId[record.attempt] = nil end
-        record.attempt = request.attempt
-        record.lockAttempt = request.attempt
-        record.lockUser = forUserId
+        record.attempt, record.lockAttempt, record.lockUser = request.attempt, request.attempt, forUserId
         self._T.profileOf[forUserId] = ticket.profile
         record.sealed = false
         self._T.byId[record.attempt] = record
@@ -409,6 +354,78 @@ script FormationHandoff extends Logic
         end
         self:Publish(ticket, record)
         if outcome ~= "OK" then ticket.failure = "RESERVATION_SAVE_FAILED" return false end
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean Reserve(string forUserId, table ticket, table request)
+        -- Reserve one confirmed roster without accepting caller-authored lifecycle state.
+        if not self:Ready(forUserId, ticket) then return false end
+        local record = self._T.records[ticket.profile]
+        if not self:Current(ticket, record) or record.pending ~= nil or self:IsLocked(ticket.profile) then return false end
+        if record.metadata ~= nil and record.metadata.state ~= "RETURNED" and record.metadata.state ~= "CANCELLED" then return false end
+        ticket.failure = "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE"
+        local formation = _FormationService:ActiveFormation(forUserId)
+        if formation == nil or formation.profile ~= ticket.profile or formation.units == nil then return false end
+        if type(request) ~= "table" or type(request.attempt) ~= "string" or type(request.requestId) ~= "string" then return false end
+        local transfer = _FormationService:ExportConfirmed(forUserId)
+        if transfer == nil then return false end
+        local skillState = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:CaptureEntryState(forUserId) or nil
+        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(forUserId) then
+            ticket.failure = "SKILL_LOADOUT_PENDING"
+            return false
+        end
+        record.opening = true
+        local levels = self:ReadLevelSnapshot(ticket, record)
+        if levels == nil then
+            record.opening = false
+            ticket.failure = "MONSTER_LEVELS_READ_FAILED"
+            log("[VRF][Handoff] level read failed; queue rejected")
+            return false
+        end
+        if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then
+            record.opening = false
+            return false
+        end
+        if _PlayerSkillLoadout ~= nil then
+            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or not _PlayerSkillLoadout:HasSameEntryState(forUserId, skillState) then
+                record.opening = false
+                ticket.failure = "SKILL_LOADOUT_PENDING"
+                log("[VRF][Handoff] skill loadout pending or changed; queue rejected")
+                return false
+            end
+            local skillDone, skillSlots = false, nil
+            _PlayerSkillLoadout:ReadConfirmed(ticket.profile, function(resolved)
+                skillSlots, skillDone = resolved, true
+            end)
+            local skillFinished = self:AwaitTicketSignal(ticket, record, function() return skillDone end)
+            record.opening = false
+            if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then return false end
+            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or not _PlayerSkillLoadout:HasSameEntryState(forUserId, skillState) then
+                ticket.failure = "SKILL_LOADOUT_PENDING"
+                log("[VRF][Handoff] skill loadout changed during read; queue rejected")
+                return false
+            end
+            if not skillFinished or skillSlots == nil then
+                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
+                log("[VRF][Handoff] skill loadout read failed; queue rejected")
+                return false
+            end
+            local encodedLoadout = _SkillWireCodec ~= nil and _SkillWireCodec:ValidatedLoadoutRaw(skillSlots) or ""
+            if encodedLoadout == "" then
+                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
+                return false
+            end
+            transfer.skillLoadout = encodedLoadout
+        else
+            record.opening = false
+        end
+        transfer.levels = {}
+        for _, unit in ipairs(formation.units) do
+            local progress = levels[unit.monsterId]
+            transfer.levels[unit.monsterId] = progress ~= nil and progress.level or _MonsterProgression.DefaultLevel
+        end
+        if not self:CommitReservation(forUserId, ticket, record, formation, transfer, request) then return false end
         log("[VRF][Handoff] reserved fixed roster, levels and skill loadout=" .. tostring(transfer.skillLoadout ~= nil))
         return true
     end
@@ -568,11 +585,17 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method any CopySkillLoadout(any slots)
+        -- Clone a detached four-slot loadout array so callers cannot mutate cached authority state.
+        if type(slots) ~= "table" then return nil end
+        return { slots[1], slots[2], slots[3], slots[4] }
+    end
+
+    @ExecSpace("ServerOnly")
     method any SkillLoadout(string ticketId)
         -- Return a detached four-slot loadout (or nil for pre-upgrade legacy tickets) from cached authority.
         local decoded = self:DecodeTicket(ticketId)
-        if decoded == nil or decoded.skillLoadout == nil then return nil end
-        return { decoded.skillLoadout[1], decoded.skillLoadout[2], decoded.skillLoadout[3], decoded.skillLoadout[4] }
+        return self:CopySkillLoadout(decoded ~= nil and decoded.skillLoadout or nil)
     end
 
     @ExecSpace("ServerOnly")
@@ -593,8 +616,7 @@ script FormationHandoff extends Logic
                 else
                     local decoded = self:DecodeTransfer(data.transfer, catalog)
                     units = decoded ~= nil and decoded.units or nil
-                    skillLoadout = decoded ~= nil and decoded.skillLoadout ~= nil
-                        and { decoded.skillLoadout[1], decoded.skillLoadout[2], decoded.skillLoadout[3], decoded.skillLoadout[4] } or nil
+                    skillLoadout = decoded ~= nil and decoded.skillLoadout ~= nil and self:CopySkillLoadout(decoded.skillLoadout) or nil
                     reason = units ~= nil and "OK" or "INVALID_ROSTER"
                 end
             end
@@ -705,8 +727,8 @@ script FormationHandoff extends Logic
         local skillLoadout = nil
         if transfer.skillLoadout ~= nil then
             if type(transfer.skillLoadout) ~= "string" then return nil end
-            if _PlayerSkillLoadout ~= nil then
-                skillLoadout = _PlayerSkillLoadout:Decode(transfer.skillLoadout)
+            if _SkillWireCodec ~= nil then
+                skillLoadout = _SkillWireCodec:DecodeLoadout(transfer.skillLoadout)
                 if skillLoadout == nil then return nil end
             end
         end

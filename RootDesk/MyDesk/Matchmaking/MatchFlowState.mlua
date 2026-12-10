@@ -94,13 +94,23 @@ script MatchFlowState extends Logic
         return { text = "", label = "", action = "", enabled = false }
     end
 
+    method string SkillLoadoutMessage(string code)
+        -- Single authoritative mapping from skill-loadout readiness codes to player-facing Chinese prompts.
+        local messages = {
+            SKILL_LOADOUT_PENDING = "技能配置正在儲存或尚未確認，請完成確認後再試。",
+            SKILL_LOADOUT_UNCONFIRMED = "技能配置儲存尚未確認；請開啟技能管理重新載入確認後再配對。",
+            SKILL_LOADOUT_READ_FAILED = "讀取技能配置失敗，請稍後重新配對。",
+        }
+        return messages[code] or ""
+    end
+
     method string IdleQueueNotice(string code)
         -- Single authoritative mapping from queue-rejection codes to player-facing Chinese prompts.
+        local skill = self:SkillLoadoutMessage(code)
+        if skill ~= "" then return skill end
         local notices = {
             NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE = "請先儲存隊伍並設為出戰，儲存完成後再試。",
             MONSTER_LEVELS_READ_FAILED = "讀取怪物等級失敗，請稍後重新配對。",
-            SKILL_LOADOUT_PENDING = "技能配置正在儲存或尚未確認，請完成確認後再試。",
-            SKILL_LOADOUT_READ_FAILED = "讀取技能配置失敗，請稍後重新配對。",
         }
         return notices[code] or ""
     end
@@ -164,7 +174,7 @@ script MatchFlowState extends Logic
             elseif context.skillPending == "SAVING" or context.skillPending == "LOADING" then
                 text, label, blocked = "正在儲存或讀取技能配置，請稍候。", "等待技能儲存", true
             elseif context.skillPending == "UNCONFIRMED" then
-                text, label, blocked = "技能配置儲存尚未確認；請開啟技能管理重新載入確認後再配對。", "需確認技能", true
+                text, label, blocked = self:SkillLoadoutMessage("SKILL_LOADOUT_UNCONFIRMED"), "需確認技能", true
             elseif not context.hasActive then
                 text = "請先放置 1～6 個單位，儲存後設為出戰。"
                 label = context.inLobby and "前往整備" or "請先儲存並設為出戰"

@@ -364,11 +364,10 @@ script FactionWarMapSession extends Logic
         elseif note == "ENGAGED" then
             status = "已在配對中，請先取消目前的配對"
         elseif note == "SKILL_LOADOUT_PENDING" or block == "SAVING" or block == "LOADING" or block == "UNCONFIRMED" then
-            status = block == "UNCONFIRMED"
-                and "技能配置儲存尚未確認；請開啟技能管理重新載入確認後再配對。"
-                or "技能配置正在儲存或尚未確認，請完成確認後再試。"
+            local code = block == "UNCONFIRMED" and "SKILL_LOADOUT_UNCONFIRMED" or "SKILL_LOADOUT_PENDING"
+            status = _MatchFlowState ~= nil and _MatchFlowState:SkillLoadoutMessage(code) or ""
         elseif note == "SKILL_LOADOUT_READ_FAILED" then
-            status = "讀取技能配置失敗，請稍後重新配對。"
+            status = _MatchFlowState ~= nil and _MatchFlowState:SkillLoadoutMessage("SKILL_LOADOUT_READ_FAILED") or ""
         elseif note == "UNAVAILABLE" then
             status = "暫時無法配對，請再試一次"
         end

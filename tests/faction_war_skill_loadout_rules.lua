@@ -335,10 +335,10 @@ local function newWarHarness()
     _FactionWarMapUI:OnBeginPlay()
 
     function _PlayerSkillLoadout:RequestOpen(seq) senderUserId = h.localUser; return ORIG.RequestOpen(self, seq) end
-    function _PlayerSkillLoadout:RequestDrop(seq, pred, skillId, dest) senderUserId = h.localUser; return ORIG.RequestDrop(self, seq, pred, skillId, dest) end
+    function _PlayerSkillLoadout:RequestDrop(seq, pred, afterRollback, skillId, dest) senderUserId = h.localUser; return ORIG.RequestDrop(self, seq, pred, afterRollback, skillId, dest) end
     function _PlayerSkillLoadout:RequestState() senderUserId = h.localUser; return ORIG.RequestState(self) end
-    _PlayerSkillLoadout.ReceiveOpen = function(_, seq, slots, defs, msg, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveOpen(seq, slots, defs, msg) end end
-    _PlayerSkillLoadout.ReceiveDrop = function(_, seq, slots, msg, reload, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveDrop(seq, slots, msg, reload) end end
+    _PlayerSkillLoadout.ReceiveOpen = function(_, seq, ok, slots, defs, msg, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveOpen(seq, ok, slots, defs, msg) end end
+    _PlayerSkillLoadout.ReceiveDrop = function(_, seq, ok, slots, msg, reload, unconfirmed, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveDrop(seq, ok, slots, msg, reload, unconfirmed) end end
     _PlayerSkillLoadout.ReceiveState = function(_, state, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveServerState(state) end end
 
     function _FactionWarAttack:RequestSelect() senderUserId = h.localUser; return ORIG.RequestSelect(self) end
@@ -416,7 +416,7 @@ end
 -- Slice 2.2: Confirmed war queue locks immutable loadout across waiting, Renew, cancel+requeue, and 10s GuardFire -> Seal -> Commit.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_point_damage", "", "fixture_fifth", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
     _FactionWarAttack:RequestSelect()
     _FactionWarMapUI:Pick("gushan")
     _FactionWarMapUI:ConfirmAttack()
@@ -427,11 +427,11 @@ do
     -- Attempting to open or drop in town while queued is rejected.
     _PlayerSkillManagement:OnUpdate(0.016)
     check(not _PlayerSkillManagement.townButton.ButtonComponent.Enable, "town skill button disabled while queued")
-    _PlayerSkillLoadout:RequestDrop(99, 1, "skill_field_damage", 1)
+    _PlayerSkillLoadout:RequestDrop(99, 1, false, "skill_field_damage", 1)
     check(h.pendingSkillWrite == nil, "server rejects skill drop while queued in town")
 
     -- Direct storage edits while waiting cannot mutate ticket loadout across Renew.
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "skill_point_stun" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_stun" })
     local phaseA = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:ResumeRenew("alice", phaseA, phaseA.handoff.data.requestId)
     check(table.concat(_FormationHandoff:SkillLoadout(t1), ",") == "skill_point_damage,,fixture_fifth,", "war ticket retains original loadout across Renew")
@@ -447,7 +447,7 @@ do
     check(t2 ~= t1 and table.concat(_FormationHandoff:SkillLoadout(t2), ",") == "skill_field_damage,,,skill_point_stun", "re-queue captures updated loadout")
 
     -- Fire the active guard timer -> seals and enters guard room retaining PA's locked loadout.
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_point_knockback", "", "", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_knockback", "", "", "" })
     local guardTimer = _MatchFlow:PlayerFlow("alice").timers.guard.id
     guardTimer.fn()
     check(_MatchFlow:IsGuard(_MatchFlow:PlayerFlow("alice").phase) and _MatchFlow:StateForUser("alice") == "IN_ROOM",
@@ -577,8 +577,8 @@ end
 -- Slice 3.1: Real-vs-Real Faction War uses locked personal loadouts for both humans and lets each cast only their slots.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_point_damage", "", "fixture_fifth", "" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "", "skill_point_stun" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "skill_point_stun" })
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -622,7 +622,7 @@ end
 do
     -- Subcase A: custom human loadout + guard:gushan
     local h = newWarHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_point_stun", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "" })
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
     local phaseA = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
@@ -646,7 +646,7 @@ do
 
     -- Subcase B: explicit all-empty human loadout + guard
     local hEmpty = newWarHarness()
-    hEmpty.skillSaves.PA = _PlayerSkillLoadout:Encode({ "", "", "", "" })
+    hEmpty.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "", "", "", "" })
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
     local phaseEmpty = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
@@ -689,8 +689,8 @@ end
 -- Slice 3.3: Absent human side never lets anyone cast while absent, and late arrival uses absent human's locked ticket loadout.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "", "" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -729,8 +729,8 @@ end
 -- Slice 3.4: Absent human with explicit all-empty loadout arrives late -> stays all-empty instead of default 4 skills.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "", "" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "", "", "", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "", "", "", "" })
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -758,8 +758,8 @@ end
 -- #158: Late entry and both reconnect paths preserve the same war battle's skills and cooldowns.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_point_knockback", "" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_knockback", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
     local moveFailBob = true
     local origTransfer = _MatchFlow:TransferAdapter()
     _MatchFlow:UseAdapters(_MatchQueueLocal, {
@@ -775,7 +775,7 @@ do
     local matchKey = phaseA.handoff.data.matchKey
     check(phaseB.handoff.data.state == "TRANSFER", "#158 war absent Bob stays TRANSFER in gushan")
 
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_damage", "", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })
     local map, session, _, coord = mountBattleRoom(h, matchKey)
     h.users.alice.CurrentMapName, h.users.alice.CurrentMap = "matchprobe", map
     coord:HoldForAbsent(session, {

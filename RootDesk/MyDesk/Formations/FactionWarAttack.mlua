@@ -146,7 +146,7 @@ script FactionWarAttack extends Logic
                 log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=INVALID " .. origin .. " -> " .. target .. " faction=" .. faction)
                 self:ReceiveAttackResult("INVALID", userId)
             elseif _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(userId) then
-                log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=SKILL_LOADOUT_PENDING state=" .. _PlayerSkillLoadout:LobbyBlockState(userId))
+                log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=SKILL_LOADOUT_PENDING state=" .. _PlayerSkillLoadout:SkillBlockState(userId))
                 if _MatchFlow ~= nil and _MatchFlow.Report ~= nil then _MatchFlow:Report(userId, { code = "SKILL_LOADOUT_PENDING" }) end
                 self:ReceiveAttackResult("SKILL_LOADOUT_PENDING", userId)
             else

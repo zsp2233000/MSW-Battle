@@ -30,7 +30,8 @@ local ok, detail = pcall(function()
         local saved = {
             pending = mgmt._T.pending, saves = mgmt._T.saves, unconfirmedSave = mgmt._T.unconfirmedSave,
             serverState = mgmt._T.serverState, slots = mgmt._T.slots, rows = mgmt._T.rows, byId = mgmt._T.byId,
-            offset = mgmt._T.offset, reload = mgmt._T.reload, sequence = mgmt._T.sequence, tail = mgmt._T.tail,
+            offset = mgmt._T.offset, needsReload = mgmt._T.needsReload, sequence = mgmt._T.sequence,
+            expectedPredecessor = mgmt._T.expectedPredecessor, afterRollback = mgmt._T.afterRollback,
             message = mgmt._T.message, closedSaveError = mgmt._T.closedSaveError, preview = mgmt._T.preview
         }
         local function restore() for k, v in pairs(saved) do mgmt._T[k] = v end end
@@ -40,12 +41,12 @@ local ok, detail = pcall(function()
             mgmt._T.pending = "SAVE"
             assert(mgmt:MatchBlockState() == "SAVING" and not input:View().enabled, "SAVING blocks queue")
             mgmt._T.saves = { { sequence = 9999 } }
-            mgmt:ReceiveDrop(9999, "", "1000004", true)
+            mgmt:ReceiveDrop(9999, false, {}, "1000004", true, true)
             assert(mgmt:MatchBlockState() == "UNCONFIRMED" and not input:View().enabled and input:AllowsFormationActions(),
                 "UNCONFIRMED blocks queue while allowing skill UI retry")
             mgmt._T.sequence = (mgmt._T.sequence or 0) + 1
             mgmt._T.pending, mgmt._T.rows, mgmt._T.byId = "LOAD", {}, {}
-            mgmt:ReceiveOpen(mgmt._T.sequence, _PlayerSkillLoadout:Encode(_PlayerSkillLoadout.Defaults), "", "")
+            mgmt:ReceiveOpen(mgmt._T.sequence, true, { table.unpack(_PlayerSkillLoadout.Defaults) }, {}, "")
             assert(mgmt:MatchBlockState() == "" and input:View().enabled, "confirmed ReceiveOpen unblocks queue")
         end)
         restore()
@@ -101,18 +102,18 @@ local ok, detail = pcall(function()
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.8)
             assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "corrupt skill save blocked Reserve")
 
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
             assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
             _MatchFlow:CancelForUser(realPlayer.id)
             assert(await(function() return not _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
 
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "skill_field_damage", "skill_point_knockback" })) == 0)
-            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_damage", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "skill_field_damage", "skill_point_knockback" })) == 0)
+            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
             assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
             -- Mutate storage after queueing to prove normal admission never re-reads newer preferences.
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:Encode({ "skill_point_damage", "", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(peerPlayer.id)
             assert(await(function() return #_UserService.UserEntities.Values == 0 end, 300), "round 1 admission")
             log("[VRF][MatchedSkillLoadoutProbe] INSTANCE_READY round=1")
@@ -138,8 +139,8 @@ local ok, detail = pcall(function()
             end
             waitReturn()
 
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:Encode({ "", "", "", "" })) == 0)
-            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:Encode({ "skill_point_damage", "", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "", "", "", "" })) == 0)
+            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
             assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
             _MatchFlow:QueueForUser(peerPlayer.id)

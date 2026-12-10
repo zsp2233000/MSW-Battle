@@ -55,12 +55,6 @@ script FactionWarUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method boolean IsSkillOpen()
-        -- The skill editor temporarily owns the town HUD's input and display.
-        return _PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()
-    end
-
-    @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
         local player = _UserService.LocalPlayer
         local entry = self:Ui("LobbyEntry")
@@ -80,12 +74,12 @@ script FactionWarUI extends Logic
         local name = player.CurrentMapName
         self:KeepAvatarVisible(player, name)
         if name ~= self._T.mapName then self:EnterMap(name, entry, choice, hud) end
-        local skillOpen = self:IsSkillOpen()
+        local skillOpen = _PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()
         if isvalid(entry) then
             local showEntry = name == "formationlobby" and not skillOpen
             if entry.Enable ~= showEntry then entry:SetEnable(showEntry) end
         end
-        self:SyncTownPanel(name, hud)
+        self:SyncTownPanel(name, hud, skillOpen)
         self:RenderSiege(name)
         _FactionWarTeam:Sync(name)
     end
@@ -101,10 +95,9 @@ script FactionWarUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void SyncTownPanel(string map, Entity hud)
+    method void SyncTownPanel(string map, Entity hud, boolean skillOpen)
         -- While the lobby screen or skill management overlay covers the town, hide the town HUD; keep LobbyClose only for the lobby panel.
         local open = _FormationLobby:IsTownPanelOpen()
-        local skillOpen = self:IsSkillOpen()
         if open == self._T.panelOpen and skillOpen == self._T.skillOpen then return end
         self._T.panelOpen = open
         self._T.skillOpen = skillOpen

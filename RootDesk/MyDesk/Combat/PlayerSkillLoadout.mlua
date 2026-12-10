@@ -4,108 +4,124 @@ script PlayerSkillLoadout extends Logic
     property string StorageKey = "PlayerSkillLoadoutV1"
     property table Defaults = { "skill_field_damage", "skill_point_stun", "skill_point_knockback", "skill_point_damage" }
     property string LobbyMap = "formationlobby"
+    property number UnconfirmedConfirmWindowSeconds = 30
 
-    method string Encode(table slots)
-        -- The version marker distinguishes four empty slots from a missing save.
-        return "1\t" .. table.concat(slots, "\t")
+    @ExecSpace("ServerOnly")
+    method void OnBeginPlay()
+        -- Reset room-scoped session and profile operation tracking across Maker play sessions.
+        self._T.sessions = {}
+        self._T.profileOperations = {}
     end
 
-    method table Decode(string raw)
-        -- Reject malformed saved values instead of replacing them with defaults.
-        local fields = _SkillWireCodec:SplitCells(raw)
-        if #fields ~= 5 or fields[1] ~= "1" then return nil end
-        local slots, seen = {}, {}
-        for slot = 1, 4 do
-            local id = fields[slot + 1]
-            if string.find(id, "[\r\n]") or (id ~= "" and seen[id]) then return nil end
-            seen[id] = true
-            slots[slot] = id
+    @ExecSpace("ServerOnly")
+    method number ServerNow()
+        -- Read server elapsed seconds safely when running in offline unit harnesses.
+        return _UtilLogic ~= nil and _UtilLogic.ServerElapsedSeconds or 0
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsConfirmWindowElapsed(table operation)
+        -- True when a bounded unconfirmed-write deadline exists and has expired.
+        return operation ~= nil and operation.unconfirmedUntil ~= nil and self:ServerNow() >= operation.unconfirmedUntil
+    end
+
+    @ExecSpace("ServerOnly")
+    method any UnconfirmedDeadline(any unconfirmedRaw)
+        -- Set a bounded confirmation deadline whenever a storage timeout may still commit remotely.
+        return unconfirmedRaw ~= nil and (self:ServerNow() + self.UnconfirmedConfirmWindowSeconds) or nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean RequiresReloadForError(integer code, any unconfirmedRaw)
+        -- Timeouts, unknown native failures, and uncommitted raw writes require reloading durable bytes.
+        return code == 1000004 or code == 2000000 or unconfirmedRaw ~= nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsUnconfirmedGuardExpired(table operation)
+        -- Release timed-out uncertain write guards once the confirmation window has elapsed cleanly.
+        return operation ~= nil and not operation.busy and #(operation.saves or {}) == 0
+            and operation.needsReload == true and operation.unconfirmedRaw ~= nil
+            and self:IsConfirmWindowElapsed(operation)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void FlushWatchers(table operation)
+        -- Push updated server block state to live editable clients watching this profile operation.
+        local watchers = operation.watchers or {}
+        operation.watchers = {}
+        for userId, player in pairs(watchers) do
+            if self:EditablePlayer(userId) == player then self:PushState(userId) end
         end
-        return slots
     end
 
-    method integer FindSlot(table slots, string skillId)
-        -- The library and the equipped strip agree about a skill's source.
-        for slot = 1, 4 do
-            if slots[slot] == skillId then return slot end
+    @ExecSpace("ServerOnly")
+    method void ClearOperation(table operation)
+        -- Detach a completed or expired operation and refresh any waiting clients.
+        if operation == nil then return end
+        operation.busy = false
+        operation.needsReload = false
+        operation.unconfirmedRaw = nil
+        operation.unconfirmedUntil = nil
+        if self._T.profileOperations ~= nil and self._T.profileOperations[operation.profile] == operation then
+            self._T.profileOperations[operation.profile] = nil
         end
-        return 0
-    end
-
-    method table PlanDrop(table slots, string skillId, integer destination)
-        -- Zero means the library. A placement clears its source and overwrites its destination, never swaps.
-        if skillId == "" or destination < 0 or destination > 4 or destination % 1 ~= 0 then return nil end
-        local source = self:FindSlot(slots, skillId)
-        if destination == source then return nil end
-        local nextSlots = { slots[1], slots[2], slots[3], slots[4] }
-        if source > 0 then nextSlots[source] = "" end
-        if destination > 0 then nextSlots[destination] = skillId end
-        return nextSlots
-    end
-
-    method string ValidatedRaw(table slots)
-        -- Serialize and verify one four-slot loadout before locking or sending it.
-        if type(slots) ~= "table" then return "" end
-        local raw = self:Encode(slots)
-        return self:Decode(raw) ~= nil and raw or ""
+        self:FlushWatchers(operation)
     end
 
     @ExecSpace("ServerOnly")
     method table ProfileOperation(string profile)
-        -- Look up the saved-profile operation independently of the connection that started it.
-        return self._T.profileOperations and self._T.profileOperations[profile] or nil
+        -- Look up the active saved-profile operation, expiring stale uncertain-write locks once their window closes.
+        local operation = self._T.profileOperations and self._T.profileOperations[profile] or nil
+        if self:IsUnconfirmedGuardExpired(operation) then
+            log("[VRF][SkillLoadout] cleared expired unconfirmed write guard after confirm window")
+            self:ClearOperation(operation)
+            return nil
+        end
+        return operation
     end
 
     @ExecSpace("ServerOnly")
-    method string LobbyBlockState(string userId)
+    method string SkillBlockState(string userId)
         -- A new connection for the same profile must wait for the previous connection's save.
         local player = _UserService:GetUserEntityByUserId(userId)
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return "" end
-        local ticket = self:ProfileOperation(player.PlayerComponent.ProfileCode)
-        if ticket == nil then return "" end
-        if ticket.busy or #ticket.saves > 0 then return "SAVING" end
-        if ticket.needsReload then return "UNCONFIRMED" end
+        local operation = self:ProfileOperation(player.PlayerComponent.ProfileCode)
+        if operation == nil then return "" end
+        if operation.busy or #operation.saves > 0 then return "SAVING" end
+        if operation.needsReload then return "UNCONFIRMED" end
         return ""
     end
 
     @ExecSpace("ServerOnly")
     method boolean IsBusyForUser(string userId)
-        -- True while this player still has an unconfirmed or in-flight lobby loadout change.
-        return self:LobbyBlockState(userId) ~= ""
+        -- True while this player still has an unconfirmed or in-flight loadout change.
+        return self:SkillBlockState(userId) ~= ""
     end
 
     @ExecSpace("ServerOnly")
-    method string EntryToken(string userId)
-        -- Fingerprint the active lobby session and last confirmed raw string so entry detects intervening edits.
-        local ticket = self._T.sessions and self._T.sessions[userId]
-        if ticket == nil then return "" end
-        local raw = ticket.record ~= nil and ticket.record.raw or ""
-        return tostring(ticket) .. ":" .. tostring(ticket.sequence or 0) .. ":" .. tostring(raw)
+    method table CaptureEntryState(string userId)
+        -- Snapshot the active edit session identity, sequence, and last confirmed raw string.
+        local operation = self._T.sessions and self._T.sessions[userId] or nil
+        if operation == nil then return { session = nil, sequence = 0, raw = "" } end
+        local raw = operation.record ~= nil and operation.record.raw or ""
+        return { session = operation, sequence = operation.sequence or 0, raw = raw }
     end
 
     @ExecSpace("ServerOnly")
-    method boolean StorageCoolingDown()
-        -- Use an event-driven cooldown rather than issuing more requests while Credit is exhausted.
-        local retryAt = self._T.storageRetryAt
-        return retryAt ~= nil and retryAt > _UtilLogic.ServerElapsedSeconds
-    end
-
-    @ExecSpace("ServerOnly")
-    method void ObserveStorageResult(integer code)
-        -- Alert once per cooldown when DataStorage rejects a skill loadout request for lack of Credit.
-        if code ~= 1000005 then return end
-        if not self:StorageCoolingDown() then
-            log_warning("[VRF][SkillLoadout] DataStorage Credit exhausted (1000005); throttling skill loadout reads and writes")
-        end
-        self._T.storageRetryAt = _UtilLogic.ServerElapsedSeconds + 15
+    method boolean HasSameEntryState(string userId, table snapshot)
+        -- Verify no reopen or loadout change happened since CaptureEntryState ran.
+        if snapshot == nil then return false end
+        local current = self:CaptureEntryState(userId)
+        return current.session == snapshot.session
+            and current.sequence == snapshot.sequence
+            and current.raw == snapshot.raw
     end
 
     @ExecSpace("ServerOnly")
     method void SwapStorageSlots(string profile, string expected, string raw, any complete)
         -- Preserve the exact attempted bytes only when the storage operation can still commit.
-        if self:StorageCoolingDown() then complete(1000005, nil) return end
         _FormationStorage:Swap(profile, self.StorageKey, expected, raw, function(code, mayCommit)
-            self:ObserveStorageResult(code)
             complete(code, mayCommit == true and raw or nil)
         end)
     end
@@ -117,18 +133,13 @@ script PlayerSkillLoadout extends Logic
             complete(nil, false, "", "無法確認玩家資料")
             return
         end
-        if self:StorageCoolingDown() then
-            complete(nil, false, "", "技能配置暫時無法讀取（1000005），請稍後重試")
-            return
-        end
         _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            self:ObserveStorageResult(code)
             local missing = code == 1000002 or (code == 0 and raw == nil)
             if not missing and code ~= 0 then
                 complete(nil, false, "", "讀取技能配置失敗（" .. tostring(code) .. "）")
                 return
             end
-            local slots = missing and { table.unpack(self.Defaults) } or self:Decode(raw)
+            local slots = missing and { table.unpack(self.Defaults) } or _SkillWireCodec:DecodeLoadout(raw)
             if slots == nil then
                 complete(nil, false, "", "技能配置格式錯誤，未修改存檔")
                 return
@@ -149,28 +160,33 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void LoadFor(table ticket, table library, any complete)
-        -- A stale or failed read cannot resolve a write that can still commit.
-        local profile = ticket.profile
-        local eligible, definitions = {}, {}
+    method void LoadFor(table operation, table library, any complete)
+        -- A stale or failed read cannot resolve a write that can still commit inside its confirmation window.
+        local profile = operation.profile
+        local eligible = {}
         for _, skill in ipairs(library) do
             eligible[skill.SkillId] = true
-            table.insert(definitions, string.format("%s\t%s\t%s\t%d\t%g\t%d", skill.SkillId,
-                skill.DisplayName, skill.IconRUID, skill.Damage, skill.CooldownSeconds, skill.UsesPerMatch))
         end
+        local definitions = _SkillWireCodec:BuildLibraryDefinitions(library)
         self:ReadStorageSlots(profile, function(slots, missing, raw, errMessage)
             if slots == nil then
                 complete(nil, errMessage)
                 return
             end
-            if ticket.unconfirmedRaw ~= nil then
-                if raw ~= ticket.unconfirmedRaw then
+            if operation.unconfirmedRaw ~= nil then
+                if raw == operation.unconfirmedRaw then
+                    operation.unconfirmedRaw = nil
+                    operation.unconfirmedUntil = nil
+                    log("[VRF][SkillLoadout] reload confirmed outstanding write")
+                elseif self:IsConfirmWindowElapsed(operation) then
+                    operation.unconfirmedRaw = nil
+                    operation.unconfirmedUntil = nil
+                    log("[VRF][SkillLoadout] cleared expired unconfirmed write guard after confirm window")
+                else
                     log("[VRF][SkillLoadout] reload cannot confirm outstanding write")
                     complete(nil, "技能配置儲存尚未確認，請稍後重新載入")
                     return
                 end
-                ticket.unconfirmedRaw = nil
-                log("[VRF][SkillLoadout] reload confirmed outstanding write")
             end
             local retired = {}
             for slot, id in ipairs(slots) do
@@ -181,17 +197,18 @@ script PlayerSkillLoadout extends Logic
             end
             local message = #retired > 0 and ("技能已下架或無法使用，已清空鍵位 " .. table.concat(retired, "、")) or ""
             local record = { profile = profile, raw = missing and "" or raw, slots = slots, library = library,
-                eligible = eligible, definitions = table.concat(definitions, "\n") }
+                eligible = eligible, definitions = definitions }
             if missing or #retired == 0 then complete(record, message) return end
             -- Persist only the targeted removal. A republished skill must not silently re-equip itself.
-            local cleaned = self:Encode(slots)
+            local cleaned = _SkillWireCodec:EncodeLoadout(slots)
             self:SwapStorageSlots(profile, raw, cleaned, function(code, unconfirmedRaw)
                 if code == 0 then
                     record.raw = cleaned
                     complete(record, message)
                 else
-                    ticket.needsReload = ticket.needsReload or code == 1000004 or code == 2000000 or unconfirmedRaw ~= nil
-                    ticket.unconfirmedRaw = unconfirmedRaw
+                    operation.needsReload = operation.needsReload or self:RequiresReloadForError(code, unconfirmedRaw)
+                    operation.unconfirmedRaw = unconfirmedRaw
+                    operation.unconfirmedUntil = self:UnconfirmedDeadline(unconfirmedRaw)
                     complete(nil, "無法清除已下架的技能（" .. tostring(code) .. "），請重新載入")
                 end
             end)
@@ -202,22 +219,22 @@ script PlayerSkillLoadout extends Logic
     method void ApplyFor(table record, string skillId, integer destination, any complete)
         -- Recheck eligibility and destination on the server, then commit the entire move as one CAS.
         if not record.eligible[skillId] then complete(false, "此技能不在你的技能庫中", false, nil) return end
-        local nextSlots = self:PlanDrop(record.slots, skillId, destination)
+        local nextSlots = _SkillWireCodec:PlanLoadoutDrop(record.slots, skillId, destination)
         if nextSlots == nil then complete(false, "無法放到這個鍵位", false, nil) return end
-        local raw = self:Encode(nextSlots)
+        local raw = _SkillWireCodec:EncodeLoadout(nextSlots)
         self:SwapStorageSlots(record.profile, record.raw, raw, function(code, unconfirmedRaw)
             if code == 0 then
                 record.slots, record.raw = nextSlots, raw
                 complete(true, "已儲存", false, nil)
             else
-                local reload = code == 1000004 or code == 2000000 or unconfirmedRaw ~= nil
-                complete(false, "儲存技能配置失敗（" .. tostring(code) .. "）", reload, unconfirmedRaw)
+                complete(false, "儲存技能配置失敗（" .. tostring(code) .. "）", self:RequiresReloadForError(code, unconfirmedRaw), unconfirmedRaw)
             end
         end)
     end
 
     method boolean SupportsMap(string mapName)
         -- Skill management shares one save and catalog across the lobby and supported faction-war towns.
+        if mapName == "" or mapName == nil then return false end
         if mapName == self.LobbyMap then return true end
         if _FactionWar ~= nil and _FactionWar.IsTown ~= nil and _FactionWar:IsTown(mapName) then return true end
         return _FactionWarTownDocument ~= nil and _FactionWarTownDocument.IsTown ~= nil and _FactionWarTownDocument:IsTown(mapName)
@@ -233,7 +250,7 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method Entity LobbyPlayer(string userId)
+    method Entity EditablePlayer(string userId)
         -- Resolve the actual requester on an editable lobby or town map, never a client-supplied target.
         local player = _UserService:GetUserEntityByUserId(userId)
         if not isvalid(player) or not self:SupportsMap(player.CurrentMapName) or not isvalid(player.PlayerComponent) then return nil end
@@ -244,7 +261,7 @@ script PlayerSkillLoadout extends Logic
     method void RequestOpen(integer sequence)
         -- Bind the read to the current player object so a callback cannot reach a new login.
         local userId = senderUserId
-        local player = self:LobbyPlayer(userId)
+        local player = self:EditablePlayer(userId)
         if not isvalid(player) then return end
         self._T.sessions = self._T.sessions or {}
         self._T.profileOperations = self._T.profileOperations or {}
@@ -252,30 +269,46 @@ script PlayerSkillLoadout extends Logic
         if previous ~= nil and previous.player == player and sequence <= previous.sequence then return end
         local profile = player.PlayerComponent.ProfileCode
         if profile == "" or profile == nil then
-            self:ReceiveOpen(sequence, "", "", "無法確認玩家資料", userId)
+            self:ReceiveOpen(sequence, false, {}, {}, "無法確認玩家資料", userId)
             return
         end
         local active = self:ProfileOperation(profile)
         if active ~= nil and (active.busy or #active.saves > 0) then
-            self:ReceiveOpen(sequence, "", "", "正在儲存技能配置，請稍後重試", userId)
+            self:ReceiveOpen(sequence, false, {}, {}, "正在儲存技能配置，請稍後重試", userId)
             self:PushState(userId)
             return
         end
-        local ticket = { player = player, profile = profile, sequence = sequence, tail = sequence, busy = true, saves = {},
-            needsReload = active ~= nil and active.needsReload, unconfirmedRaw = active and active.unconfirmedRaw,
-            watchers = active and active.watchers or {} }
-        self._T.sessions[userId], self._T.profileOperations[profile] = ticket, ticket
+        local operation = {
+            player = player,
+            profile = profile,
+            sequence = sequence,
+            expectedPredecessor = sequence,
+            afterRollback = false,
+            busy = true,
+            saves = {},
+            needsReload = active ~= nil and active.needsReload,
+            unconfirmedRaw = active and active.unconfirmedRaw,
+            unconfirmedUntil = active and active.unconfirmedUntil,
+            watchers = active and active.watchers or {},
+        }
+        self._T.sessions[userId], self._T.profileOperations[profile] = operation, operation
         ---@type PlayerSkillCatalog
         local catalog = self:ResolveCatalog(player)
         local function respond(record, message)
-            ticket.record = record
-            if record ~= nil then ticket.needsReload = false end
-            self:FinishOperation(ticket)
-            if self._T.sessions[userId] == ticket and self:LobbyPlayer(userId) == player then
-                local slots = record and self:Encode(record.slots) or ""
-                local definitions = record and record.definitions or ""
-                log("[VRF][SkillLoadout] open map=" .. tostring(player.CurrentMapName) .. " ok=" .. tostring(record ~= nil))
-                self:ReceiveOpen(sequence, slots, definitions, message, userId)
+            operation.record = record
+            if record ~= nil then
+                operation.needsReload = false
+                operation.unconfirmedRaw = nil
+                operation.unconfirmedUntil = nil
+            end
+            self:FinishOperation(operation)
+            if self._T.sessions[userId] == operation and self:EditablePlayer(userId) == player then
+                local ok = record ~= nil
+                local slots = ok and { record.slots[1], record.slots[2], record.slots[3], record.slots[4] } or {}
+                local definitions = ok and record.definitions or {}
+                log("[VRF][SkillLoadout] open map=" .. tostring(player.CurrentMapName) .. " ok=" .. tostring(ok))
+                self:ReceiveOpen(sequence, ok, slots, definitions, message, userId)
+                self:PushState(userId)
             end
         end
         if not isvalid(catalog) or not catalog.IsLoaded then
@@ -286,102 +319,117 @@ script PlayerSkillLoadout extends Logic
             end
             if not isvalid(catalog) or not catalog.IsLoaded then respond(nil, "技能庫尚未就緒，請重試") return end
         end
-        if self:LobbyPlayer(userId) ~= player then respond(nil, "") return end
-        self:LoadFor(ticket, catalog:GetLibrary(userId), respond)
+        if self:EditablePlayer(userId) ~= player then respond(nil, "") return end
+        self:LoadFor(operation, catalog:GetLibrary(userId), respond)
     end
 
     @ExecSpace("Server")
-    method void RequestDrop(integer sequence, integer predecessor, string skillId, integer destination)
-        -- Only the active lobby session can enqueue an edit; accepted edits finish even after departure.
+    method void RequestDrop(integer sequence, integer predecessor, boolean afterRollback, string skillId, integer destination)
+        -- Only the active edit session can enqueue an edit; accepted edits finish even after departure.
         local userId = senderUserId
-        local player = self:LobbyPlayer(userId)
+        local player = self:EditablePlayer(userId)
         if not isvalid(player) then return end
-        local ticket = self._T.sessions and self._T.sessions[userId]
-        if ticket == nil or ticket.player ~= player or ticket.record == nil then
-            self:ReceiveDrop(sequence, "", "尚未載入技能配置，請重新開啟", true, userId)
+        local operation = self._T.sessions and self._T.sessions[userId]
+        local profile = player.PlayerComponent.ProfileCode
+        local active = self:ProfileOperation(profile)
+        if operation == nil or operation.player ~= player or operation.record == nil then
+            local unconfirmed = active ~= nil and active.needsReload == true
+            self:ReceiveDrop(sequence, false, {}, "尚未載入技能配置，請重新開啟", true, unconfirmed, userId)
+            self:PushState(userId)
             return
         end
-        if sequence <= ticket.sequence then return end
-        local record = ticket.record
-        local active = self:ProfileOperation(record.profile)
-        if active ~= nil and active ~= ticket then
-            self:ReceiveDrop(sequence, "", "技能配置尚未確認，請重新載入", true, userId)
+        if sequence <= operation.sequence then return end
+        local record = operation.record
+        if active ~= nil and active ~= operation then
+            self:ReceiveDrop(sequence, false, {}, "技能配置尚未確認，請重新載入", true, true, userId)
             self:PushState(userId)
             return
         end
         if (_MatchFlow ~= nil and _MatchFlow:IsBusyForUser(userId))
             or (_FormationHandoff ~= nil and (_FormationHandoff:IsLocked(record.profile) or _FormationHandoff:IsLockedForUser(userId))) then
-            ticket.sequence = sequence
-            ticket.tail = -sequence
-            while #ticket.saves > (ticket.busy and 1 or 0) do table.remove(ticket.saves) end
+            local keep = operation.busy and 1 or 0
+            local dropped = {}
+            while #operation.saves > keep do
+                table.insert(dropped, 1, table.remove(operation.saves))
+            end
+            operation.sequence = sequence
+            operation.expectedPredecessor = dropped[1] ~= nil and dropped[1].sequence or sequence
+            operation.afterRollback = true
+            local reason = "配對或戰鬥進行中，取消完成或返回大廳後可變更技能配置"
+            for _, pendingEdit in ipairs(dropped) do
+                self:ReceiveDrop(pendingEdit.sequence, false, {}, reason, false, false, userId)
+            end
             log("[VRF][SkillLoadout] drop rejected user=" .. userId .. " reason=MATCH_LOCKED")
-            self:ReceiveDrop(sequence, "", "配對或戰鬥進行中，取消完成或返回大廳後可變更技能配置", false, userId)
+            self:ReceiveDrop(sequence, false, {}, reason, false, false, userId)
             return
         end
         ---@type PlayerSkillCatalog
         local catalog = self:ResolveCatalog(player)
         if not isvalid(catalog) or not catalog.IsLoaded or catalog:GetLibrary(userId) ~= record.library then
-            self:ReceiveDrop(sequence, "", "技能庫已更新，請重新載入", true, userId)
+            self:ReceiveDrop(sequence, false, {}, "技能庫已更新，請重新載入", true, operation.needsReload == true, userId)
             return
         end
-        if ticket.needsReload or predecessor ~= ticket.tail then
-            self:ReceiveDrop(sequence, "", "配置尚未確認，請重新載入", true, userId)
+        if operation.needsReload or predecessor ~= operation.expectedPredecessor or afterRollback ~= (operation.afterRollback == true) then
+            self:ReceiveDrop(sequence, false, {}, "配置尚未確認，請重新載入", true, operation.needsReload == true, userId)
             return
         end
-        ticket.sequence, ticket.tail = sequence, sequence
-        table.insert(ticket.saves, { sequence = sequence, id = skillId, destination = destination })
-        self._T.profileOperations[record.profile] = ticket
-        self:SaveNext(userId, ticket)
+        operation.sequence = sequence
+        operation.expectedPredecessor = sequence
+        operation.afterRollback = false
+        table.insert(operation.saves, { sequence = sequence, id = skillId, destination = destination })
+        self._T.profileOperations[record.profile] = operation
+        self:SaveNext(userId, operation)
     end
 
     @ExecSpace("ServerOnly")
-    method void FinishOperation(table ticket)
+    method void FinishOperation(table operation)
         -- Release only confirmed operations, then update any new connection waiting for this profile.
-        ticket.busy = false
-        if not ticket.needsReload then self._T.profileOperations[ticket.profile] = nil end
-        local watchers = ticket.watchers
-        ticket.watchers = {}
-        for userId, player in pairs(watchers) do
-            if self:LobbyPlayer(userId) == player then self:PushState(userId) end
+        operation.busy = false
+        if not operation.needsReload then
+            self:ClearOperation(operation)
+            return
         end
+        self:FlushWatchers(operation)
     end
 
     @ExecSpace("ServerOnly")
-    method void SaveNext(string userId, table ticket)
+    method void SaveNext(string userId, table operation)
         -- Run one CAS at a time. A failed write invalidates edits planned on top of it.
-        local edit = ticket.saves[1]
-        if ticket.busy or edit == nil then return end
-        ticket.busy = true
-        local record = ticket.record
+        local edit = operation.saves[1]
+        if operation.busy or edit == nil then return end
+        operation.busy = true
+        local record = operation.record
         self:ApplyFor(record, edit.id, edit.destination, function(ok, message, reload, unconfirmedRaw)
-            ticket.busy = false
-            ticket.needsReload, ticket.unconfirmedRaw = reload, unconfirmedRaw
+            operation.busy = false
+            operation.needsReload, operation.unconfirmedRaw = reload, unconfirmedRaw
+            operation.unconfirmedUntil = self:UnconfirmedDeadline(unconfirmedRaw)
             if ok then
-                table.remove(ticket.saves, 1)
+                table.remove(operation.saves, 1)
             else
-                ticket.saves = {}
-                -- Negative predecessor means the client received the failure and replanned from confirmed slots.
-                ticket.tail = -edit.sequence
+                operation.saves = {}
+                operation.expectedPredecessor = edit.sequence
+                operation.afterRollback = true
             end
-            local more = #ticket.saves > 0
-            if not more then self:FinishOperation(ticket) end
+            local more = #operation.saves > 0
+            if not more then self:FinishOperation(operation) end
             log("[VRF][SkillLoadout] save confirmed=" .. tostring(ok) .. " awaitingReload=" .. tostring(reload) .. " destination=" .. tostring(edit.destination))
-            if self._T.sessions[userId] == ticket and isvalid(ticket.player) and _UserService:GetUserEntityByUserId(userId) == ticket.player then
-                self:ReceiveDrop(edit.sequence, ok and self:Encode(record.slots) or "", message, reload, userId)
+            if self._T.sessions[userId] == operation and isvalid(operation.player) and _UserService:GetUserEntityByUserId(userId) == operation.player then
+                local replySlots = ok and { record.slots[1], record.slots[2], record.slots[3], record.slots[4] } or {}
+                self:ReceiveDrop(edit.sequence, ok, replySlots, message, reload, operation.needsReload == true, userId)
                 self:PushState(userId)
             end
-            if more then self:SaveNext(userId, ticket) end
+            if more then self:SaveNext(userId, operation) end
         end)
     end
 
     @ExecSpace("ServerOnly")
     method void PushState(string userId)
         -- Push readiness and remember which live clients need a later update.
-        local player = self:LobbyPlayer(userId)
+        local player = self:EditablePlayer(userId)
         if not isvalid(player) then return end
         local active = self:ProfileOperation(player.PlayerComponent.ProfileCode)
-        if active ~= nil and (active.busy or #active.saves > 0) then active.watchers[userId] = player end
-        self:ReceiveState(self:LobbyBlockState(userId), userId)
+        if active ~= nil and (active.busy or #active.saves > 0 or active.needsReload) then active.watchers[userId] = player end
+        self:ReceiveState(self:SkillBlockState(userId), userId)
     end
 
     @ExecSpace("Server")
@@ -397,15 +445,15 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("Client")
-    method void ReceiveOpen(integer sequence, string slots, string definitions, string message)
+    method void ReceiveOpen(integer sequence, boolean ok, table slots, table definitions, string message)
         -- Forward the private snapshot to the local presentation.
-        _PlayerSkillManagement:ReceiveOpen(sequence, slots, definitions, message)
+        _PlayerSkillManagement:ReceiveOpen(sequence, ok, slots, definitions, message)
     end
 
     @ExecSpace("Client")
-    method void ReceiveDrop(integer sequence, string slots, string message, boolean reload)
-        -- Empty wire means failure, not an empty loadout.
-        _PlayerSkillManagement:ReceiveDrop(sequence, slots, message, reload)
+    method void ReceiveDrop(integer sequence, boolean ok, table slots, string message, boolean needsReload, boolean unconfirmed)
+        -- Forward explicit confirmation status, slots, reload need, and server unconfirmed status separately.
+        _PlayerSkillManagement:ReceiveDrop(sequence, ok, slots, message, needsReload, unconfirmed)
     end
 
     @ExecSpace("ServerOnly")

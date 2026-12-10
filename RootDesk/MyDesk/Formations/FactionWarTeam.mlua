@@ -107,7 +107,8 @@ script FactionWarTeam extends Logic
         -- Show the preview at once, ask the server which team stands for this player, and make sure the client has its own saved team.
         local player = _UserService.LocalPlayer
         local overlay = _EntityService:GetEntityByPath("/ui/FactionWarGroup/TeamPreview")
-        if self._T.open == true or not isvalid(overlay) or not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) or _FormationLobby:IsTownPanelOpen() or (_PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()) then return end
+        local skillOpen = _PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()
+        if self._T.open == true or not isvalid(overlay) or not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) or _FormationLobby:IsTownPanelOpen() or skillOpen then return end
         self._T.open = true
         self._T.reply = nil
         self._T.key = ""
@@ -133,7 +134,8 @@ script FactionWarTeam extends Logic
     method void Sync(string map)
         -- Called every frame by the town UI: the button follows the town, the open preview follows the answer and the queue state.
         local button = _EntityService:GetEntityByPath("/ui/FactionWarGroup/TeamButton")
-        local available = _FactionWar:IsTown(map) and not _FormationLobby:IsTownPanelOpen() and not (_PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen())
+        local skillOpen = _PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()
+        local available = _FactionWar:IsTown(map) and not _FormationLobby:IsTownPanelOpen() and not skillOpen
         if isvalid(button) and button.Enable ~= available then button:SetEnable(available) end
         if self._T.open ~= true then return end
         if not available then

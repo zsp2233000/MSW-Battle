@@ -138,21 +138,24 @@ script TestBattleRoom extends Component
                 local result = mem:GetVariableAndWait(key)
                 if result ~= nil and result.Code == SharedMemoryResultCode.OK and result.Info ~= nil and result.Info.Value ~= "" then
                     local data = _HttpService:JSONDecode(result.Info.Value)
-                    local skillLoadout = data ~= nil and data.skillLoadout ~= nil and _PlayerSkillLoadout:Decode(data.skillLoadout) or nil
-                    local validLoadout = data ~= nil and (data.skillLoadout == nil or skillLoadout ~= nil)
-                    if type(data) == "table" and validLoadout
-                        and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
-                        and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
-                        and type(data.originMap) == "string" and data.originMap ~= "" then
-                        return {
-                            sessionId = data.sessionId or "",
-                            roomKey = data.roomKey or roomKey,
-                            ownerUserId = data.ownerUserId,
-                            ownerProfile = data.ownerProfile,
-                            originMap = data.originMap,
-                            originRoomKey = data.originRoomKey or "",
-                            skillLoadout = skillLoadout,
-                        }
+                    if type(data) == "table" then
+                        local hasSkill = data.skillLoadout ~= nil
+                        local skillLoadout = hasSkill and type(data.skillLoadout) == "string" and _SkillWireCodec:DecodeLoadout(data.skillLoadout) or nil
+                        local validLoadout = not hasSkill or skillLoadout ~= nil
+                        if validLoadout
+                            and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
+                            and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
+                            and type(data.originMap) == "string" and data.originMap ~= "" then
+                            return {
+                                sessionId = data.sessionId or "",
+                                roomKey = data.roomKey or roomKey,
+                                ownerUserId = data.ownerUserId,
+                                ownerProfile = data.ownerProfile,
+                                originMap = data.originMap,
+                                originRoomKey = data.originRoomKey or "",
+                                skillLoadout = skillLoadout,
+                            }
+                        end
                     end
                 end
             end

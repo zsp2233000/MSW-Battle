@@ -97,7 +97,7 @@
             {
               "@type": "MOD.Core.UIGroupComponent",
               "DefaultShow": true,
-              "GroupOrder": 6,
+              "GroupOrder": 13,
               "GroupType": 1,
               "Enable": true
             },
@@ -106,257 +106,6 @@
               "BlocksRaycasts": true,
               "GroupAlpha": 1,
               "Interactable": true,
-              "Enable": true
-            }
-          ],
-          "@version": 1
-        }
-      },
-      {
-        "id": "cefc8677-48d5-4e43-8727-583e9b79a7ac",
-        "path": "/ui/SkillManagementGroup/TownOpen",
-        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent,MOD.Core.ButtonComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.UITouchReceiveComponent",
-        "jsonString": {
-          "name": "TownOpen",
-          "path": "/ui/SkillManagementGroup/TownOpen",
-          "nameEditable": true,
-          "enable": false,
-          "visible": true,
-          "localize": true,
-          "displayOrder": 1,
-          "pathConstraints": "///",
-          "revision": 0,
-          "origin": {
-            "type": "Model",
-            "entry_id": "UIButton",
-            "sub_entity_id": null,
-            "root_entity_id": null,
-            "replaced_model_id": null
-          },
-          "modelId": "uibutton",
-          "@components": [
-            {
-              "@type": "MOD.Core.UITransformComponent",
-              "ActivePlatform": 255,
-              "AlignmentOption": 5,
-              "AnchorsMax": {
-                "x": 1,
-                "y": 1
-              },
-              "AnchorsMin": {
-                "x": 1,
-                "y": 1
-              },
-              "MobileOnly": false,
-              "OffsetMax": {
-                "x": -24,
-                "y": -254
-              },
-              "OffsetMin": {
-                "x": -234,
-                "y": -342
-              },
-              "Pivot": {
-                "x": 1,
-                "y": 1
-              },
-              "RectSize": {
-                "x": 210,
-                "y": 88
-              },
-              "UIMode": 1,
-              "UIScale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
-              },
-              "UIVersion": 2,
-              "anchoredPosition": {
-                "x": -24,
-                "y": -254
-              },
-              "Position": {
-                "x": 0,
-                "y": 0,
-                "z": 0
-              },
-              "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
-              },
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.SpriteGUIRendererComponent",
-              "AnimClipPlayType": 0,
-              "EndFrameIndex": 2147483647,
-              "ImageRUID": {
-                "DataId": "9505617fb63c447c8ff9c15c18d88064"
-              },
-              "IgnoreMapLayerCheck": false,
-              "LocalPosition": {
-                "x": 0,
-                "y": 0
-              },
-              "LocalScale": {
-                "x": 1,
-                "y": 1
-              },
-              "MaterialId": "",
-              "OrderInLayer": 0,
-              "OverrideSorting": false,
-              "PlayRate": 1,
-              "PreserveSprite": 0,
-              "SortingLayer": "UI",
-              "StartFrameIndex": 0,
-              "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
-              },
-              "DropShadow": false,
-              "DropShadowAngle": 120,
-              "DropShadowColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 0.72
-              },
-              "DropShadowDistance": 3,
-              "FillAmount": 1,
-              "FillCenter": true,
-              "FillClockWise": true,
-              "FillMethod": 0,
-              "FillOrigin": 0,
-              "FlipX": false,
-              "FlipY": false,
-              "FrameColumn": 1,
-              "FrameRate": 0,
-              "FrameRow": 1,
-              "Outline": false,
-              "OutlineColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 1
-              },
-              "OutlineWidth": 3,
-              "RaycastTarget": true,
-              "Type": 1,
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.ButtonComponent",
-              "Colors": {
-                "NormalColor": {
-                  "r": 1,
-                  "g": 1,
-                  "b": 1,
-                  "a": 1
-                },
-                "HighlightedColor": {
-                  "r": 0.9607843,
-                  "g": 0.9607843,
-                  "b": 0.9607843,
-                  "a": 1
-                },
-                "PressedColor": {
-                  "r": 0.784313738,
-                  "g": 0.784313738,
-                  "b": 0.784313738,
-                  "a": 1
-                },
-                "SelectedColor": {
-                  "r": 0.9607843,
-                  "g": 0.9607843,
-                  "b": 0.9607843,
-                  "a": 1
-                },
-                "DisabledColor": {
-                  "r": 0.784313738,
-                  "g": 0.784313738,
-                  "b": 0.784313738,
-                  "a": 0.5019608
-                },
-                "ColorMultiplier": 1,
-                "FadeDuration": 0.1
-              },
-              "IgnoreMapLayerCheck": false,
-              "ImageRUIDs": {
-                "HighlightedSprite": {
-                  "DataId": "398dfdb46d534ea2a2373e4f5d29ae2a"
-                },
-                "PressedSprite": {
-                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
-                },
-                "SelectedSprite": {
-                  "DataId": "9505617fb63c447c8ff9c15c18d88064"
-                },
-                "DisabledSprite": {
-                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
-                }
-              },
-              "KeyCode": 0,
-              "OrderInLayer": 0,
-              "OverrideSorting": false,
-              "SortingLayer": "UI",
-              "Transition": 2,
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
-              "ConstraintX": 100,
-              "ConstraintY": 100,
-              "FaceDilate": 0.2,
-              "Font": "Default",
-              "FontColor": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
-              },
-              "FontSize": 26,
-              "FontStyle": 1,
-              "HorizontalAlignment": 2,
-              "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
-              "OrderInLayer": 0,
-              "OutlineColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 0.7
-              },
-              "OutlineWidth": 0.2,
-              "Overflow": 0,
-              "OverrideSorting": false,
-              "Padding": {
-                "left": 0,
-                "right": 0,
-                "top": 0,
-                "bottom": 0
-              },
-              "SizeFit": false,
-              "SortingLayer": "UI",
-              "Text": "技能管理",
-              "Underlay": false,
-              "UseConstraintX": false,
-              "UseConstraintY": false,
-              "VerticalAlignment": 512,
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.UITouchReceiveComponent",
               "Enable": true
             }
           ],
@@ -374,7 +123,7 @@
           "enable": false,
           "visible": true,
           "localize": true,
-          "displayOrder": 2,
+          "displayOrder": 0,
           "pathConstraints": "///",
           "revision": 0,
           "origin": {
@@ -389,23 +138,23 @@
             {
               "@type": "MOD.Core.UITransformComponent",
               "ActivePlatform": 255,
-              "AlignmentOption": 0,
+              "AlignmentOption": 15,
               "AnchorsMax": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 1,
+                "y": 1
               },
               "AnchorsMin": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 0,
+                "y": 0
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 960,
-                "y": 540
+                "x": 0,
+                "y": 0
               },
               "OffsetMin": {
-                "x": -960,
-                "y": -540
+                "x": 0,
+                "y": 0
               },
               "Pivot": {
                 "x": 0.5,
@@ -553,10 +302,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.06666666666666667,
-                "g": 0.054901960784313725,
-                "b": 0.07450980392156863,
-                "a": 0.72
+                "r": 0,
+                "g": 0,
+                "b": 0,
+                "a": 0.55
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -586,7 +335,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": true,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -702,10 +451,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.18823529411764706,
-                "g": 0.1450980392156863,
-                "b": 0.12156862745098039,
-                "a": 1
+                "r": 0.12156862745098039,
+                "g": 0.07450980392156863,
+                "b": 0.0392156862745098,
+                "a": 0.95
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -735,7 +484,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -743,12 +492,12 @@
         }
       },
       {
-        "id": "aef95ade-5081-4499-99c5-5970284c34f6",
-        "path": "/ui/SkillManagementGroup/Overlay/Window/Title",
-        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent,MOD.Core.TextGUIRendererComponent",
+        "id": "fafb192f-836b-41a8-8629-3fe0ba3673a5",
+        "path": "/ui/SkillManagementGroup/Overlay/Window/Frame",
+        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent",
         "jsonString": {
-          "name": "Title",
-          "path": "/ui/SkillManagementGroup/Overlay/Window/Title",
+          "name": "Frame",
+          "path": "/ui/SkillManagementGroup/Overlay/Window/Frame",
           "nameEditable": true,
           "enable": true,
           "visible": true,
@@ -758,41 +507,41 @@
           "revision": 0,
           "origin": {
             "type": "Model",
-            "entry_id": "UITextGUIRenderer",
+            "entry_id": "UISprite",
             "sub_entity_id": null,
             "root_entity_id": null,
             "replaced_model_id": null
           },
-          "modelId": "uitextguirenderer",
+          "modelId": "uisprite",
           "@components": [
             {
               "@type": "MOD.Core.UITransformComponent",
               "ActivePlatform": 255,
-              "AlignmentOption": 0,
+              "AlignmentOption": 15,
               "AnchorsMax": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 1,
+                "y": 1
               },
               "AnchorsMin": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 0,
+                "y": 0
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": -110,
-                "y": 366
+                "x": 0,
+                "y": 0
               },
               "OffsetMin": {
-                "x": -530,
-                "y": 308
+                "x": 0,
+                "y": 0
               },
               "Pivot": {
                 "x": 0.5,
                 "y": 0.5
               },
               "RectSize": {
-                "x": 420,
-                "y": 58
+                "x": 100,
+                "y": 100
               },
               "UIMode": 1,
               "UIScale": {
@@ -802,8 +551,8 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": -320,
-                "y": 337
+                "x": 0,
+                "y": 0
               },
               "Position": {
                 "x": 0,
@@ -828,7 +577,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ac319875b43f40ea86a069c468a1a26e"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -847,10 +596,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -862,7 +611,7 @@
               },
               "DropShadowDistance": 3,
               "FillAmount": 1,
-              "FillCenter": true,
+              "FillCenter": false,
               "FillClockWise": true,
               "FillMethod": 0,
               "FillOrigin": 0,
@@ -880,66 +629,20 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
-            },
-            {
-              "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
-              "ConstraintX": 100,
-              "ConstraintY": 100,
-              "FaceDilate": 0,
-              "Font": "Default",
-              "FontColor": {
-                "r": 0.9607843137254902,
-                "g": 0.9215686274509803,
-                "b": 0.8549019607843137,
-                "a": 1
-              },
-              "FontSize": 42,
-              "FontStyle": 1,
-              "HorizontalAlignment": 1,
-              "IgnoreMapLayerCheck": false,
-              "MaxSize": 54,
-              "MinSize": 10,
-              "OrderInLayer": 0,
-              "OutlineColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 1
-              },
-              "OutlineWidth": 0,
-              "Overflow": 0,
-              "OverrideSorting": false,
-              "Padding": {
-                "left": 0,
-                "right": 0,
-                "top": 0,
-                "bottom": 0
-              },
-              "SizeFit": false,
-              "SortingLayer": "UI",
-              "Text": "技能管理",
-              "Underlay": false,
-              "UseConstraintX": false,
-              "UseConstraintY": false,
-              "VerticalAlignment": 512,
-              "Enable": true,
-              "RaycastTarget": false,
-              "IsRichText": false
             }
           ],
           "@version": 1
         }
       },
       {
-        "id": "ea826802-6032-485b-8c1f-b710fa4a2ee0",
-        "path": "/ui/SkillManagementGroup/Overlay/Window/Handbook",
+        "id": "aef95ade-5081-4499-99c5-5970284c34f6",
+        "path": "/ui/SkillManagementGroup/Overlay/Window/Title",
         "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent,MOD.Core.TextGUIRendererComponent",
         "jsonString": {
-          "name": "Handbook",
-          "path": "/ui/SkillManagementGroup/Overlay/Window/Handbook",
+          "name": "Title",
+          "path": "/ui/SkillManagementGroup/Overlay/Window/Title",
           "nameEditable": true,
           "enable": true,
           "visible": true,
@@ -970,20 +673,20 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 372,
-                "y": 299
+                "x": 210,
+                "y": 361
               },
               "OffsetMin": {
-                "x": -588,
-                "y": 257
+                "x": -210,
+                "y": 303
               },
               "Pivot": {
                 "x": 0.5,
                 "y": 0.5
               },
               "RectSize": {
-                "x": 960,
-                "y": 42
+                "x": 420,
+                "y": 58
               },
               "UIMode": 1,
               "UIScale": {
@@ -993,8 +696,8 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": -108,
-                "y": 278
+                "x": 0,
+                "y": 332
               },
               "Position": {
                 "x": 0,
@@ -1079,28 +782,28 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9607843137254902,
-                "g": 0.9215686274509803,
-                "b": 0.8549019607843137,
+                "r": 1,
+                "g": 1,
+                "b": 1,
                 "a": 1
               },
-              "FontSize": 21,
-              "FontStyle": 0,
-              "HorizontalAlignment": 1,
+              "FontSize": 40,
+              "FontStyle": 1,
+              "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
+              "MaxSize": 52,
               "MinSize": 10,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -1111,7 +814,7 @@
               },
               "SizeFit": false,
               "SortingLayer": "UI",
-              "Text": "拖入鍵位裝備；被換下的技能可點另一格放入，或按右鍵／Esc 取消。拖回技能庫可卸下。",
+              "Text": "技能管理",
               "Underlay": false,
               "UseConstraintX": false,
               "UseConstraintY": false,
@@ -1150,31 +853,31 @@
             {
               "@type": "MOD.Core.UITransformComponent",
               "ActivePlatform": 255,
-              "AlignmentOption": 0,
+              "AlignmentOption": 5,
               "AnchorsMax": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 1,
+                "y": 1
               },
               "AnchorsMin": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 1,
+                "y": 1
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 564,
-                "y": 374
+                "x": -16,
+                "y": -12
               },
               "OffsetMin": {
-                "x": 416,
-                "y": 286
+                "x": -104,
+                "y": -108
               },
               "Pivot": {
-                "x": 0.5,
-                "y": 0.5
+                "x": 1,
+                "y": 1
               },
               "RectSize": {
-                "x": 148,
-                "y": 88
+                "x": 88,
+                "y": 96
               },
               "UIMode": 1,
               "UIScale": {
@@ -1184,8 +887,8 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 490,
-                "y": 330
+                "x": -16,
+                "y": -12
               },
               "Position": {
                 "x": 0,
@@ -1210,7 +913,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
+                "DataId": "e01ef74a1ecf444bbb013c4313a8d0a9"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -1229,9 +932,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.5019607843137255,
-                "g": 0.3137254901960784,
-                "b": 0.21176470588235294,
+                "r": 1,
+                "g": 1,
+                "b": 1,
                 "a": 1
               },
               "DropShadow": false,
@@ -1303,16 +1006,24 @@
               },
               "IgnoreMapLayerCheck": false,
               "ImageRUIDs": {
-                "HighlightedSprite": null,
-                "PressedSprite": null,
-                "SelectedSprite": null,
-                "DisabledSprite": null
+                "HighlightedSprite": {
+                  "DataId": "f24a6333e4df404795e922ec2966e997"
+                },
+                "PressedSprite": {
+                  "DataId": "5952570d481245a9a4fbe562f3c030c5"
+                },
+                "SelectedSprite": {
+                  "DataId": "e01ef74a1ecf444bbb013c4313a8d0a9"
+                },
+                "DisabledSprite": {
+                  "DataId": "5952570d481245a9a4fbe562f3c030c5"
+                }
               },
               "KeyCode": 0,
               "OrderInLayer": 0,
               "OverrideSorting": false,
               "SortingLayer": "UI",
-              "Transition": 1,
+              "Transition": 2,
               "Enable": true
             },
             {
@@ -1320,7 +1031,7 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 1,
@@ -1328,7 +1039,7 @@
                 "b": 1,
                 "a": 1
               },
-              "FontSize": 28,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
@@ -1339,9 +1050,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -1352,7 +1063,7 @@
               },
               "SizeFit": false,
               "SortingLayer": "UI",
-              "Text": "關閉",
+              "Text": "",
               "Underlay": false,
               "UseConstraintX": false,
               "UseConstraintY": false,
@@ -1472,9 +1183,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.11764705882352941,
-                "g": 0.09803921568627451,
-                "b": 0.09019607843137255,
+                "r": 0.10588235294117647,
+                "g": 0.06666666666666667,
+                "b": 0.043137254901960784,
                 "a": 1
               },
               "DropShadow": false,
@@ -1505,7 +1216,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -1658,12 +1369,12 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9607843137254902,
-                "g": 0.9215686274509803,
-                "b": 0.8549019607843137,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
               "FontSize": 29,
@@ -1677,9 +1388,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -1740,11 +1451,11 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 269,
+                "x": 282,
                 "y": 264
               },
               "OffsetMin": {
-                "x": 69,
+                "x": 82,
                 "y": 226
               },
               "Pivot": {
@@ -1763,7 +1474,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 169,
+                "x": 182,
                 "y": 245
               },
               "Position": {
@@ -1849,12 +1560,12 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9607843137254902,
-                "g": 0.9215686274509803,
-                "b": 0.8549019607843137,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
               "FontSize": 29,
@@ -1868,9 +1579,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -1999,9 +1710,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.27450980392156865,
-                "g": 0.2235294117647059,
-                "b": 0.1803921568627451,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -2032,7 +1743,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -2327,10 +2038,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -2342,16 +2053,16 @@
               "FontStyle": 1,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 26,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -2413,11 +2124,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 257.5,
-                "y": -4
+                "y": -3
               },
               "OffsetMin": {
                 "x": -187.5,
-                "y": -38
+                "y": -39
               },
               "Pivot": {
                 "x": 0.5,
@@ -2425,7 +2136,7 @@
               },
               "RectSize": {
                 "x": 445,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -2518,32 +2229,32 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9019607843137255,
-                "g": 0.803921568627451,
-                "b": 0.6980392156862745,
+                "r": 0.8627450980392157,
+                "g": 0.792156862745098,
+                "b": 0.7098039215686275,
                 "a": 1
               },
-              "FontSize": 22,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -2604,11 +2315,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 274,
-                "y": 38
+                "y": 39
               },
               "OffsetMin": {
                 "x": 168,
-                "y": 4
+                "y": 3
               },
               "Pivot": {
                 "x": 0.5,
@@ -2616,7 +2327,7 @@
               },
               "RectSize": {
                 "x": 106,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -2652,7 +2363,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -2671,10 +2382,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -2704,37 +2415,37 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
-              "FontSize": 22,
-              "FontStyle": 0,
+              "FontSize": 24,
+              "FontStyle": 1,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -2862,9 +2573,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.3137254901960784,
-                "g": 0.23529411764705882,
-                "b": 0.19215686274509805,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -2895,7 +2606,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -2988,7 +2699,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -3007,10 +2718,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -3040,7 +2751,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -3048,12 +2759,12 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
               "FontSize": 40,
@@ -3067,9 +2778,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -3381,10 +3092,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -3396,16 +3107,16 @@
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 27,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -3534,9 +3245,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.27450980392156865,
-                "g": 0.2235294117647059,
-                "b": 0.1803921568627451,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -3567,7 +3278,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -3862,10 +3573,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -3877,16 +3588,16 @@
               "FontStyle": 1,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 26,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -3948,11 +3659,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 257.5,
-                "y": -4
+                "y": -3
               },
               "OffsetMin": {
                 "x": -187.5,
-                "y": -38
+                "y": -39
               },
               "Pivot": {
                 "x": 0.5,
@@ -3960,7 +3671,7 @@
               },
               "RectSize": {
                 "x": 445,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -4053,32 +3764,32 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9019607843137255,
-                "g": 0.803921568627451,
-                "b": 0.6980392156862745,
+                "r": 0.8627450980392157,
+                "g": 0.792156862745098,
+                "b": 0.7098039215686275,
                 "a": 1
               },
-              "FontSize": 22,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -4139,11 +3850,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 274,
-                "y": 38
+                "y": 39
               },
               "OffsetMin": {
                 "x": 168,
-                "y": 4
+                "y": 3
               },
               "Pivot": {
                 "x": 0.5,
@@ -4151,7 +3862,7 @@
               },
               "RectSize": {
                 "x": 106,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -4187,7 +3898,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -4206,10 +3917,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -4239,37 +3950,37 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
-              "FontSize": 22,
-              "FontStyle": 0,
+              "FontSize": 24,
+              "FontStyle": 1,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -4397,9 +4108,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.3137254901960784,
-                "g": 0.23529411764705882,
-                "b": 0.19215686274509805,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -4430,7 +4141,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -4523,7 +4234,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -4542,10 +4253,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -4575,7 +4286,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -4583,12 +4294,12 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
               "FontSize": 40,
@@ -4602,9 +4313,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -4916,10 +4627,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -4931,16 +4642,16 @@
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 27,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -5069,9 +4780,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.27450980392156865,
-                "g": 0.2235294117647059,
-                "b": 0.1803921568627451,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -5102,7 +4813,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -5397,10 +5108,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -5412,16 +5123,16 @@
               "FontStyle": 1,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 26,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -5483,11 +5194,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 257.5,
-                "y": -4
+                "y": -3
               },
               "OffsetMin": {
                 "x": -187.5,
-                "y": -38
+                "y": -39
               },
               "Pivot": {
                 "x": 0.5,
@@ -5495,7 +5206,7 @@
               },
               "RectSize": {
                 "x": 445,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -5588,32 +5299,32 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9019607843137255,
-                "g": 0.803921568627451,
-                "b": 0.6980392156862745,
+                "r": 0.8627450980392157,
+                "g": 0.792156862745098,
+                "b": 0.7098039215686275,
                 "a": 1
               },
-              "FontSize": 22,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -5674,11 +5385,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 274,
-                "y": 38
+                "y": 39
               },
               "OffsetMin": {
                 "x": 168,
-                "y": 4
+                "y": 3
               },
               "Pivot": {
                 "x": 0.5,
@@ -5686,7 +5397,7 @@
               },
               "RectSize": {
                 "x": 106,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -5722,7 +5433,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -5741,10 +5452,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -5774,37 +5485,37 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
-              "FontSize": 22,
-              "FontStyle": 0,
+              "FontSize": 24,
+              "FontStyle": 1,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -5932,9 +5643,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.3137254901960784,
-                "g": 0.23529411764705882,
-                "b": 0.19215686274509805,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -5965,7 +5676,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -6058,7 +5769,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -6077,10 +5788,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -6110,7 +5821,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -6118,12 +5829,12 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
               "FontSize": 40,
@@ -6137,9 +5848,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -6451,10 +6162,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -6466,16 +6177,16 @@
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 27,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -6604,9 +6315,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.27450980392156865,
-                "g": 0.2235294117647059,
-                "b": 0.1803921568627451,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -6637,7 +6348,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -6932,10 +6643,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -6947,16 +6658,16 @@
               "FontStyle": 1,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 26,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -7018,11 +6729,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 257.5,
-                "y": -4
+                "y": -3
               },
               "OffsetMin": {
                 "x": -187.5,
-                "y": -38
+                "y": -39
               },
               "Pivot": {
                 "x": 0.5,
@@ -7030,7 +6741,7 @@
               },
               "RectSize": {
                 "x": 445,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -7123,32 +6834,32 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9019607843137255,
-                "g": 0.803921568627451,
-                "b": 0.6980392156862745,
+                "r": 0.8627450980392157,
+                "g": 0.792156862745098,
+                "b": 0.7098039215686275,
                 "a": 1
               },
-              "FontSize": 22,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -7209,11 +6920,11 @@
               "MobileOnly": false,
               "OffsetMax": {
                 "x": 274,
-                "y": 38
+                "y": 39
               },
               "OffsetMin": {
                 "x": 168,
-                "y": 4
+                "y": 3
               },
               "Pivot": {
                 "x": 0.5,
@@ -7221,7 +6932,7 @@
               },
               "RectSize": {
                 "x": 106,
-                "y": 34
+                "y": 36
               },
               "UIMode": 1,
               "UIScale": {
@@ -7257,7 +6968,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -7276,10 +6987,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -7309,37 +7020,37 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
-              "FontSize": 22,
-              "FontStyle": 0,
+              "FontSize": 24,
+              "FontStyle": 1,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -7467,9 +7178,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.3137254901960784,
-                "g": 0.23529411764705882,
-                "b": 0.19215686274509805,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -7500,7 +7211,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             }
           ],
@@ -7593,7 +7304,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": ""
+                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -7612,10 +7323,10 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.10196078431372549,
-                "g": 0.10196078431372549,
-                "b": 0.10196078431372549,
-                "a": 0
+                "r": 0.1411764705882353,
+                "g": 0.09019607843137255,
+                "b": 0.054901960784313725,
+                "a": 1
               },
               "DropShadow": false,
               "DropShadowAngle": 120,
@@ -7645,7 +7356,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -7653,12 +7364,12 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
               "FontSize": 40,
@@ -7672,9 +7383,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -7986,10 +7697,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -8001,16 +7712,16 @@
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 27,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
@@ -8120,7 +7831,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
+                "DataId": "9505617fb63c447c8ff9c15c18d88064"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -8139,9 +7850,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.5019607843137255,
-                "g": 0.3137254901960784,
-                "b": 0.21176470588235294,
+                "r": 1,
+                "g": 1,
+                "b": 1,
                 "a": 1
               },
               "DropShadow": false,
@@ -8172,7 +7883,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": true,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -8213,16 +7924,24 @@
               },
               "IgnoreMapLayerCheck": false,
               "ImageRUIDs": {
-                "HighlightedSprite": null,
-                "PressedSprite": null,
-                "SelectedSprite": null,
-                "DisabledSprite": null
+                "HighlightedSprite": {
+                  "DataId": "398dfdb46d534ea2a2373e4f5d29ae2a"
+                },
+                "PressedSprite": {
+                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
+                },
+                "SelectedSprite": {
+                  "DataId": "9505617fb63c447c8ff9c15c18d88064"
+                },
+                "DisabledSprite": {
+                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
+                }
               },
               "KeyCode": 0,
               "OrderInLayer": 0,
               "OverrideSorting": false,
               "SortingLayer": "UI",
-              "Transition": 1,
+              "Transition": 2,
               "Enable": true
             },
             {
@@ -8230,7 +7949,7 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 1,
@@ -8238,7 +7957,7 @@
                 "b": 1,
                 "a": 1
               },
-              "FontSize": 28,
+              "FontSize": 26,
               "FontStyle": 0,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
@@ -8249,9 +7968,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -8363,7 +8082,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
+                "DataId": "9505617fb63c447c8ff9c15c18d88064"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -8382,9 +8101,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.5019607843137255,
-                "g": 0.3137254901960784,
-                "b": 0.21176470588235294,
+                "r": 1,
+                "g": 1,
+                "b": 1,
                 "a": 1
               },
               "DropShadow": false,
@@ -8415,7 +8134,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": true,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -8456,16 +8175,24 @@
               },
               "IgnoreMapLayerCheck": false,
               "ImageRUIDs": {
-                "HighlightedSprite": null,
-                "PressedSprite": null,
-                "SelectedSprite": null,
-                "DisabledSprite": null
+                "HighlightedSprite": {
+                  "DataId": "398dfdb46d534ea2a2373e4f5d29ae2a"
+                },
+                "PressedSprite": {
+                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
+                },
+                "SelectedSprite": {
+                  "DataId": "9505617fb63c447c8ff9c15c18d88064"
+                },
+                "DisabledSprite": {
+                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
+                }
               },
               "KeyCode": 0,
               "OrderInLayer": 0,
               "OverrideSorting": false,
               "SortingLayer": "UI",
-              "Transition": 1,
+              "Transition": 2,
               "Enable": true
             },
             {
@@ -8473,7 +8200,7 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 1,
@@ -8481,7 +8208,7 @@
                 "b": 1,
                 "a": 1
               },
-              "FontSize": 28,
+              "FontSize": 26,
               "FontStyle": 0,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
@@ -8492,9 +8219,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -8663,32 +8390,32 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9607843137254902,
-                "g": 0.9215686274509803,
-                "b": 0.8549019607843137,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
-              "FontSize": 20,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -8748,7 +8475,7 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 390,
+                "x": 380,
                 "y": -255
               },
               "OffsetMin": {
@@ -8760,7 +8487,7 @@
                 "y": 0.5
               },
               "RectSize": {
-                "x": 480,
+                "x": 470,
                 "y": 76
               },
               "UIMode": 1,
@@ -8771,7 +8498,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 150,
+                "x": 145,
                 "y": -293
               },
               "Position": {
@@ -8854,32 +8581,32 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
-                "r": 0.9529411764705882,
-                "g": 0.7686274509803922,
-                "b": 0.4627450980392157,
+                "r": 0.9333333333333333,
+                "g": 0.7803921568627451,
+                "b": 0.5607843137254902,
                 "a": 1
               },
-              "FontSize": 23,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
-              "Overflow": 0,
+              "OutlineWidth": 0.2,
+              "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {
                 "left": 0,
@@ -8988,7 +8715,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": "ef00ddac2b234ce1bc205b6a8e011956"
+                "DataId": "9505617fb63c447c8ff9c15c18d88064"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -9007,9 +8734,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.5019607843137255,
-                "g": 0.3137254901960784,
-                "b": 0.21176470588235294,
+                "r": 1,
+                "g": 1,
+                "b": 1,
                 "a": 1
               },
               "DropShadow": false,
@@ -9040,7 +8767,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": true,
-              "Type": 0,
+              "Type": 1,
               "Enable": true
             },
             {
@@ -9081,16 +8808,24 @@
               },
               "IgnoreMapLayerCheck": false,
               "ImageRUIDs": {
-                "HighlightedSprite": null,
-                "PressedSprite": null,
-                "SelectedSprite": null,
-                "DisabledSprite": null
+                "HighlightedSprite": {
+                  "DataId": "398dfdb46d534ea2a2373e4f5d29ae2a"
+                },
+                "PressedSprite": {
+                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
+                },
+                "SelectedSprite": {
+                  "DataId": "9505617fb63c447c8ff9c15c18d88064"
+                },
+                "DisabledSprite": {
+                  "DataId": "1016088c7aca43c78cdd06c01645ab1b"
+                }
               },
               "KeyCode": 0,
               "OrderInLayer": 0,
               "OverrideSorting": false,
               "SortingLayer": "UI",
-              "Transition": 1,
+              "Transition": 2,
               "Enable": true
             },
             {
@@ -9098,7 +8833,7 @@
               "BestFit": false,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 1,
@@ -9106,7 +8841,7 @@
                 "b": 1,
                 "a": 1
               },
-              "FontSize": 28,
+              "FontSize": 26,
               "FontStyle": 0,
               "HorizontalAlignment": 2,
               "IgnoreMapLayerCheck": false,
@@ -9117,9 +8852,9 @@
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
@@ -9250,9 +8985,9 @@
               "SortingLayer": "UI",
               "StartFrameIndex": 0,
               "Color": {
-                "r": 0.5019607843137255,
-                "g": 0.3137254901960784,
-                "b": 0.21176470588235294,
+                "r": 0.26666666666666666,
+                "g": 0.1803921568627451,
+                "b": 0.11764705882352941,
                 "a": 1
               },
               "DropShadow": false,
@@ -9283,250 +9018,7 @@
               },
               "OutlineWidth": 3,
               "RaycastTarget": false,
-              "Type": 0,
-              "Enable": true
-            }
-          ],
-          "@version": 1
-        }
-      },
-      {
-        "id": "78b89eb4-d6d1-4937-b39a-3f38434fc1c0",
-        "path": "/ui/SkillManagementGroup/Open",
-        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent,MOD.Core.ButtonComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.UITouchReceiveComponent",
-        "jsonString": {
-          "name": "Open",
-          "path": "/ui/SkillManagementGroup/Open",
-          "nameEditable": true,
-          "enable": false,
-          "visible": true,
-          "localize": true,
-          "displayOrder": 0,
-          "pathConstraints": "///",
-          "revision": 0,
-          "origin": {
-            "type": "Model",
-            "entry_id": "UIButton",
-            "sub_entity_id": null,
-            "root_entity_id": null,
-            "replaced_model_id": null
-          },
-          "modelId": "uibutton",
-          "@components": [
-            {
-              "@type": "MOD.Core.UITransformComponent",
-              "ActivePlatform": 255,
-              "AlignmentOption": 4,
-              "AnchorsMax": {
-                "x": 0,
-                "y": 1
-              },
-              "AnchorsMin": {
-                "x": 0,
-                "y": 1
-              },
-              "MobileOnly": false,
-              "OffsetMax": {
-                "x": 928,
-                "y": -28
-              },
-              "OffsetMin": {
-                "x": 748,
-                "y": -116
-              },
-              "Pivot": {
-                "x": 0,
-                "y": 1
-              },
-              "RectSize": {
-                "x": 180,
-                "y": 88
-              },
-              "UIMode": 1,
-              "UIScale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
-              },
-              "UIVersion": 2,
-              "anchoredPosition": {
-                "x": 748,
-                "y": -28
-              },
-              "Position": {
-                "x": 0,
-                "y": 0,
-                "z": 0
-              },
-              "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
-              },
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.SpriteGUIRendererComponent",
-              "AnimClipPlayType": 0,
-              "EndFrameIndex": 2147483647,
-              "ImageRUID": {
-                "DataId": "9505617fb63c447c8ff9c15c18d88064"
-              },
-              "IgnoreMapLayerCheck": false,
-              "LocalPosition": {
-                "x": 0,
-                "y": 0
-              },
-              "LocalScale": {
-                "x": 1,
-                "y": 1
-              },
-              "MaterialId": "",
-              "OrderInLayer": 0,
-              "OverrideSorting": false,
-              "PlayRate": 1,
-              "PreserveSprite": 0,
-              "SortingLayer": "UI",
-              "StartFrameIndex": 0,
-              "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
-              },
-              "DropShadow": false,
-              "DropShadowAngle": 120,
-              "DropShadowColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 0.72
-              },
-              "DropShadowDistance": 3,
-              "FillAmount": 1,
-              "FillCenter": true,
-              "FillClockWise": true,
-              "FillMethod": 0,
-              "FillOrigin": 0,
-              "FlipX": false,
-              "FlipY": false,
-              "FrameColumn": 1,
-              "FrameRate": 0,
-              "FrameRow": 1,
-              "Outline": false,
-              "OutlineColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 1
-              },
-              "OutlineWidth": 3,
-              "RaycastTarget": true,
               "Type": 1,
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.ButtonComponent",
-              "Colors": {
-                "NormalColor": {
-                  "r": 1,
-                  "g": 1,
-                  "b": 1,
-                  "a": 1
-                },
-                "HighlightedColor": {
-                  "r": 0.9607843,
-                  "g": 0.9607843,
-                  "b": 0.9607843,
-                  "a": 1
-                },
-                "PressedColor": {
-                  "r": 0.784313738,
-                  "g": 0.784313738,
-                  "b": 0.784313738,
-                  "a": 1
-                },
-                "SelectedColor": {
-                  "r": 0.9607843,
-                  "g": 0.9607843,
-                  "b": 0.9607843,
-                  "a": 1
-                },
-                "DisabledColor": {
-                  "r": 0.784313738,
-                  "g": 0.784313738,
-                  "b": 0.784313738,
-                  "a": 0.5019608
-                },
-                "ColorMultiplier": 1,
-                "FadeDuration": 0.1
-              },
-              "IgnoreMapLayerCheck": false,
-              "ImageRUIDs": {
-                "HighlightedSprite": null,
-                "PressedSprite": null,
-                "SelectedSprite": null,
-                "DisabledSprite": null
-              },
-              "KeyCode": 0,
-              "OrderInLayer": 0,
-              "OverrideSorting": false,
-              "SortingLayer": "UI",
-              "Transition": 1,
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
-              "ConstraintX": 100,
-              "ConstraintY": 100,
-              "FaceDilate": 0,
-              "Font": "Default",
-              "FontColor": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
-              },
-              "FontSize": 32,
-              "FontStyle": 0,
-              "HorizontalAlignment": 2,
-              "IgnoreMapLayerCheck": false,
-              "MaxSize": 44,
-              "MinSize": 10,
-              "OrderInLayer": 0,
-              "OutlineColor": {
-                "r": 0,
-                "g": 0,
-                "b": 0,
-                "a": 1
-              },
-              "OutlineWidth": 0,
-              "Overflow": 0,
-              "OverrideSorting": false,
-              "Padding": {
-                "left": 0,
-                "right": 0,
-                "top": 0,
-                "bottom": 0
-              },
-              "SizeFit": false,
-              "SortingLayer": "UI",
-              "Text": "技能管理",
-              "Underlay": false,
-              "UseConstraintX": false,
-              "UseConstraintY": false,
-              "VerticalAlignment": 512,
-              "Enable": true
-            },
-            {
-              "@type": "MOD.Core.UITouchReceiveComponent",
               "Enable": true
             }
           ],
@@ -9821,10 +9313,10 @@
             },
             {
               "@type": "MOD.Core.TextGUIRendererComponent",
-              "BestFit": false,
+              "BestFit": true,
               "ConstraintX": 100,
               "ConstraintY": 100,
-              "FaceDilate": 0,
+              "FaceDilate": 0.2,
               "Font": "Default",
               "FontColor": {
                 "r": 0.9607843137254902,
@@ -9832,20 +9324,20 @@
                 "b": 0.8549019607843137,
                 "a": 1
               },
-              "FontSize": 22,
+              "FontSize": 24,
               "FontStyle": 0,
               "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
-              "MaxSize": 40,
-              "MinSize": 10,
+              "MaxSize": 24,
+              "MinSize": 24,
               "OrderInLayer": 0,
               "OutlineColor": {
                 "r": 0,
                 "g": 0,
                 "b": 0,
-                "a": 1
+                "a": 0.7
               },
-              "OutlineWidth": 0,
+              "OutlineWidth": 0.2,
               "Overflow": 1,
               "OverrideSorting": false,
               "Padding": {

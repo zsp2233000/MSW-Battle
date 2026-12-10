@@ -161,6 +161,40 @@ script TestBattleService extends Logic
         return slots
     end
 
+    @ExecSpace("ServerOnly")
+    method string StandbyRejectionStatus(table check, string expectedOriginMap, string userId, table expectedSkillState)
+        -- Normalize failed standby validation, map-change drift, or lobby skill edits into one rejection code.
+        if check.ok and check.originMap == expectedOriginMap
+            and (_PlayerSkillLoadout == nil or _PlayerSkillLoadout:HasSameEntryState(userId, expectedSkillState)) then
+            return ""
+        end
+        return check.status or (check.originMap ~= expectedOriginMap and "TEST_BATTLE_BUSY" or "TEST_BATTLE_SKILL_BUSY")
+    end
+
+    @ExecSpace("ServerOnly")
+    method any PrepareSessionRoom(string userId, table check, table slots)
+        -- Allocate unique room identifiers and persist room session metadata before CreateInstanceRoom.
+        self._T.nextSeq = (self._T.nextSeq or 0) + 1
+        local guid = _UtilLogic:NewGuid()
+        local sessionId = "tb-" .. guid .. "-" .. tostring(self._T.nextSeq)
+        -- NewGuid is 32 hexadecimal digits; omit the user ID to keep the SharedMemory key short and valid.
+        local roomKey = "testbattle-" .. guid
+        if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
+        self._T.lobbyReturns[userId] = nil
+        self:DeleteSharedVariable(self:LobbyReturnKey(userId))
+        local payload = _HttpService:JSONEncode({
+            sessionId = sessionId,
+            roomKey = roomKey,
+            ownerUserId = userId,
+            ownerProfile = check.profile,
+            originMap = check.originMap,
+            originRoomKey = _RoomService.RoomKey or "",
+            skillLoadout = _SkillWireCodec:EncodeLoadout(slots),
+        })
+        if not self:WriteSharedVariable(self:SessionKey(roomKey), payload) then return nil end
+        return { sessionId = sessionId, roomKey = roomKey }
+    end
+
     @ExecSpace("Server")
     method void RequestEnterTestBattle()
         -- Validate caller GM identity and standby state, allocate an isolated room, and move the GM inside.
@@ -180,46 +214,28 @@ script TestBattleService extends Logic
             return
         end
 
-        local skillToken = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:EntryToken(userId) or ""
+        local skillState = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:CaptureEntryState(userId) or nil
         local slots = self:ReadConfirmedLoadout(check.profile)
+        local afterRead = self:ValidateEnter(userId)
+        local afterStatus = self:StandbyRejectionStatus(afterRead, check.originMap, userId, skillState)
+        if afterStatus ~= "" then
+            self:EndStandbyTravel(userId)
+            self:NotifyEnterStatus(afterStatus, userId)
+            return
+        end
         if slots == nil then
             self:EndStandbyTravel(userId)
             self:NotifyEnterStatus("TEST_BATTLE_UNAVAILABLE", userId)
             return
         end
-        local afterRead = self:ValidateEnter(userId)
-        if not afterRead.ok or afterRead.originMap ~= check.originMap or _PlayerSkillLoadout:EntryToken(userId) ~= skillToken then
-            self:EndStandbyTravel(userId)
-            local status = afterRead.status or (afterRead.originMap ~= check.originMap and "TEST_BATTLE_BUSY" or "TEST_BATTLE_SKILL_BUSY")
-            self:NotifyEnterStatus(status, userId)
-            return
-        end
-        self._T.nextSeq = (self._T.nextSeq or 0) + 1
-        local guid = _UtilLogic:NewGuid()
-        local sessionId = "tb-" .. guid .. "-" .. tostring(self._T.nextSeq)
-        -- NewGuid is 32 hexadecimal digits; omit the user ID to keep the SharedMemory key short and valid.
-        local roomKey = "testbattle-" .. guid
-        local originRoomKey = _RoomService.RoomKey or ""
 
-        if self._T.lobbyReturns == nil then self._T.lobbyReturns = {} end
-        self._T.lobbyReturns[userId] = nil
-        self:DeleteSharedVariable(self:LobbyReturnKey(userId))
-
-        local payload = _HttpService:JSONEncode({
-            sessionId = sessionId,
-            roomKey = roomKey,
-            ownerUserId = userId,
-            ownerProfile = check.profile,
-            originMap = check.originMap,
-            originRoomKey = originRoomKey,
-            skillLoadout = _PlayerSkillLoadout:Encode(slots),
-        })
-        if not self:WriteSharedVariable(self:SessionKey(roomKey), payload) then
+        local prepared = self:PrepareSessionRoom(userId, check, slots)
+        if prepared == nil then
             self:EndStandbyTravel(userId)
             self:NotifyEnterStatus("TEST_BATTLE_UNAVAILABLE", userId)
             return
         end
-
+        local roomKey = prepared.roomKey
         local room = _RoomService:CreateInstanceRoom(roomKey, { self.TestBattleMapName }, self.FirstUserWaitSeconds)
         if room == nil or not room:IsValid() then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
@@ -230,12 +246,12 @@ script TestBattleService extends Logic
 
         -- Re-check standby eligibility in case shared-memory or room creation suspended into an active queue/save.
         local recheck = self:ValidateEnter(userId)
-        if not recheck.ok or recheck.originMap ~= check.originMap or _PlayerSkillLoadout:EntryToken(userId) ~= skillToken then
+        local recheckStatus = self:StandbyRejectionStatus(recheck, check.originMap, userId, skillState)
+        if recheckStatus ~= "" then
             self:DeleteSharedVariable(self:SessionKey(roomKey))
             self:EndStandbyTravel(userId)
-            local status = recheck.status or (recheck.originMap ~= check.originMap and "TEST_BATTLE_BUSY" or "TEST_BATTLE_SKILL_BUSY")
-            log("[VRF][TestBattle] enter cancelled user=" .. userId .. " reason=" .. status)
-            self:NotifyEnterStatus(status, userId)
+            log("[VRF][TestBattle] enter cancelled user=" .. userId .. " reason=" .. recheckStatus)
+            self:NotifyEnterStatus(recheckStatus, userId)
             return
         end
 
@@ -247,7 +263,7 @@ script TestBattleService extends Logic
             return
         end
 
-        log("[VRF][TestBattle] enter user=" .. userId .. " profile=" .. check.profile .. " origin=" .. check.originMap .. " room=" .. roomKey .. " session=" .. sessionId)
+        log("[VRF][TestBattle] enter user=" .. userId .. " profile=" .. check.profile .. " origin=" .. check.originMap .. " room=" .. roomKey .. " session=" .. prepared.sessionId)
     end
 
     @ExecSpace("Client")

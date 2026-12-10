@@ -250,9 +250,9 @@ local function newHarness()
         senderUserId = h.localUser
         return realRequestOpen(self, seq)
     end
-    function _PlayerSkillLoadout:RequestDrop(seq, pred, skillId, dest)
+    function _PlayerSkillLoadout:RequestDrop(seq, pred, afterRollback, skillId, dest)
         senderUserId = h.localUser
-        return realRequestDrop(self, seq, pred, skillId, dest)
+        return realRequestDrop(self, seq, pred, afterRollback, skillId, dest)
     end
     local realRequestQueue = _MatchFlow.RequestQueue
     function _MatchFlow:RequestQueue(cmd)
@@ -268,11 +268,11 @@ local function newHarness()
         senderUserId = h.localUser
         return realRequestState(self)
     end
-    _PlayerSkillLoadout.ReceiveOpen = function(_, seq, slots, defs, msg, uid)
-        if uid == h.localUser then _PlayerSkillManagement:ReceiveOpen(seq, slots, defs, msg) end
+    _PlayerSkillLoadout.ReceiveOpen = function(_, seq, ok, slots, defs, msg, uid)
+        if uid == h.localUser then _PlayerSkillManagement:ReceiveOpen(seq, ok, slots, defs, msg) end
     end
-    _PlayerSkillLoadout.ReceiveDrop = function(_, seq, slots, msg, reload, uid)
-        if uid == h.localUser then _PlayerSkillManagement:ReceiveDrop(seq, slots, msg, reload) end
+    _PlayerSkillLoadout.ReceiveDrop = function(_, seq, ok, slots, msg, reload, unconfirmed, uid)
+        if uid == h.localUser then _PlayerSkillManagement:ReceiveDrop(seq, ok, slots, msg, reload, unconfirmed) end
     end
     _PlayerSkillLoadout.ReceiveState = function(_, state, uid)
         if uid == h.localUser then _PlayerSkillManagement:ReceiveServerState(state) end
@@ -371,14 +371,14 @@ end
 -- Slice 2: MatchFlow + FormationHandoff lock loadout at queue start, preserve across renew/seal, update on cancel+requeue, allow explicit all-empty & legacy tickets.
 do
     local h = newHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_point_damage", "", "fixture_fifth", "" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "", "", "", "" }) -- explicit all-empty
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "", "", "", "" }) -- explicit all-empty
 
     -- Alice queues and renews; late storage change cannot replace her locked queue-time loadout.
     _MatchFlow:QueueForUser("alice")
     check(_MatchFlow:StateForUser("alice") == "QUEUED", "alice enters queue with confirmed skill loadout")
     local ticketA1 = _MatchFlow:TicketIdForUser("alice")
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_stun", "", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_stun", "", "" })
     local phaseA = _MatchFlow:PlayerFlow("alice").phase
     local oldReqId = phaseA.handoff.data.requestId
     _MatchFlow:ResumeRenew("alice", phaseA, oldReqId)
@@ -398,8 +398,8 @@ do
     -- Bob queues with explicit all-empty loadout alongside a valid formation and pairs with Alice; Seal preserves both loadouts.
     _MatchFlow:QueueForUser("bob")
     local ticketB = _MatchFlow:TicketIdForUser("bob")
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "", "", "", "skill_point_knockback" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "", "", "", "skill_point_knockback" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "" })
     check(_FormationHandoff:SkillLoadout(ticketA2) ~= nil and table.concat(_FormationHandoff:SkillLoadout(ticketA2), ",") == "skill_field_damage,skill_point_stun,,",
         "pairing/seal retains Alice's queue-time loadout even if preferences change afterwards")
     local bobLocked = _FormationHandoff:SkillLoadout(ticketB)
@@ -426,7 +426,7 @@ end
 -- Slice 3: Queue and battle lock prevent client & server loadout edits, while cancellation restores editing cleanly.
 do
     local h = newHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_stun", "skill_point_knockback", "skill_point_damage" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_stun", "skill_point_knockback", "skill_point_damage" })
     _PlayerSkillManagement:Open()
     check(h.openButton.ButtonComponent.Enable and _PlayerSkillManagement._T.open, "skill management starts editable in idle lobby")
 
@@ -438,7 +438,7 @@ do
     check(not _PlayerSkillManagement._T.open, "skill management refuses to open while queued")
     local seqBeforeLocked = _PlayerSkillManagement._T.sequence + 1
     _PlayerSkillManagement._T.sequence = seqBeforeLocked
-    _PlayerSkillLoadout:RequestDrop(seqBeforeLocked, _PlayerSkillManagement._T.tail, "skill_point_damage", 1)
+    _PlayerSkillLoadout:RequestDrop(seqBeforeLocked, _PlayerSkillManagement._T.expectedPredecessor, _PlayerSkillManagement._T.afterRollback == true, "skill_point_damage", 1)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\tskill_field_damage\t"),
         "server rejects direct RequestDrop while player is queued")
 
@@ -457,7 +457,7 @@ do
     h.users.alice.CurrentMapName = "matchprobe"
     _PlayerSkillManagement:OnUpdate(0.016)
     check(not h.openButton.Enable and not _PlayerSkillManagement._T.open, "entering match room hides skill button and closes overlay")
-    _PlayerSkillLoadout:RequestDrop(seqBeforeLocked + 10, _PlayerSkillManagement._T.tail, "skill_field_damage", 1)
+    _PlayerSkillLoadout:RequestDrop(seqBeforeLocked + 10, _PlayerSkillManagement._T.expectedPredecessor, _PlayerSkillManagement._T.afterRollback == true, "skill_field_damage", 1)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\t\tskill_field_damage\t"),
         "server rejects skill edit while in battle")
 end
@@ -465,8 +465,8 @@ end
 -- Slice 4: End-to-end MatchFlow -> FormationHandoff -> MatchedBattle:StartMatch verifies both sides' locked bars without reading internal ticket fields.
 do
     local h = newHarness()
-    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_point_damage", "", "fixture_fifth", "" })
-    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "", "skill_point_stun" })
+    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
+    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "skill_point_stun" })
 
     _MatchFlow:QueueForUser("alice")
     _MatchFlow:QueueForUser("bob")
@@ -529,8 +529,8 @@ do
         { slots = { "", "", "", "" }, expect = ",,," },
     }) do
         local h = newHarness()
-        h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "skill_point_damage", "" })
-        h.skillSaves.PB = _PlayerSkillLoadout:Encode(case.slots)
+        h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "skill_point_damage", "" })
+        h.skillSaves.PB = _SkillWireCodec:EncodeLoadout(case.slots)
         _MatchFlow:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
             WorldId = function() return "w1" end, MatchMap = function() return { GetComponent = function() return nil end, GetFirstChildComponentByTypeName = function() return nil end } end, User = function(_, u) return h.users[u] end,
             Users = function() return { h.users.alice, h.users.bob } end, Now = function() return h.now end, Pause = function() end,
@@ -555,7 +555,7 @@ do
         local matchKey = pA.handoff.data.matchKey
         check(pA.handoff.data.state == "IN_ROOM" and pB.handoff.data.state == "TRANSFER", "#158 Lobby absent Bob held at TRANSFER while Alice IN_ROOM")
 
-        h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_damage", "", "" })
+        h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })
         _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
         local coord, battle = setmetatable({ _T = {}, Entity = {} }, { __index = _MatchedBattle }), newLobbyRoomStub()
         coord:OnBeginPlay()
@@ -578,7 +578,7 @@ do
 
         local stale = _HttpService:JSONDecode(h.transfers.PB)
         stale.matchKey = "stale-room"
-        stale.transfer.skillLoadout = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" })
+        stale.transfer.skillLoadout = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "" })
         h.transfers.PB = _HttpService:JSONEncode(stale)
         local read = _FormationHandoff:OpenForUser("bob")
         check(read ~= nil and read.data.matchKey == "stale-room" and table.concat(battle.started.awayLoadout, ",") == case.expect,
@@ -587,13 +587,13 @@ do
 
     -- Retained reconnect and relogin preserve the IN_ROOM ticket's frozen loadout.
     local hR = newHarness()
-    hR.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_point_knockback", "" })
-    hR.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "", "" })
+    hR.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_knockback", "" })
+    hR.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
     _MatchFlow:QueueForUser("alice")
     _MatchFlow:QueueForUser("bob")
     local pA = _MatchFlow:PlayerFlow("alice").phase
     local matchKey = pA.handoff.data.matchKey
-    hR.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" })
+    hR.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "" })
     _MatchFlow:Depart("alice", "Disconnect")
     _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
     _MatchFlow:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
@@ -612,6 +612,23 @@ do
     check(hR.movedUsers.alice2 == matchKey and table.concat(_FormationHandoff:SkillLoadout(_MatchFlow:PlayerFlow("alice2").phase.handoff.id), ",") == "fixture_fifth,,skill_point_knockback,",
         "#158 Lobby relogin Rejoin routes to running match and keeps frozen PA loadout")
 
+end
+
+-- Slice 6: Concurrent skill write during Reserve:ReadConfirmed reports SKILL_LOADOUT_PENDING instead of SKILL_LOADOUT_READ_FAILED.
+do
+    local h = newHarness()
+    local realReadConfirmed = _PlayerSkillLoadout.ReadConfirmed
+    _PlayerSkillLoadout.ReadConfirmed = function(self, profile, complete)
+        _PlayerSkillLoadout._T.profileOperations = _PlayerSkillLoadout._T.profileOperations or {}
+        _PlayerSkillLoadout._T.profileOperations[profile] = { busy = true, saves = {} }
+        complete(nil, "SKILL_BUSY")
+    end
+    local ok = _MatchFlow:QueueForUser("alice")
+    _PlayerSkillLoadout.ReadConfirmed = realReadConfirmed
+    _PlayerSkillLoadout._T.profileOperations = {}
+    check(not ok and _MatchFlow:StateForUser("alice") == "IDLE"
+        and h.notifications[#h.notifications].snapshot.reasonCode == "SKILL_LOADOUT_PENDING",
+        "concurrent save during ReadConfirmed classifies failure as SKILL_LOADOUT_PENDING")
 end
 
 print("[VRF][MatchedSkillLoadout] PASS checks=" .. tostring(checks))

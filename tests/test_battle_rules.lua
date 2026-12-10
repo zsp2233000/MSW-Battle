@@ -777,16 +777,30 @@ do
     h.addUser("gm1", "6Y9NGB", "formationlobby")
 
     -- In-flight lobby skill save blocks entry.
-    _PlayerSkillLoadout._T.sessions = { gm1 = { busy = true, saves = {} } }
+    _PlayerSkillLoadout._T.sessions = {}
+    _PlayerSkillLoadout._T.profileOperations = { ["6Y9NGB"] = { busy = true, saves = {} } }
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     assertEqual(h.notifications[#h.notifications].status, "TEST_BATTLE_SKILL_BUSY", "in-flight skill save rejects entry")
     assertEqual(next(h.rooms), nil, "busy skill save creates no room")
 
     -- Timeout / unconfirmed save also blocks entry.
-    _PlayerSkillLoadout._T.sessions = { gm1 = { busy = false, saves = {}, record = { needsReload = true } } }
+    _PlayerSkillLoadout._T.profileOperations = { ["6Y9NGB"] = { busy = false, saves = {}, needsReload = true } }
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     assertEqual(h.notifications[#h.notifications].status, "TEST_BATTLE_SKILL_BUSY", "unconfirmed skill save rejects entry")
-    _PlayerSkillLoadout._T.sessions = {}
+    _PlayerSkillLoadout._T.profileOperations = {}
+
+    -- Concurrent lobby skill write triggered during ReadConfirmed reports TEST_BATTLE_SKILL_BUSY instead of UNAVAILABLE.
+    local realReadConfirmed = _PlayerSkillLoadout.ReadConfirmed
+    _PlayerSkillLoadout.ReadConfirmed = function(self, profile, complete)
+        _PlayerSkillLoadout._T.profileOperations[profile] = { busy = true, saves = {} }
+        complete(nil, "SKILL_BUSY")
+    end
+    h.addUser("gm1", "6Y9NGB", "formationlobby")
+    h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
+    _PlayerSkillLoadout.ReadConfirmed = realReadConfirmed
+    _PlayerSkillLoadout._T.profileOperations = {}
+    assertEqual(h.notifications[#h.notifications].status, "TEST_BATTLE_SKILL_BUSY",
+        "concurrent save during ReadConfirmed reports TEST_BATTLE_SKILL_BUSY instead of UNAVAILABLE")
 
     -- Read error or corrupt save refuses entry instead of falling back to Defaults.
     h.setSkillReadError(1000004)
@@ -801,13 +815,13 @@ do
     assertEqual(next(h.rooms), nil, "corrupt skill loadout creates no room")
 
     -- Intervening confirmed lobby save during room creation cancels entry instead of committing stale slots.
-    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "skill_point_damage" })
+    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_damage" })
     _PlayerSkillLoadout._T.sessions = {
         gm1 = { busy = false, saves = {}, sequence = 1, record = { raw = h.skillSaves["6Y9NGB"] } },
     }
     h.setAfterCreateRoom(function()
         _PlayerSkillLoadout._T.sessions.gm1.sequence = 2
-        _PlayerSkillLoadout._T.sessions.gm1.record.raw = _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "", "" })
+        _PlayerSkillLoadout._T.sessions.gm1.record.raw = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
     end)
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     h.setAfterCreateRoom(nil)
@@ -827,7 +841,7 @@ do
     assertEqual(table.concat(h.recordedLoadouts[1].slots, ","), table.concat(_PlayerSkillLoadout.Defaults, ","), "default loadout applied")
 
     -- All-empty save passes four blanks cleanly without falling back to Defaults.
-    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:Encode({ "", "", "", "" })
+    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "", "", "", "" })
     h.addUser("gm1", "6Y9NGB", "formationlobby")
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     local rkEmpty = findNewRoom()
@@ -838,7 +852,7 @@ do
     assertEqual(h.getSkillWrites(), 0, "all-empty entry read still writes nothing")
 
     -- Delayed BattleSession readiness still receives the entry loadout once InitializeTestBattle completes.
-    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_point_stun", "skill_field_damage" })
+    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "skill_field_damage" })
     h.addUser("gm1", "6Y9NGB", "formationlobby")
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     local rkDelayed = findNewRoom()
@@ -891,7 +905,7 @@ do
 
     -- Leaving a room, editing the loadout in lobby storage, and re-entering picks up the new loadout;
     -- changing storage while inside the first room leaves that room's captured loadout unchanged across resets.
-    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:Encode({ "skill_point_knockback", "skill_field_damage", "", "skill_point_stun" })
+    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "skill_point_knockback", "skill_field_damage", "", "skill_point_stun" })
     h.addUser("gm1", "6Y9NGB", "formationlobby")
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     local rkFirst = findNewRoom()
@@ -902,7 +916,7 @@ do
     assertEqual(table.concat(h.recordedLoadouts[#h.recordedLoadouts].slots, ","), "skill_point_knockback,skill_field_damage,,skill_point_stun")
 
     -- Mutating storage while staying in roomFirst cannot mutate roomFirst's already-captured entry loadout.
-    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "skill_point_damage" })
+    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_damage" })
     roomFirst:EnsureBattleReady()
     assertEqual(#h.recordedLoadouts, beforeLeaveCount + 1, "idempotent EnsureBattleReady retains entry loadout without reloading storage")
     assertEqual(bsFirst.SessionGeneration, 1)

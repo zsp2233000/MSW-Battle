@@ -1,10 +1,26 @@
 @Logic
 script PlayerSkillManagement extends Logic
 
-    property Entity openButton = "78b89eb4-d6d1-4937-b39a-3f38434fc1c0"
-    property Entity townButton = "cefc8677-48d5-4e43-8727-583e9b79a7ac"
+    property Entity openButton = "a84173e0-1dae-46c4-a7d7-f5e0dcf66cc9"
+    property Entity townButton = "a649e96e-abb2-49d0-882f-906785ac2931"
     property Entity overlay = "b5957651-a083-48e8-8661-d414ada93af7"
     property integer VisibleRows = 4
+    property string HoverSoundRUID = "159bf70a74634bfc8e91a29e527a4be5"
+    property string ClickSoundRUID = "972843e759204d3e9ad84e7d3fa94f83"
+    property string DefaultIconRUID = "1705e3c5b2c146ac9a699f96fb067408"
+    property number SoundVolume = 1.0
+    property table ModalOverlayPaths = {
+        "/ui/WorldMapGroup/Overlay",
+        "/ui/WorldMapGroup/Confirm",
+        "/ui/WorldMapGroup/Message",
+        "/ui/FactionWarGroup/TeamPreview",
+        "/ui/FactionWarGroup/FactionChoice",
+        "/ui/AbsentResultGroup/Popup",
+        "/ui/GMPanelGroup/Panel",
+        "/ui/MonsterDexGroup/Book",
+        "/ui/FormationGroup/SavingNotice",
+        "/ui/FormationGroup/ExitConfirm",
+    }
 
     @ExecSpace("ClientOnly")
     method boolean IsOpen()
@@ -14,14 +30,12 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean SupportsMap(string mapName)
-        -- Reuse one client skill UI across the lobby and supported faction-war towns.
+        -- Delegate supported-map lookup to PlayerSkillLoadout so lobby and town rules share one source of truth.
         if mapName == "" or mapName == nil then return false end
         if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout.SupportsMap ~= nil then
             return _PlayerSkillLoadout:SupportsMap(mapName)
         end
-        if mapName == "formationlobby" then return true end
-        if _FactionWar ~= nil and _FactionWar.IsTown ~= nil and _FactionWar:IsTown(mapName) then return true end
-        return _FactionWarTownDocument ~= nil and _FactionWarTownDocument.IsTown ~= nil and _FactionWarTownDocument:IsTown(mapName)
+        return false
     end
 
     @ExecSpace("ClientOnly")
@@ -29,10 +43,7 @@ script PlayerSkillManagement extends Logic
         -- Hide town entry and close cleanly while a full-screen town dialog or lobby overlay owns the screen.
         if _FormationLobby ~= nil and _FormationLobby.IsTownPanelOpen ~= nil and _FormationLobby:IsTownPanelOpen() then return true end
         if _EntityService == nil then return false end
-        for _, path in ipairs({
-            "/ui/WorldMapGroup/Overlay", "/ui/WorldMapGroup/Confirm", "/ui/WorldMapGroup/Message",
-            "/ui/FactionWarGroup/TeamPreview", "/ui/FactionWarGroup/FactionChoice", "/ui/AbsentResultGroup/Popup",
-        }) do
+        for _, path in ipairs(self.ModalOverlayPaths) do
             local node = _EntityService:GetEntityByPath(path)
             if isvalid(node) and node.Enable then return true end
         end
@@ -62,6 +73,7 @@ script PlayerSkillManagement extends Logic
         if isvalid(controller) then controller.Enable = saved.enabled end
     end
 
+    @ExecSpace("ClientOnly")
     method any UiEntity(any ref)
         -- Unresolved Entity property strings occur when a Lua test harness only mocks a subset of UI references.
         if not isvalid(ref) or type(ref) == "string" then return nil end
@@ -85,14 +97,41 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void ReceiveServerState(string state)
-        -- Re-align local blocking state with server truth when returning to the lobby after a map change.
+        -- Re-align local blocking state with server truth when returning to the lobby or expiring an uncertain lock.
         self._T.serverState = type(state) == "string" and state or ""
+        if self._T.serverState == "" and self._T.pending ~= "SAVE" and #(self._T.saves or {}) == 0 then
+            self._T.unconfirmedSave = false
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void PlayUISound(string ruid)
+        -- Play client-side UI sound effects safely when audio services exist.
+        if ruid ~= "" and _SoundService ~= nil and _SoundService.PlaySound ~= nil then
+            _SoundService:PlaySound(ruid, self.SoundVolume)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BindButton(Entity button, any onClick)
+        -- Wire click feedback and hover sound once per interactive UI button.
+        if not isvalid(button) then return end
+        self:Bind(button, ButtonClickEvent, function()
+            self:PlayUISound(self.ClickSoundRUID)
+            onClick()
+        end)
+        self:Bind(button, UITouchEnterEvent, function()
+            self:PlayUISound(self.HoverSoundRUID)
+        end)
     end
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
         -- Start closed and wire both real UI touch input and Maker's screen input.
         self._T.sequence = 0
+        self._T.expectedPredecessor = 0
+        self._T.afterRollback = false
+        self._T.needsReload = false
         self._T.bindings = {}
         self._T.saves = {}
         self._T.unconfirmedSave = false
@@ -106,7 +145,7 @@ script PlayerSkillManagement extends Logic
         if isvalid(townBtn) then townBtn:SetEnable(false) end
         self:Bind(_InputService, ScreenTouchEvent, function(event)
             -- Maker's mouse simulator reports right-click as a screen touch, not Mouse1.
-            if event.TouchId == 2 and Environment:IsMakerPlay() and Environment:IsPCPlatform() then
+            if event.TouchId == 2 and Environment:IsMakerPlay() and _ApplicationService ~= nil and _ApplicationService:IsPCPlatform() then
                 if self._T.open then self:CancelPlacement() end
                 return
             end
@@ -121,12 +160,12 @@ script PlayerSkillManagement extends Logic
         self:Bind(surface, UITouchDownEvent, function(event) self:Grab(event.TouchId, event.TouchPoint) end)
         self:Bind(surface, UITouchDragEvent, function(event) self:Move(event.TouchId, event.TouchPoint) end)
         self:Bind(surface, UITouchUpEvent, function(event) self:Release(event.TouchId, event.TouchPoint) end)
-        self:Bind(openBtn, ButtonClickEvent, self.Open)
-        self:Bind(townBtn, ButtonClickEvent, self.Open)
-        self:Bind(self:Ui("Window/Close"), ButtonClickEvent, self.Close)
-        self:Bind(self:Ui("Window/Up"), ButtonClickEvent, function() self:Scroll(-1) end)
-        self:Bind(self:Ui("Window/Down"), ButtonClickEvent, function() self:Scroll(1) end)
-        self:Bind(self:Ui("Window/Retry"), ButtonClickEvent, self.Load)
+        self:BindButton(openBtn, function() self:Open() end)
+        self:BindButton(townBtn, function() self:Open() end)
+        self:BindButton(self:Ui("Window/Close"), function() self:Close() end)
+        self:BindButton(self:Ui("Window/Up"), function() self:Scroll(-1) end)
+        self:BindButton(self:Ui("Window/Down"), function() self:Scroll(1) end)
+        self:BindButton(self:Ui("Window/Retry"), function() self:Load() end)
         log("[VRF][SkillManagement] ready")
     end
 
@@ -160,6 +199,15 @@ script PlayerSkillManagement extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void AbandonLoadIfUnsupported(boolean supported)
+        -- A page load requested in lobby/town can be abandoned once the player moves to a non-editable map.
+        if not supported and self._T.pending == "LOAD" then
+            self._T.sequence = self._T.sequence + 1
+            self._T.pending = nil
+        end
+    end
+
+    @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
         -- Map transitions close the editor; submitted saves still need their acknowledgments.
         local player = _UserService.LocalPlayer
@@ -173,11 +221,7 @@ script PlayerSkillManagement extends Logic
             self._T.activeMap = mapName
             if wasOpen then
                 self:Close()
-                -- Unlike a save, a page load can be abandoned outside the editor's maps.
-                if not supported and self._T.pending == "LOAD" then
-                    self._T.sequence = self._T.sequence + 1
-                    self._T.pending = nil
-                end
+                self:AbandonLoadIfUnsupported(supported)
             else
                 self:RestoreTownControl()
             end
@@ -189,17 +233,14 @@ script PlayerSkillManagement extends Logic
         local openBtn = self:UiEntity(self.openButton)
         local townBtn = self:UiEntity(self.townButton)
         local hasTownButton = isvalid(townBtn)
-        local showLobbyButton = inLobby or (inTown and not hasTownButton and not modalBlocked)
+        local showLobbyButton = (inLobby or (inTown and not hasTownButton)) and not modalBlocked
         local showTownButton = inTown and hasTownButton and not modalBlocked
         self:SyncEntryButton(openBtn, showLobbyButton, canEdit, "entryVisible")
         if hasTownButton then self:SyncEntryButton(townBtn, showTownButton, canEdit, "townEntryVisible") end
         if not self._T.open and not self._T.pending then return end
         if not supported or modalBlocked then
             if self._T.open then self:Close() end
-            if not supported and self._T.pending == "LOAD" then
-                self._T.sequence = self._T.sequence + 1
-                self._T.pending = nil
-            end
+            self:AbandonLoadIfUnsupported(supported)
         elseif not canEdit and self._T.open then
             self:Close()
         end
@@ -235,7 +276,7 @@ script PlayerSkillManagement extends Logic
         -- A failed read is retryable but does not grant an editable default configuration.
         if not self._T.open or self._T.pending ~= nil then return end
         -- Keep the last confirmed configuration visible while a reload is unavailable.
-        self._T.reload = true
+        self._T.needsReload = true
         self._T.sequence = self._T.sequence + 1
         self._T.pending, self._T.message = "LOAD", "載入技能配置中…"
         self:Render()
@@ -243,50 +284,59 @@ script PlayerSkillManagement extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void ReceiveOpen(integer sequence, string slots, string definitions, string message)
+    method void ReceiveOpen(integer sequence, boolean ok, table slots, table definitions, string message)
         -- Accept only the current read; an old answer cannot unlock a newer operation.
         if sequence ~= self._T.sequence or self._T.pending ~= "LOAD" then return end
         self._T.pending = nil
-        local confirmed = slots ~= "" and _PlayerSkillLoadout:Decode(slots) or nil
-        self._T.tail = sequence
+        local confirmed = ok == true and type(slots) == "table" and #slots == 4
+            and { slots[1], slots[2], slots[3], slots[4] } or nil
+        self._T.expectedPredecessor = sequence
+        self._T.afterRollback = false
         local saveError = self._T.closedSaveError
         self._T.message = saveError and (saveError .. (message ~= "" and "\n" .. message or "")) or message
         self._T.closedSaveError = nil
-        self._T.reload = confirmed == nil
+        self._T.needsReload = confirmed == nil
         if confirmed ~= nil then
             self._T.slots, self._T.rows, self._T.byId, self._T.offset = confirmed, {}, {}, 0
             self._T.unconfirmedSave = false
             self._T.serverState = ""
-            for line in string.gmatch(definitions, "[^\n]+") do
-                local fields = _SkillWireCodec:SplitCells(line)
-                local row = { id = fields[1], name = fields[2] ~= "" and fields[2] or fields[1], icon = fields[3],
-                    detail = "傷害 " .. fields[4] .. "　冷卻 " .. fields[5] .. " 秒　每場 " .. fields[6] .. " 次" }
-                table.insert(self._T.rows, row)
-                self._T.byId[row.id] = row
+            if type(definitions) == "table" then
+                for _, entry in ipairs(definitions) do
+                    local row = {
+                        id = entry.id,
+                        name = entry.name ~= "" and entry.name or entry.id,
+                        icon = entry.icon or "",
+                        detail = "傷害 " .. tostring(entry.damage) .. "　冷卻 " .. tostring(entry.cooldown) .. " 秒　每場 " .. tostring(entry.uses) .. " 次",
+                    }
+                    table.insert(self._T.rows, row)
+                    self._T.byId[row.id] = row
+                end
             end
         end
-        log("[VRF][SkillManagement] loaded rows=" .. tostring(#(self._T.rows or {})) .. " ready=" .. tostring(not self._T.reload))
+        log("[VRF][SkillManagement] loaded rows=" .. tostring(#(self._T.rows or {})) .. " ready=" .. tostring(not self._T.needsReload))
         self:Render()
     end
 
     @ExecSpace("ClientOnly")
-    method void ReceiveDrop(integer sequence, string slots, string message, boolean reload)
+    method void ReceiveDrop(integer sequence, boolean ok, table slots, string message, boolean needsReload, boolean unconfirmed)
         -- Process acknowledgements in placement order; a newer preview stays visible while saving.
         if self._T.pending ~= "SAVE" then return end
         local saves = self._T.saves
         for _, edit in ipairs(saves) do
             if edit.sequence == sequence and edit.reply == nil then
-                edit.reply = { slots = slots, message = message, reload = reload }
+                edit.reply = { ok = ok == true, slots = slots, message = message, needsReload = needsReload == true, unconfirmed = unconfirmed == true }
                 break
             end
         end
         while saves[1] ~= nil and saves[1].reply ~= nil do
             local edit = table.remove(saves, 1)
             local reply = edit.reply
-            self._T.message, self._T.reload = reply.message, reply.reload
-            if reply.slots == "" then
-                if reply.reload == true then self._T.unconfirmedSave = true end
-                self._T.tail, self._T.saves = -edit.sequence, {}
+            self._T.message, self._T.needsReload = reply.message, reply.needsReload
+            if not reply.ok then
+                if reply.unconfirmed then self._T.unconfirmedSave = true end
+                self._T.expectedPredecessor = edit.sequence
+                self._T.afterRollback = true
+                self._T.saves = {}
                 self:CancelPlacement()
                 if not self._T.open then
                     self._T.closedSaveError = reply.message
@@ -295,8 +345,8 @@ script PlayerSkillManagement extends Logic
                 log("[VRF][SkillManagement] rolled back sequence=" .. tostring(edit.sequence))
                 break
             end
-            self._T.slots = _PlayerSkillLoadout:Decode(reply.slots)
-            if self._T.slots ~= nil then
+            if type(reply.slots) == "table" and #reply.slots == 4 then
+                self._T.slots = { reply.slots[1], reply.slots[2], reply.slots[3], reply.slots[4] }
                 self._T.unconfirmedSave = false
                 self._T.serverState = ""
             end
@@ -319,12 +369,12 @@ script PlayerSkillManagement extends Logic
     @ExecSpace("ClientOnly")
     method void Grab(integer touchId, Vector2 point)
         -- A held skill arms a click; otherwise a library card or occupied key arms a drag.
-        if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.reload or not self._T.slots then return end
+        if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.needsReload or not self._T.slots then return end
         if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then return end
         local slots = self._T.preview or self._T.slots
         local slot = self:SlotAt(point)
         if self._T.held ~= nil then
-            if slot > 0 then self._T.drag = { id = self._T.held, origin = point, slot = slot, moved = false } end
+            if slot > 0 then self._T.drag = { id = self._T.held, origin = point, targetSlot = slot, moved = false } end
             return
         end
         local skillId = slot > 0 and slots[slot] or ""
@@ -356,7 +406,7 @@ script PlayerSkillManagement extends Logic
         local start = _UILogic:ScreenToLocalUIPosition(drag.origin, frame)
         local cursor = _UILogic:ScreenToLocalUIPosition(point, frame)
         if not drag.moved and math.abs(start.x - cursor.x) + math.abs(start.y - cursor.y) < 8 then return end
-        if not drag.moved and drag.slot == nil then self:ShowGhost(drag.id, point) else self:MoveGhost(point) end
+        if not drag.moved and drag.targetSlot == nil then self:ShowGhost(drag.id, point) else self:MoveGhost(point) end
         drag.moved = true
     end
 
@@ -369,15 +419,15 @@ script PlayerSkillManagement extends Logic
         self:Move(touchId, point)
         self._T.drag = nil
         local destination = self:SlotAt(point)
-        if drag.slot ~= nil then
-            if drag.moved or destination ~= drag.slot then return end
+        if drag.targetSlot ~= nil then
+            if drag.moved or destination ~= drag.targetSlot then return end
         else
             self:CancelPlacement()
             if not drag.moved then return end
             if destination == -1 and self:Contains(self:Ui("Window/Library"), point) then destination = 0 end
         end
         local slots = self._T.preview or self._T.slots
-        local preview = _PlayerSkillLoadout:PlanDrop(slots, drag.id, destination)
+        local preview = _SkillWireCodec:PlanLoadoutDrop(slots, drag.id, destination)
         if preview == nil then return end
         self:CancelPlacement()
         local displaced = destination > 0 and slots[destination] or ""
@@ -387,14 +437,15 @@ script PlayerSkillManagement extends Logic
         end
         self._T.preview = preview
         self._T.message = "儲存技能配置中…"
-        local predecessor = self._T.tail
+        local predecessor = self._T.expectedPredecessor
+        local afterRollback = self._T.afterRollback == true
         self._T.sequence = self._T.sequence + 1
         local sequence = self._T.sequence
-        self._T.tail, self._T.pending = sequence, "SAVE"
+        self._T.expectedPredecessor, self._T.afterRollback, self._T.pending = sequence, false, "SAVE"
         table.insert(self._T.saves, { sequence = sequence })
         log("[VRF][SkillManagement] placed=" .. drag.id .. " slot=" .. tostring(destination) .. " held=" .. displaced)
         self:Render()
-        _PlayerSkillLoadout:RequestDrop(sequence, predecessor, drag.id, destination)
+        _PlayerSkillLoadout:RequestDrop(sequence, predecessor, afterRollback, drag.id, destination)
     end
 
     @ExecSpace("ClientOnly")
@@ -413,7 +464,7 @@ script PlayerSkillManagement extends Logic
         if not isvalid(ghost) then return end
         local row = self._T.byId[skillId]
         self:SetText("Ghost/Name", row.name)
-        self:SetIcon("Ghost/Icon", row.icon ~= "" and row.icon or "1705e3c5b2c146ac9a699f96fb067408")
+        self:SetIcon("Ghost/Icon", row.icon ~= "" and row.icon or self.DefaultIconRUID)
         self:MoveGhost(point)
         ghost:SetEnable(true)
     end
@@ -498,7 +549,7 @@ script PlayerSkillManagement extends Logic
             local node, row = self:Ui(path), rows[offset + index]
             if isvalid(node) then node:SetEnable(row ~= nil) end
             if row ~= nil then
-                local equipped = slots and _PlayerSkillLoadout:FindSlot(slots, row.id) or 0
+                local equipped = slots and _SkillWireCodec:FindLoadoutSlot(slots, row.id) or 0
                 self:SetText(path .. "/Name", row.name)
                 self:SetText(path .. "/Detail", row.detail)
                 self:SetText(path .. "/Badge", equipped > 0 and ("已裝 " .. tostring(equipped)) or "未裝")
@@ -514,6 +565,6 @@ script PlayerSkillManagement extends Logic
         self:SetText("Window/Count", string.format("%d–%d / %d", #rows > 0 and (offset + 1) or 0, math.min(offset + self.VisibleRows, #rows), #rows))
         self:SetText("Window/Status", self._T.message or "")
         local retry = self:Ui("Window/Retry")
-        if isvalid(retry) then retry:SetEnable(self._T.reload == true and self._T.pending == nil) end
+        if isvalid(retry) then retry:SetEnable(self._T.needsReload == true and self._T.pending == nil) end
     end
 end

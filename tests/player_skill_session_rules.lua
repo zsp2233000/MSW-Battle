@@ -1667,7 +1667,7 @@ do
         action(room, battle, match, owner, roster)
     end
 
-    runRoom("room-a", _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_field_damage", "skill_point_stun" }), function(room, battle, match, owner, roster)
+    runRoom("room-a", _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_field_damage", "skill_point_stun" }), function(room, battle, match, owner, roster)
         senderUserId = "gm-user"
         room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
         room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
@@ -1678,7 +1678,7 @@ do
         -- Changing sharedVars after entry cannot alter the current room across STOP/EDIT/REPLAY; pending cast is canceled on STOP.
         sharedVars["session_room-a"] = jsonEncode({
             sessionId = "s-room-a", roomKey = "room-a", ownerUserId = "gm-user", ownerProfile = "gm-profile",
-            originMap = "formationlobby", skillLoadout = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" }),
+            originMap = "formationlobby", skillLoadout = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "" }),
         })
         senderUserId = "gm-user"
         room:RequestRoundAction("STOP", battle.SessionGeneration)
@@ -1692,7 +1692,7 @@ do
         check(room.SessionState == "RECLAIMED" and sharedVars["session_room-a"] == nil, "RequestLeave reclaims room-a")
     end)
 
-    runRoom("room-b", _PlayerSkillLoadout:Encode({ "skill_point_damage", "skill_field_damage", "", "" }), function(room, battle)
+    runRoom("room-b", _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "skill_field_damage", "", "" }), function(room, battle)
         senderUserId = "gm-user"
         room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
         room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)

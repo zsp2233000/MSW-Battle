@@ -133,10 +133,10 @@ _PlayerSkillManagement:OnBeginPlay()
 
 local realOpen, realDrop, realState = _PlayerSkillLoadout.RequestOpen, _PlayerSkillLoadout.RequestDrop, _PlayerSkillLoadout.RequestState
 function _PlayerSkillLoadout:RequestOpen(seq) senderUserId = localUser; return realOpen(self, seq) end
-function _PlayerSkillLoadout:RequestDrop(seq, pred, skillId, dest) senderUserId = localUser; return realDrop(self, seq, pred, skillId, dest) end
+function _PlayerSkillLoadout:RequestDrop(seq, pred, afterRollback, skillId, dest) senderUserId = localUser; return realDrop(self, seq, pred, afterRollback, skillId, dest) end
 function _PlayerSkillLoadout:RequestState() senderUserId = localUser; return realState(self) end
-_PlayerSkillLoadout.ReceiveOpen = function(_, seq, slots, defs, msg, uid) if uid == localUser then _PlayerSkillManagement:ReceiveOpen(seq, slots, defs, msg) end end
-_PlayerSkillLoadout.ReceiveDrop = function(_, seq, slots, msg, reload, uid) if uid == localUser then _PlayerSkillManagement:ReceiveDrop(seq, slots, msg, reload) end end
+_PlayerSkillLoadout.ReceiveOpen = function(_, seq, ok, slots, defs, msg, uid) if uid == localUser then _PlayerSkillManagement:ReceiveOpen(seq, ok, slots, defs, msg) end end
+_PlayerSkillLoadout.ReceiveDrop = function(_, seq, ok, slots, msg, reload, unconfirmed, uid) if uid == localUser then _PlayerSkillManagement:ReceiveDrop(seq, ok, slots, msg, reload, unconfirmed) end end
 _PlayerSkillLoadout.ReceiveState = function(_, state, uid) if uid == localUser then _PlayerSkillManagement:ReceiveServerState(state) end end
 
 local function dropSkill(fromX, toX)
@@ -197,7 +197,31 @@ worldMapOverlay.Enable = false
 _PlayerSkillManagement:OnUpdate(0.016)
 check(townBtn.Enable, "closing world map restores town skill button")
 
--- 5. A save can time out after traveling; the next town keeps the block, error, and last confirmed configuration.
+-- 5. Lobby modals hide SkillManagementEntryGroup/Open so GroupOrder=12 never floats above open dialogs.
+users.alice.CurrentMapName = "formationlobby"
+users.alice.CurrentMap = lobbyMap
+local lobbyModals = {}
+for _, modalPath in ipairs({ "/ui/GMPanelGroup/Panel", "/ui/MonsterDexGroup/Book", "/ui/AbsentResultGroup/Popup", "/ui/FormationGroup/SavingNotice" }) do
+    lobbyModals[modalPath] = { Enable = false }
+end
+local baseGetEntity = _EntityService.GetEntityByPath
+_EntityService.GetEntityByPath = function(self, path)
+    if lobbyModals[path] ~= nil then return lobbyModals[path] end
+    return baseGetEntity(self, path)
+end
+for modalPath, modalNode in pairs(lobbyModals) do
+    modalNode.Enable = true
+    _PlayerSkillManagement:OnUpdate(0.016)
+    check(not lobbyBtn.Enable, "lobby modal " .. modalPath .. " hides lobby Open button")
+    _PlayerSkillManagement:Open()
+    check(not _PlayerSkillManagement._T.open, "cannot open skill management over " .. modalPath)
+    modalNode.Enable = false
+    _PlayerSkillManagement:OnUpdate(0.016)
+    check(lobbyBtn.Enable, "closing " .. modalPath .. " restores lobby Open button")
+end
+_EntityService.GetEntityByPath = baseGetEntity
+
+-- 6. A save can time out after traveling; the next town keeps the block, error, and last confirmed configuration.
 _PlayerSkillManagement:Open()
 local confirmedSlot2 = nodes["Window/Slot2/Name"].TextGUIRendererComponent.Text
 writeErr = 1000004
@@ -220,7 +244,7 @@ for _, mapName in ipairs({ "formationsim", "matchprobe", "testbattle" }) do
     users.alice.CurrentMapName = mapName
     _PlayerSkillManagement:OnUpdate(0.016)
     check(not lobbyBtn.Enable and not townBtn.Enable, "no button on " .. mapName)
-    check(_PlayerSkillLoadout:LobbyPlayer("alice") == nil, "server rejects skill editing on " .. mapName)
+    check(_PlayerSkillLoadout:EditablePlayer("alice") == nil, "server rejects skill editing on " .. mapName)
 end
 
 print("[VRF][TownSkillLoadout] Slice1 PASS checks=" .. tostring(checks))

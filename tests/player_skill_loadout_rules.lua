@@ -25,13 +25,7 @@ assert(catalog:GetSkillBySlot(5) == nil)
 local saved, reads, writes, pending = {}, 0, 0, nil
 local readError, writeError = 0, 0
 local mayCommit, lateCommit = false, nil
-local storageAlerts = 0
-log_warning = function(message)
-    if string.find(message, '1000005', 1, true) then storageAlerts = storageAlerts + 1 end
-end
-local function endStorageCooldown()
-    _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 16
-end
+log_warning = function() end
 _FormationStorage = {
     Read = function(_, profile, key, complete)
         reads = reads + 1
@@ -63,12 +57,12 @@ local b = { CurrentMapName = 'formationlobby', CurrentMap = a.CurrentMap, Player
 local online = { alice = a, bob = b }
 _UserService = { GetUserEntityByUserId = function(_, id) return online[id] end }
 local inbox = {}
-local decode = function(raw) return raw ~= '' and table.concat(loadout:Decode(raw), ',') or nil end
-loadout.ReceiveOpen = function(_, seq, slots, definitions, message, user)
-    inbox[user] = { slots = decode(slots), definitions = definitions, message = message, seq = seq }
+local formatSlots = function(ok, slots) return ok and type(slots) == 'table' and table.concat(slots, ',') or nil end
+loadout.ReceiveOpen = function(_, seq, ok, slots, definitions, message, user)
+    inbox[user] = { ok = ok, slots = formatSlots(ok, slots), definitions = definitions, message = message, seq = seq }
 end
-loadout.ReceiveDrop = function(_, seq, slots, message, reload, user)
-    inbox[user] = { slots = decode(slots), message = message, seq = seq, reload = reload }
+loadout.ReceiveDrop = function(_, seq, ok, slots, message, reload, unconfirmed, user)
+    inbox[user] = { ok = ok, slots = formatSlots(ok, slots), message = message, seq = seq, reload = reload, unconfirmed = unconfirmed }
 end
 local default = 'skill_field_damage,skill_point_stun,skill_point_knockback,skill_point_damage'
 local function open(user, seq)
@@ -79,11 +73,15 @@ end
 local function drop(user, seq, id, slot)
     senderUserId = user
     local previous = inbox[user]
-    loadout:RequestDrop(seq, previous.slots and previous.seq or -previous.seq, id, slot)
+    loadout:RequestDrop(seq, previous.seq, not previous.ok, id, slot)
     return inbox[user]
 end
 assert(open('alice', 1).slots == default)
-assert(string.find(inbox.alice.definitions, '測試第五招', 1, true))
+local foundFifth = false
+for _, def in ipairs(inbox.alice.definitions) do
+    if def.name == '測試第五招' then foundFifth = true end
+end
+assert(foundFifth, 'definitions table preserves fifth skill metadata')
 assert(open('bob', 1).slots == default)
 assert(drop('alice', 2, 'unreleased', 1).slots == nil)
 assert(drop('alice', 3, 'fixture_fifth', 5).slots == nil)
@@ -105,19 +103,15 @@ assert(open('alice', 1).slots == 'fixture_fifth,skill_point_stun,skill_point_kno
 writeError = 1000005
 drop('alice', 2, 'fixture_fifth', 0)
 finish()
-assert(inbox.alice.slots == nil and string.find(inbox.alice.message, '1000005'))
+assert(inbox.alice.slots == nil and not inbox.alice.reload and not inbox.alice.unconfirmed and string.find(inbox.alice.message, '1000005'))
 writeError = 0
-local readsAtLimit, writesAtLimit = reads, writes
-drop('alice', 3, 'fixture_fifth', 0)
-assert(pending == nil and writes == writesAtLimit, 'Credit exhaustion throttles writes')
-assert(open('alice', 4).slots == nil and reads == readsAtLimit, 'Credit exhaustion throttles reloads')
-assert(storageAlerts == 1, 'one alert while Credit is exhausted')
-endStorageCooldown()
-assert(open('alice', 5).slots == 'fixture_fifth,skill_point_stun,skill_point_knockback,skill_point_damage')
+assert(open('alice', 3).slots == 'fixture_fifth,skill_point_stun,skill_point_knockback,skill_point_damage', '1000005 imposes no room-wide cooldown')
 local shipped = { rows[1], rows[2], rows[3], rows[4] }
 assert(catalog:LoadFrom(dataset(SHIPPED.columns, shipped)))
-assert(drop('alice', 6, 'fixture_fifth', 0).reload, 'a stale open catalog cannot change slots')
-open('alice', 7)
+local staleReply = drop('alice', 4, 'fixture_fifth', 0)
+assert(staleReply.reload and not staleReply.unconfirmed and not loadout:IsBusyForUser('alice'),
+    'a stale open catalog requests reload without falsely locking matchmaking state')
+open('alice', 5)
 finish()
 local retired = inbox.alice
 assert(retired.slots == ',skill_point_stun,skill_point_knockback,skill_point_damage')
@@ -169,12 +163,12 @@ _UserService.LocalPlayer = a
 senderUserId = 'alice'
 loadout:HandleUserLeave({ UserId = 'alice' })
 saved.A = nil
-loadout.ReceiveOpen = function(_, seq, slots, definitions, message) ui:ReceiveOpen(seq, slots, definitions, message) end
+loadout.ReceiveOpen = function(_, seq, ok, slots, definitions, message) ui:ReceiveOpen(seq, ok, slots, definitions, message) end
 local lastDropReply
 local oldReply, deferReply, deferredReply
-loadout.ReceiveDrop = function(_, seq, slots, message, reload)
-    lastDropReply = { seq = seq, slots = slots, message = message, reload = reload }
-    oldReply = function() ui:ReceiveDrop(seq, slots, message, reload) end
+loadout.ReceiveDrop = function(_, seq, ok, slots, message, reload, unconfirmed)
+    lastDropReply = { seq = seq, ok = ok, slots = slots, message = message, reload = reload, unconfirmed = unconfirmed }
+    oldReply = function() ui:ReceiveDrop(seq, ok, slots, message, reload, unconfirmed) end
     if deferReply then deferredReply = oldReply else oldReply() end
 end
 local realRequestState = loadout.RequestState
@@ -208,7 +202,6 @@ writeError = 0
 assert(rendered(1) == '空鍵位' and rendered(2) == names[1] and rendered(3) == names[3] and ghost() == nil)
 assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, '1000005'))
 assert(pending == nil and writes == before + 2, 'a failed save discards dependent moves')
-endStorageCooldown()
 gesture(20, 30)
 ui:HandleKey({ key = KeyboardKey.Mouse1 })
 assert(ghost() == nil and ui.overlay.Enable and writes == before + 3)
@@ -258,7 +251,7 @@ local beforeReads = writes
 assert(not loadout:IsBusyForUser('alice') and not loadout:IsBusyForUser('nobody'))
 local cSlots = assert(readConfirmed('C'))
 assert(table.concat(cSlots, ',') == default and writes == beforeReads, 'missing key reads defaults without writing')
-saved.C = loadout:Encode({ '', '', '', '' })
+saved.C = _SkillWireCodec:EncodeLoadout({ '', '', '', '' })
 assert(table.concat(assert(readConfirmed('C')), ',') == ',,,' and writes == beforeReads, 'all-empty save reads empty without fallback')
 readError = 1000004
 assert(readConfirmed('C') == nil and confirmErr ~= '' and confirmErr ~= nil, 'failed read refuses defaults')
@@ -292,6 +285,29 @@ ui:Load()
 assert(not loadout:IsBusyForUser('alice') and ui:MatchBlockState() == '', 'reading the exact late commit unblocks entry')
 assert(rendered(4) == lateName, 'the editor is loaded from the newly confirmed write')
 
+-- A 1000004 (mayCommit=true) whose write never commits expires after the confirm window rather than locking forever.
+writeError, mayCommit = 1000004, true
+gesture(40, 20)
+finish()
+writeError, mayCommit, lateCommit = 0, false, nil
+assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'uncertain write blocks inside confirm window')
+ui:Load()
+assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'early reload stays blocked inside confirm window')
+_UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + loadout.UnconfirmedConfirmWindowSeconds + 1
+assert(not loadout:IsBusyForUser('alice'), 'expired unconfirmed guard releases server lockout cleanly')
+ui:Load()
+assert(ui:MatchBlockState() == '' and not ui._T.needsReload and not ui._T.unconfirmedSave,
+    'reload after confirm window recovers durable bytes without permanent lockout')
+
+-- Catalog mismatch prompts Retry without setting unconfirmedSave on client.
+assert(catalog:LoadFrom(dataset(SHIPPED.columns, shipped)))
+gesture(20, 40)
+assert(lastDropReply.reload and not lastDropReply.unconfirmed and ui._T.needsReload and ui:MatchBlockState() == '',
+    'catalog mismatch shows Retry without falsely blocking client queueing')
+assert(catalog:LoadFrom(dataset(SHIPPED.columns, rows)))
+ui:Load()
+assert(ui:MatchBlockState() == '' and not ui._T.needsReload, 'reloading updated catalog clears Retry cleanly')
+
 -- Queue/battle lock disables editing UI and rejects RequestDrop on server, then re-enables clean edits on unlock.
 local matchLocked = true
 _MatchFlowInput = { AllowsFormationActions = function() return not matchLocked end }
@@ -306,8 +322,8 @@ assert(not ui.overlay.Enable, 'cannot open skill management while queued or in b
 local writesBeforeLockedDrop = writes
 senderUserId = 'alice'
 ui._T.sequence = ui._T.sequence + 1
-loadout:RequestDrop(ui._T.sequence, ui._T.tail, 'skill_field_damage', 2)
-assert(writes == writesBeforeLockedDrop and lastDropReply.slots == '' and not lastDropReply.reload
+loadout:RequestDrop(ui._T.sequence, ui._T.expectedPredecessor, ui._T.afterRollback == true, 'skill_field_damage', 2)
+assert(writes == writesBeforeLockedDrop and not lastDropReply.ok and not lastDropReply.reload and not lastDropReply.unconfirmed
     and string.find(lastDropReply.message, '配對', 1, true), 'server rejects RequestDrop while queued')
 matchLocked = false
 ui:OnUpdate(0)
@@ -320,11 +336,28 @@ _MatchFlow.IsBusyForUser = function() return serverLocked end
 _FormationHandoff.IsLocked = function() return serverLocked end
 _FormationHandoff.IsLockedForUser = function() return serverLocked end
 gesture(20, 40)
-assert(lastDropReply.slots == '' and not lastDropReply.reload and ui._T.tail < 0)
+assert(not lastDropReply.ok and not lastDropReply.reload and ui._T.afterRollback == true)
 serverLocked = false
 gesture(20, 40)
 finish()
-assert(rendered(4) == names[1] and rendered(2) == '空鍵位', 'locked drop rejection preserves tail sync without reopening UI')
+assert(rendered(4) == names[1] and rendered(2) == '空鍵位', 'locked drop rejection preserves predecessor sync without reopening UI')
+
+-- Server MATCH_LOCKED during pipelined S1 (busy) + S2 (queued) replies cleanly to S2 and keeps client/server predecessors aligned.
+ui:CancelPlacement()
+ui:Open()
+assert(not ui._T.needsReload and ui:MatchBlockState() == '')
+gesture(40, 20) -- S1 queued & in-flight on server (moves names[1] from occupied Slot 4 to empty Slot 2)
+gesture(20, 10) -- S2 queued behind S1 (moves preview Slot 2 to empty Slot 1)
+assert(#loadout._T.sessions.alice.saves == 2 and #ui._T.saves == 2, 'S1 in-flight and S2 queued before MATCH_LOCKED')
+serverLocked = true
+gesture(10, 30) -- S3 races ahead of client lock and hits MATCH_LOCKED on server with S2 still queued
+finish() -- S1 commits cleanly; S2 rollback reply follows immediately
+assert(ui._T.pending == nil and #(ui._T.saves or {}) == 0 and ui._T.afterRollback == true,
+    'S2 is never orphaned on MATCH_LOCKED and client releases SAVE lock cleanly after S1')
+serverLocked = false
+gesture(20, 40) -- S1 committed Slot 2 = names[1]; move Slot 2 -> empty Slot 4 succeeds without reload
+finish()
+assert(lastDropReply.ok and not ui._T.needsReload, 'unlocked edit after pipelined MATCH_LOCKED continues without reload mismatch')
 
 -- A definite rejection off-map is processed, not dropped, and is shown when reopening.
 local previous = table.concat(assert(readConfirmed('A')), ',')
@@ -343,9 +376,25 @@ ui:OnUpdate(0)
 ui:Open()
 assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, '儲存技能配置失敗（1000005）', 1, true), 'reopen shows the off-map rejection')
 assert(rendered(4) == names[1], 'failed reload still displays the last confirmed placement')
-endStorageCooldown()
 ui:Load()
 assert(table.concat(assert(readConfirmed('A')), ',') == previous and rendered(4) == names[1], 'successful reload agrees with the rolled-back display')
+
+-- Retired-skill cleanup 1000004 during RequestOpen immediately syncs client serverState = "UNCONFIRMED" via PushState.
+loadout:HandleUserLeave({ UserId = 'alice' })
+saved.A = '1\tretired_skill\t\tskill_point_stun\t'
+ui:Close()
+writeError, mayCommit = 1000004, true
+ui:Open()
+finish()
+writeError, mayCommit, lateCommit = 0, false, nil
+assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED',
+    'retired-skill cleanup timeout in RequestOpen syncs UNCONFIRMED to client immediately')
+_UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + loadout.UnconfirmedConfirmWindowSeconds + 1
+ui:Load()
+finish()
+assert(ui:MatchBlockState() == '' and not loadout:IsBusyForUser('alice'),
+    'expired retired-skill cleanup timeout reloads cleanly')
+
 _MatchFlowInput, _MatchFlow, _FormationHandoff = nil, nil, nil
 ui.openButton = nil
 

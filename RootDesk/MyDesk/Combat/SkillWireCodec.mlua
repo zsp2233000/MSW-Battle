@@ -76,4 +76,66 @@ script SkillWireCodec extends Logic
         end
         return skills
     end
+
+    method string EncodeLoadout(table slots)
+        -- The version marker distinguishes four empty slots from a missing save.
+        return "1\t" .. table.concat(slots, "\t")
+    end
+
+    method table DecodeLoadout(string raw)
+        -- Reject malformed saved values instead of replacing them with defaults.
+        local fields = self:SplitCells(raw)
+        if #fields ~= 5 or fields[1] ~= "1" then return nil end
+        local slots, seen = {}, {}
+        for slot = 1, 4 do
+            local id = fields[slot + 1]
+            if string.find(id, "[\r\n]") or (id ~= "" and seen[id]) then return nil end
+            seen[id] = true
+            slots[slot] = id
+        end
+        return slots
+    end
+
+    method integer FindLoadoutSlot(table slots, string skillId)
+        -- The library and the equipped strip agree about a skill's source.
+        for slot = 1, 4 do
+            if slots[slot] == skillId then return slot end
+        end
+        return 0
+    end
+
+    method table PlanLoadoutDrop(table slots, string skillId, integer destination)
+        -- Zero means the library. A placement clears its source and overwrites its destination, never swaps.
+        if skillId == "" or destination < 0 or destination > 4 or destination % 1 ~= 0 then return nil end
+        local source = self:FindLoadoutSlot(slots, skillId)
+        if destination == source then return nil end
+        local nextSlots = { slots[1], slots[2], slots[3], slots[4] }
+        if source > 0 then nextSlots[source] = "" end
+        if destination > 0 then nextSlots[destination] = skillId end
+        return nextSlots
+    end
+
+    method string ValidatedLoadoutRaw(table slots)
+        -- Serialize and verify one four-slot loadout before locking or sending it.
+        if type(slots) ~= "table" then return "" end
+        local raw = self:EncodeLoadout(slots)
+        return self:DecodeLoadout(raw) ~= nil and raw or ""
+    end
+
+    method table BuildLibraryDefinitions(table library)
+        -- Convert server skill catalog records into structured client definition entries.
+        local definitions = {}
+        if type(library) ~= "table" then return definitions end
+        for _, skill in ipairs(library) do
+            table.insert(definitions, {
+                id = skill.SkillId,
+                name = skill.DisplayName,
+                icon = skill.IconRUID,
+                damage = skill.Damage,
+                cooldown = skill.CooldownSeconds,
+                uses = skill.UsesPerMatch,
+            })
+        end
+        return definitions
+    end
 end

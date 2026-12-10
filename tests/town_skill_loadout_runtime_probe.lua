@@ -30,8 +30,8 @@ end
 local function run()
     assert(Environment:IsMakerPlay(), "Maker Play only")
     if STEP == "TOWN_UI" then
-        local town = ui("SkillManagementGroup/TownOpen")
-        local lobby = ui("SkillManagementGroup/Open")
+        local town = ui("SkillManagementEntryGroup/TownOpen")
+        local lobby = ui("SkillManagementEntryGroup/Open")
         local hud = ui("FactionWarGroup/TownHUD")
         local mapButton = ui("WorldMapGroup/OpenButton")
         local overlay = ui("SkillManagementGroup/Overlay")
