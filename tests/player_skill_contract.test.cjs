@@ -267,3 +267,15 @@ test('#156 matched battle wires per-side ticket loadouts before combat while pre
   assert.match(startMatch, /InitializeMatchedBattleWithLoadouts\(/);
   assert.match(startMatch, /InitializeMatchedBattle\(/);
 });
+
+test('#158 matched battles lock active/terminal SetPlayerLoadout and log resume state on reconnect', () => {
+  const session = source(SESSION);
+  const setLoadout = body(session, 'SetPlayerLoadout');
+  assert.match(setLoadout, /self:BattleMode\(\) == "MATCHED"/);
+  assert.match(setLoadout, /self:IsBattleActive\(\)/);
+  assert.match(setLoadout, /\[VRF\]\[PlayerSkill\] LOADOUT_LOCKED/);
+  const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
+  const reconnect = matched.match(/handler HandleResultReconnect\([^]*?(?=\n    @|\n    method|\nend)/)?.[0] || '';
+  assert.match(reconnect, /\[VRF\]\[PlayerSkill\] RESUME profile=/);
+  assert.doesNotMatch(reconnect, /MonsterLevelStorage|Settle/);
+});

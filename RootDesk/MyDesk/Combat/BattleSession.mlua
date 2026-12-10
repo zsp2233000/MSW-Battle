@@ -419,6 +419,10 @@ script BattleSession extends Component
         -- Bind or clear a participant's four-slot skill loadout and publish their side's replicated bar.
         local caster = self._T.skillCaster
         if not isvalid(caster) or profile == "" or profile == nil then return false end
+        if self:BattleMode() == "MATCHED" and (self:IsBattleActive() or self.Phase == "RESULT" or self.Phase == "ABORTED") then
+            log("[VRF][PlayerSkill] LOADOUT_LOCKED profile=" .. tostring(profile) .. " phase=" .. tostring(self.Phase))
+            return false
+        end
         local side = self:SkillSideForProfile(profile)
         if side == "" then return false end
         caster:SetPlayerLoadout(profile, slots)

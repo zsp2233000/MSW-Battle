@@ -463,4 +463,109 @@ do
         "MatchedBattle delivers away locked loadout")
 end
 
+-- Slice 5 (#158 Lobby): Absent cloning, late admission (custom & explicit empty), retained reconnect & relogin Rejoin, and stale ticket immunity.
+do
+    local function newLobbyRoomStub()
+        local stub = { started = nil }
+        function stub:InitializeMatchedBattleWithLoadouts(key, home, away, homeUnits, awayUnits, homeLoadout, awayLoadout)
+            self.started = { key = key, home = home, away = away, homeUnits = homeUnits, awayUnits = awayUnits,
+                homeLoadout = homeLoadout, awayLoadout = awayLoadout }
+            return true
+        end
+        stub.InitializeMatchedBattle = stub.InitializeMatchedBattleWithLoadouts
+        function stub:SetMatchHooks() end
+        return stub
+    end
+
+    -- Subcase A & B: Custom and explicit-empty absent side fails move -> starts absent -> late Recover -> Rendezvous -> Admit preserves locked ticket loadout.
+    for _, case in ipairs({
+        { slots = { "skill_point_stun", "", "fixture_fifth", "skill_point_knockback" }, expect = "skill_point_stun,,fixture_fifth,skill_point_knockback" },
+        { slots = { "", "", "", "" }, expect = ",,," },
+    }) do
+        local h = newHarness()
+        h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "skill_point_damage", "" })
+        h.skillSaves.PB = _PlayerSkillLoadout:Encode(case.slots)
+        _MatchFlow:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
+            WorldId = function() return "w1" end, MatchMap = function() return { GetComponent = function() return nil end, GetFirstChildComponentByTypeName = function() return nil end } end, User = function(_, u) return h.users[u] end,
+            Users = function() return { h.users.alice, h.users.bob } end, Now = function() return h.now end, Pause = function() end,
+            After = function(_, _, fn) return 1 end, CancelTimer = function() end,
+            CreateMatchRoom = function(_, k)
+                local roomObj = { key = k, moved = {}, IsValid = function() return true end }
+                h.createdRooms = h.createdRooms or {}
+                h.createdRooms[k] = roomObj
+                return roomObj
+            end, SendReady = function(_, _, _, d) d(true) end })
+        local moveFail = true
+        local origAd = _MatchFlow:TransferAdapter()
+        _MatchFlow:UseAdapters(_MatchQueueLocal, {
+            FindRoom = function(s, key) return origAd:FindRoom(key) end,
+            MoveToMatch = function(s, room, uid) if uid == "bob" and moveFail then return false end return origAd:MoveToMatch(room, uid) end,
+            MoveToLobby = function() return true end,
+            MoveToTown = function() return true end,
+        })
+        _MatchFlow:QueueForUser("alice")
+        _MatchFlow:QueueForUser("bob")
+        local pA, pB = _MatchFlow:PlayerFlow("alice").phase, _MatchFlow:PlayerFlow("bob").phase
+        local matchKey = pA.handoff.data.matchKey
+        check(pA.handoff.data.state == "IN_ROOM" and pB.handoff.data.state == "TRANSFER", "#158 Lobby absent Bob held at TRANSFER while Alice IN_ROOM")
+
+        h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_damage", "", "" })
+        _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
+        local coord, battle = setmetatable({ _T = {}, Entity = {} }, { __index = _MatchedBattle }), newLobbyRoomStub()
+        coord:OnBeginPlay()
+        local adm = { key = matchKey, home = "PA", away = "PB", homeTicket = pA.handoff.id, awayTicket = "",
+            homeTown = "", awayTown = "", guard = false, absent = "away", absentProfile = "PB", pairing = pA.handoff.data.match }
+        coord:HoldForAbsent(battle, adm, { h.users.alice }, false)
+        coord:HoldForAbsent(battle, adm, { h.users.alice }, true)
+        check(battle.started ~= nil and table.concat(battle.started.awayLoadout, ",") == case.expect,
+            "#158 Lobby HoldForAbsent clones absent loadout (" .. case.expect .. ") despite newer prefs")
+
+        h.now = (pB.entryDeadline or h.now) + 1000
+        moveFail = false
+        _RoomService = { RoomKey = "__main__", IsInstanceRoom = function() return false end }
+        check(_MatchFlow:LateEntryOpen("bob", pB), "#158 Lobby LateEntryOpen remains open")
+        _MatchFlow:Recover("bob")
+        local recB = _MatchFlow:PlayerFlow("bob").phase
+        check(recB ~= nil and recB.handoff.data.state == "IN_ROOM" and h.movedUsers.bob == matchKey
+            and table.concat(_FormationHandoff:SkillLoadout(recB.handoff.id), ",") == case.expect,
+            "#158 Lobby late Bob admits IN_ROOM with original frozen ticket loadout")
+
+        local stale = _HttpService:JSONDecode(h.transfers.PB)
+        stale.matchKey = "stale-room"
+        stale.transfer.skillLoadout = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" })
+        h.transfers.PB = _HttpService:JSONEncode(stale)
+        local read = _FormationHandoff:OpenForUser("bob")
+        check(read ~= nil and read.data.matchKey == "stale-room" and table.concat(battle.started.awayLoadout, ",") == case.expect,
+            "#158 rereading a different ticket cannot alter the room's copied loadout")
+    end
+
+    -- Retained reconnect and relogin preserve the IN_ROOM ticket's frozen loadout.
+    local hR = newHarness()
+    hR.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_point_knockback", "" })
+    hR.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "", "" })
+    _MatchFlow:QueueForUser("alice")
+    _MatchFlow:QueueForUser("bob")
+    local pA = _MatchFlow:PlayerFlow("alice").phase
+    local matchKey = pA.handoff.data.matchKey
+    hR.skillSaves.PA = _PlayerSkillLoadout:Encode({ "skill_field_damage", "", "", "" })
+    _MatchFlow:Depart("alice", "Disconnect")
+    _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
+    _MatchFlow:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
+        WorldId = function() return "w1" end, MatchMap = function() return { GetComponent = function() return nil end, GetFirstChildComponentByTypeName = function() return nil end } end, User = function(_, u) return hR.users[u] end,
+        Users = function() return { hR.users.alice, hR.users.bob } end, Now = function() return hR.now end, Pause = function() end,
+        After = function(_, _, fn) return 1 end, CancelTimer = function() end,
+        CreateMatchRoom = function(_, k) return hR.createdRooms[k] end, SendReady = function(_, _, _, d) d(true) end })
+    _MatchFlow:HandleUserReconnectEvent({ UserId = "alice" })
+    check(not _MatchFlow:IsOffline("alice") and _MatchFlow:PlayerFlow("alice").phase.handoff.data.state == "IN_ROOM",
+        "#158 Lobby retained reconnect restores ticket IN_ROOM")
+
+    local alice2 = { Id = "u1b", CurrentMapName = "formationlobby", PlayerComponent = { UserId = "alice2", ProfileCode = "PA" } }
+    hR.users.alice2 = alice2
+    _RoomService = { RoomKey = "__main__", IsInstanceRoom = function() return false end }
+    _MatchFlow:Recover("alice2")
+    check(hR.movedUsers.alice2 == matchKey and table.concat(_FormationHandoff:SkillLoadout(_MatchFlow:PlayerFlow("alice2").phase.handoff.id), ",") == "fixture_fifth,,skill_point_knockback,",
+        "#158 Lobby relogin Rejoin routes to running match and keeps frozen PA loadout")
+
+end
+
 print("[VRF][MatchedSkillLoadout] PASS checks=" .. tostring(checks))

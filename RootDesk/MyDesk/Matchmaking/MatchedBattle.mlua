@@ -392,6 +392,12 @@ script MatchedBattle extends Component
         local user = _UserService:GetUserEntityByUserId(event.UserId)
         if not isvalid(user) or not isvalid(user.PlayerComponent) then return end
         local profile = user.PlayerComponent.ProfileCode
+        local map = isvalid(self.Entity) and self.Entity.CurrentMap or nil
+        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if isvalid(battle) and user.CurrentMap == map and battle:IsBattleActive() and battle:ParticipantSide(profile) ~= "" then
+            log("[VRF][PlayerSkill] RESUME profile=" .. profile .. " match=" .. tostring(self._T.matchKey)
+                .. " state=" .. string.gsub(battle:SkillStateForProfile(profile), "\n", ";"))
+        end
         if self._T.experienceSent[profile] ~= nil then
             self._T.experienceSent[profile] = nil
             log("[VRF][MatchedBattle] experience receipt re-armed user=" .. event.UserId)

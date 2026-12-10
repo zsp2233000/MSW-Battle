@@ -1902,6 +1902,114 @@ do
         end
     )
 
+    -- #158: Late arrival (explicit empty + absent), same-room retained reconnect, relogin, single-clock continuation, and MATCHED-only lock.
+    local savedClock = _UtilLogic
+    local function stepBoth(match, sec)
+        local n = math.floor(sec * 60 + 0.5)
+        for _ = 1, n do
+            _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + 1 / 60
+            _UtilLogic.ElapsedSeconds = _UtilLogic.ElapsedSeconds + 1 / 60
+            match:steps(1)
+        end
+    end
+
+    -- Explicit-empty absent side stays disabled on late entry after offline gate clears.
+    setupMatchedRoom({ "", "", "", "" }, { "fixture_fifth", "", "", "" }, function(match, session, home, _, _, _, _, _, inputsByUser)
+        offlineUserId = "u-home"
+        check(session:TryCastPlayerSkillForUser("u-home", 1).reason == "NOT_PARTICIPANT", "#158 absent side cannot cast offline")
+        offlineUserId = nil
+        local homeInput, homeParts = skillBarClient()
+        homeInput.ClickSoundRUID = ""
+        inputsByUser["u-home"] = homeInput
+        _UserService.LocalPlayer = home
+        homeInput:OnUpdate(0)
+        check(session.HomeSkillLoadoutActive and session:SkillBarDefinitionForProfile("home") == "", "#158 late explicit-empty preserves empty bar")
+        check(not homeParts.Slot1.ButtonComponent.Enable and session:TryCastPlayerSkillForUser("u-home", 1).reason == "NO_SKILL",
+            "#158 late explicit-empty disables HUD and rejects NO_SKILL")
+    end)
+
+    -- Same-room retained reconnect + relogin preserves uses, shared/skill cooldowns on one clock, and locks live loadouts.
+    setupMatchedRoom(
+        { "skill_field_damage", "skill_point_stun", "fixture_fifth", "skill_point_knockback" },
+        { "fixture_fifth", "", "skill_point_damage", "" },
+        function(match, session, home, _, _, awayUnit, _, _, inputsByUser)
+            local captured = {}
+            local prevLog = log
+            log = function(m) table.insert(captured, tostring(m)) end
+            local homeInput, homeParts = skillBarClient()
+            homeInput.ClickSoundRUID = ""
+            inputsByUser["u-home"] = homeInput
+            _UserService.LocalPlayer = home
+            homeInput:OnUpdate(0)
+            senderUserId = "u-home"
+            homeInput:HandleKey({ key = KeyboardKey.Alpha1 })
+            stepBoth(match, 0.15) -- hit still pending (0.25s); 0.85s GCD + 13.85s own CD left.
+
+            offlineUserId = "u-home"
+            check(session:TryCastPlayerSkillForUser("u-home", 3).reason == "NOT_PARTICIPANT", "#158 offline retained player rejects cast")
+            stepBoth(match, 0.20) -- total 0.35s: pre-disconnect hit lands, 0.65s GCD + 13.65s own CD left.
+            check(awayUnit.Hp == 380, "#158 pre-disconnect skill hit resolves on battle clock")
+            check(session:SetPlayerLoadout("home", { "skill_point_damage", "", "", "" }) == false, "#158 live MATCHED battle locks SetPlayerLoadout")
+
+            offlineUserId = nil
+            match.coordinator:HandleResultReconnect({ UserId = "u-home" })
+            homeInput:OnUpdate(0)
+            local reInput, reParts = skillBarClient()
+            reInput:OnUpdate(0)
+            for _, parts in ipairs({ homeParts, reParts }) do
+                check(parts.Name1.TextGUIRendererComponent.Text == "天怒" and parts.Count1.TextGUIRendererComponent.Text == "x1"
+                    and parts.Mask1.Enable and parts.Mask3.Enable and parts.Count3.TextGUIRendererComponent.Text == "x3",
+                    "#158 same-room and rebuilt HUD preserve uses and shared/skill masks on reconnect")
+            end
+            reInput:OnCastReply(session, "wrong-match", 999, false, "NO_USES")
+            check(session:TryCastPlayerSkillForUser("u-home", 3).reason == "SHARED_COOLDOWN", "#158 shared GCD still active after reconnect")
+
+            stepBoth(match, 0.70) -- total 1.05s: shared GCD expired, slot 1 own CD ~12.95s left.
+            check(session:TryCastPlayerSkillForUser("u-home", 1).reason == "SKILL_COOLDOWN", "#158 slot 1 still enforces own CD")
+            check(session:TryCastPlayerSkillForUser("u-home", 3).accepted, "#158 slot 3 casts right after shared GCD")
+
+            -- Relogin as new UserId with same ProfileCode ("home").
+            for i = #match.users, 1, -1 do
+                if match.users[i].PlayerComponent.UserId == "u-home" then table.remove(match.users, i) end
+            end
+            local home2 = match:user("u-home-2", "home")
+            local rejoinInput, rejoinParts = skillBarClient()
+            _UserService.LocalPlayer = home2
+            rejoinInput:OnUpdate(0)
+            check(session:TryCastPlayerSkillForUser("u-home", 1).reason == "NOT_PARTICIPANT", "#158 kicked userId cannot cast after relogin")
+            check(rejoinParts.Count1.TextGUIRendererComponent.Text == "x1" and rejoinParts.Count3.TextGUIRendererComponent.Text == "x2"
+                and rejoinParts.Mask1.Enable and rejoinParts.Mask3.Enable, "#158 relogin HUD shows remaining uses and both cooldowns")
+            stepBoth(match, 12.90) -- total 13.95s
+            check(session:TryCastPlayerSkillForUser("u-home-2", 1).reason == "SKILL_COOLDOWN", "#158 relogin blocks recast before single-clock expiry")
+            stepBoth(match, 0.15) -- total 14.10s
+            check(session:TryCastPlayerSkillForUser("u-home-2", 1).accepted, "#158 relogin casts slot 1 after original cooldown expires")
+
+            local sawResume, sawLocked = false, false
+            for _, line in ipairs(captured) do
+                if string.find(line, "[VRF][PlayerSkill] RESUME profile=home", 1, true) then sawResume = true end
+                if string.find(line, "[VRF][PlayerSkill] LOADOUT_LOCKED profile=home", 1, true) then sawLocked = true end
+            end
+            check(sawResume and sawLocked, "#158 logs [VRF][PlayerSkill] RESUME and LOADOUT_LOCKED cleanly")
+            for _, phase in ipairs({ "RESULT", "ABORTED" }) do
+                session.Phase = phase
+                check(not session:SetPlayerLoadout("home", { "", "", "", "" }), "#158 matched loadout stays locked at " .. phase)
+            end
+            log = prevLog
+        end
+    )
+
+    -- Non-MATCHED (TEST / GM) rooms still allow SetPlayerLoadout outside active combat.
+    local testMatch = newMatch({ matched = false })
+    local gm = testMatch:user("gm", "home")
+    gm.GetComponent = function() return nil end
+    gm.GetChildComponentsByTypeName = function() return {} end
+    testMatch.map.components["script.TestBattleRoom"] = { OwnerProfile = "home" }
+    testMatch.session:InitializeTestBattle()
+    testMatch.session.Phase = "RESULT"
+    check(testMatch.session:SetPlayerLoadout("home", { "fixture_fifth", "", "", "" }) == true,
+        "#158 BattleSession lock is scoped to MATCHED so GM/TEST rounds still allow reconfiguration")
+    _UtilLogic = savedClock
+
     KeyboardKey = oldKey
     _RoomService, _GMCommandService, _EntityService, _UILogic, _InputService, _SpawnService = oldRoom, oldGM, oldEntities, oldUiLogic, oldInput, oldSpawn
 end

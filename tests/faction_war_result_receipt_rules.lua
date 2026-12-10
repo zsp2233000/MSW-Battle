@@ -8,6 +8,7 @@ local function exercise(kind)
     setmetatable(match, { __index = matchedBattle })
     local guard, war = kind == "GUARD", kind ~= "LOBBY"
     local battle = { Phase = "WAITING", MatchKey = "test-match", SetMatchHooks = acceptMatchHooks, ResultReport = function() return nil end }
+    function battle:IsBattleActive() return self.Phase == "BATTLE" end
     local map = { GetComponent = function(_, name) assert(name == "script.BattleSession"); return battle end }
     match.Entity = { CurrentMap = map }
     local function player(id, profile, currentMap)

@@ -755,4 +755,79 @@ do
     end
 end
 
+-- #158: Late entry and both reconnect paths preserve the same war battle's skills and cooldowns.
+do
+    local h = newWarHarness()
+    h.skillSaves.PA = _PlayerSkillLoadout:Encode({ "fixture_fifth", "", "skill_point_knockback", "" })
+    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_point_stun", "", "", "" })
+    local moveFailBob = true
+    local origTransfer = _MatchFlow:TransferAdapter()
+    _MatchFlow:UseAdapters(_MatchQueueLocal, {
+        FindRoom = function(_, k) return origTransfer:FindRoom(k) end,
+        MoveToMatch = function(_, r, u) if u == "bob" and moveFailBob then return false end return origTransfer:MoveToMatch(r, u) end,
+        MoveToLobby = function() return true end,
+        MoveToTown = function() return true end,
+    })
+
+    h.localUser = "alice"; _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
+    h.localUser = "bob"; _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("zuoying"); _FactionWarMapUI:ConfirmAttack()
+    local phaseA, phaseB = _MatchFlow:PlayerFlow("alice").phase, _MatchFlow:PlayerFlow("bob").phase
+    local matchKey = phaseA.handoff.data.matchKey
+    check(phaseB.handoff.data.state == "TRANSFER", "#158 war absent Bob stays TRANSFER in gushan")
+
+    h.skillSaves.PB = _PlayerSkillLoadout:Encode({ "skill_field_damage", "skill_point_damage", "", "" })
+    local map, session, _, coord = mountBattleRoom(h, matchKey)
+    h.users.alice.CurrentMapName, h.users.alice.CurrentMap = "matchprobe", map
+    coord:HoldForAbsent(session, {
+        key = matchKey, home = "PA", away = "PB", homeTicket = phaseA.handoff.id, awayTicket = "",
+        homeTown = "zuoying", awayTown = "gushan", guard = false, absent = "away", absentProfile = "PB", pairing = phaseA.handoff.data.match,
+    }, { h.users.alice }, true)
+    check(session.Phase == "BATTLE" and session:TryCastPlayerSkillForUser("bob", 1).reason == "NOT_PARTICIPANT", "#158 war absent Bob cannot cast before entering")
+
+    -- Bob enters late via Recover -> LateEntryOpen -> Rendezvous -> Admit and gets frozen slot 1 only.
+    h.now = (phaseB.entryDeadline or h.now) + 1000
+    moveFailBob = false
+    _RoomService = { RoomKey = "__main__", IsInstanceRoom = function() return false end }
+    check(_MatchFlow:LateEntryOpen("bob", phaseB), "#158 war LateEntryOpen open")
+    _MatchFlow:Recover("bob")
+    h.users.bob.CurrentMapName, h.users.bob.CurrentMap = "matchprobe", map
+    _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
+    check(_MatchFlow:PlayerFlow("bob").phase.handoff.data.state == "IN_ROOM" and session:TryCastPlayerSkillAtForUser("bob", 1, -7, 0).accepted
+        and session:TryCastPlayerSkillForUser("bob", 2).reason == "NO_SKILL", "#158 late war Bob casts frozen slot 1 and rejects empty slot 2")
+
+    -- Retained reconnect + relogin Rejoin continue single-clock charges & cooldowns for Alice.
+    local cap, prevLog = {}, log
+    log = function(m) table.insert(cap, tostring(m)) end
+    check(session:TryCastPlayerSkillForUser("alice", 1).accepted, "#158 war Alice casts slot 1")
+    h.serverNow = h.serverNow + 0.2; session:StepSimulation(0.2)
+    _MatchFlow:Depart("alice", "Disconnect")
+    check(session:TryCastPlayerSkillForUser("alice", 3).reason == "NOT_PARTICIPANT", "#158 offline war Alice rejects cast")
+    check(session:SetPlayerLoadout("PA", { "skill_field_damage", "", "", "" }) == false, "#158 war active battle locks SetPlayerLoadout")
+    _MatchFlow:HandleUserReconnectEvent({ UserId = "alice" })
+    coord:HandleResultReconnect({ UserId = "alice" })
+    check(session:TryCastPlayerSkillAtForUser("alice", 3, 0, 0).reason == "SHARED_COOLDOWN", "#158 retained war reconnect keeps shared GCD")
+
+    local alice2 = { Id = "u1b", CurrentMapName = "zuoying", CurrentMap = map, Visible = true, PlayerComponent = { UserId = "alice2", ProfileCode = "PA" } }
+    h.users.alice2 = alice2
+    _RoomService = { RoomKey = "__main__", IsInstanceRoom = function() return false end }
+    _MatchFlow:Recover("alice2")
+    alice2.CurrentMapName, alice2.CurrentMap = "matchprobe", map
+    _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
+    check(h.movedUsers.alice2 == matchKey and session:TryCastPlayerSkillForUser("alice2", 1).reason == "SHARED_COOLDOWN",
+        "#158 war relogin Rejoin routes back and enforces remaining shared GCD")
+    h.serverNow = h.serverNow + 0.9; session:StepSimulation(0.9)
+    check(session:TryCastPlayerSkillForUser("alice2", 1).reason == "SKILL_COOLDOWN",
+        "#158 war relogin enforces remaining own CD after shared GCD clears")
+    check(session:TryCastPlayerSkillAtForUser("alice2", 3, 0, 0).accepted, "#158 war relogin slot 3 casts after shared GCD")
+    h.serverNow = h.serverNow + 4.0; session:StepSimulation(4.0)
+    check(session:TryCastPlayerSkillForUser("alice2", 1).accepted, "#158 war relogin slot 1 casts after original 5s CD")
+
+    local sawResume = false
+    for _, line in ipairs(cap) do
+        if string.find(line, "[VRF][PlayerSkill] RESUME profile=PA", 1, true) then sawResume = true break end
+    end
+    check(sawResume, "#158 war HandleResultReconnect emits [VRF][PlayerSkill] RESUME")
+    log = prevLog
+end
+
 print("[VRF][FactionWarSkillLoadout] ALL PASS checks=" .. tostring(checks))
