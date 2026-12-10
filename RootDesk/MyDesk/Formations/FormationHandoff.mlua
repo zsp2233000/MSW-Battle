@@ -727,10 +727,13 @@ script FormationHandoff extends Logic
         local skillLoadout = nil
         if transfer.skillLoadout ~= nil then
             if type(transfer.skillLoadout) ~= "string" then return nil end
-            if _SkillWireCodec ~= nil then
-                skillLoadout = _SkillWireCodec:DecodeLoadout(transfer.skillLoadout)
-                if skillLoadout == nil then return nil end
+            -- Only a missing field is legacy. Never fall back to defaults when a sealed loadout cannot be read.
+            if _SkillWireCodec == nil then
+                log_warning("[VRF][Handoff] sealed skill loadout rejected: codec unavailable")
+                return nil
             end
+            skillLoadout = _SkillWireCodec:DecodeLoadout(transfer.skillLoadout)
+            if skillLoadout == nil then return nil end
         end
         return { document = doc, units = fixed, skillLoadout = skillLoadout }
     end

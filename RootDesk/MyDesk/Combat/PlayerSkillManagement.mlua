@@ -437,6 +437,7 @@ script PlayerSkillManagement extends Logic
         end
         self._T.preview = preview
         self._T.message = "儲存技能配置中…"
+        -- Send the predecessor and rollback marker from before advancing the local save sequence.
         local predecessor = self._T.expectedPredecessor
         local afterRollback = self._T.afterRollback == true
         self._T.sequence = self._T.sequence + 1

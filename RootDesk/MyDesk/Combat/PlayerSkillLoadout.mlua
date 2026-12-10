@@ -11,6 +11,7 @@ script PlayerSkillLoadout extends Logic
         -- Reset room-scoped session and profile operation tracking across Maker play sessions.
         self._T.sessions = {}
         self._T.profileOperations = {}
+        log("[VRF][SkillLoadout] ready")
     end
 
     @ExecSpace("ServerOnly")
