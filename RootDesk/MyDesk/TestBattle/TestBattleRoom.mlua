@@ -56,6 +56,9 @@ script TestBattleRoom extends Component
         if battle.SessionGeneration == 0 and not battle:InitializeTestBattle() then return false end
         local options = battle:GetDeploymentOptions()
         if options == nil then return false end
+        if self._T.session.skillLoadout ~= nil then
+            battle:SetPlayerLoadout(self._T.session.ownerProfile, self._T.session.skillLoadout)
+        end
         local catalog = {}
         for _, option in ipairs(options) do
             table.insert(catalog, { id = option.monsterId, label = option.monsterName, portrait = option.standRuid,
@@ -135,18 +138,24 @@ script TestBattleRoom extends Component
                 local result = mem:GetVariableAndWait(key)
                 if result ~= nil and result.Code == SharedMemoryResultCode.OK and result.Info ~= nil and result.Info.Value ~= "" then
                     local data = _HttpService:JSONDecode(result.Info.Value)
-                    if type(data) == "table"
-                        and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
-                        and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
-                        and type(data.originMap) == "string" and data.originMap ~= "" then
-                        return {
-                            sessionId = data.sessionId or "",
-                            roomKey = data.roomKey or roomKey,
-                            ownerUserId = data.ownerUserId,
-                            ownerProfile = data.ownerProfile,
-                            originMap = data.originMap,
-                            originRoomKey = data.originRoomKey or "",
-                        }
+                    if type(data) == "table" then
+                        local hasSkill = data.skillLoadout ~= nil
+                        local skillLoadout = hasSkill and type(data.skillLoadout) == "string" and _SkillWireCodec:DecodeLoadout(data.skillLoadout) or nil
+                        local validLoadout = not hasSkill or skillLoadout ~= nil
+                        if validLoadout
+                            and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
+                            and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
+                            and type(data.originMap) == "string" and data.originMap ~= "" then
+                            return {
+                                sessionId = data.sessionId or "",
+                                roomKey = data.roomKey or roomKey,
+                                ownerUserId = data.ownerUserId,
+                                ownerProfile = data.ownerProfile,
+                                originMap = data.originMap,
+                                originRoomKey = data.originRoomKey or "",
+                                skillLoadout = skillLoadout,
+                            }
+                        end
                     end
                 end
             end

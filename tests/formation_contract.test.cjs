@@ -428,3 +428,19 @@ test('only FormationHandoff owns the profile edit lock', () => {
   assert.doesNotMatch(match, /\.handoff\.(?:data(?:\.\w+)*|id|failure)\s*=[^=]/, 'the flow reads handoff metadata but does not mutate it');
   assert.doesNotMatch(match, /_UNCONFIRMED/, 'match flow reports reducer-known failure codes');
 });
+
+test('#156 queue locks confirmed skills in existing ticket without altering adapters or skill edit lock rules', () => {
+  const handoff = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
+  const flow = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
+  const loadout = read('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
+  const management = read('RootDesk/MyDesk/Combat/PlayerSkillManagement.mlua');
+
+  assert.match(flow, /_PlayerSkillLoadout:IsBusyForUser\(/, 'match flow rejects queue while skill loadout is busy/unconfirmed');
+  assert.doesNotMatch(flow, /PlayerSkillLoadoutV1/, 'match flow does not inspect skill storage keys directly');
+  assert.match(handoff, /_PlayerSkillLoadout:ReadConfirmed\(/, 'reserve captures confirmed skill loadout');
+  assert.match(handoff, /latest\.skillLoadout = record\.transfer\.skillLoadout/, 'seal retains ticket skill loadout');
+  assert.match(handoff, /method any SkillLoadout\(string ticketId\)/, 'handoff exposes decoded SkillLoadout lookup');
+  assert.match(loadout, /method void RequestDrop\([^]*_MatchFlow:IsBusyForUser[^]*_FormationHandoff:IsLockedForUser/, 'server refuses RequestDrop during active queue/match');
+  assert.match(management, /method string MatchBlockState\(/, 'client reports unconfirmed skill save blocking state');
+  assert.match(management, /AllowsFormationActions\(/, 'skill management gates editing on matchmaking lock');
+});

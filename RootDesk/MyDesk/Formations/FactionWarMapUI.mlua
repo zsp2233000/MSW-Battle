@@ -331,6 +331,7 @@ script FactionWarMapUI extends Logic
         -- The map belongs to the towns; the lobby screen drawn over a town hides it too.
         local player = _UserService.LocalPlayer
         return isvalid(player) and _FactionWar:IsTown(player.CurrentMapName) and not _FormationLobby:IsTownPanelOpen()
+            and not (_PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen())
     end
 
     @ExecSpace("ClientOnly")
@@ -363,6 +364,17 @@ script FactionWarMapUI extends Logic
         if _FactionWarMapSession:SetTown(player.CurrentMapName) and view.open and available then self:ShowHere(player.CurrentMapName) end
         self:ExpireAsk()
         self:UpdateHover()
+        local skillBlock = self:SkillBlockState()
+        if skillBlock ~= self._T.skillBlock then
+            self._T.skillBlock = skillBlock
+            if view.selected ~= nil then self:RenderSelection() end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method string SkillBlockState()
+        -- Reuse the same local save readiness as the lobby queue action.
+        return _PlayerSkillManagement ~= nil and _PlayerSkillManagement.MatchBlockState ~= nil and _PlayerSkillManagement:MatchBlockState() or ""
     end
 
     @ExecSpace("ClientOnly")
@@ -473,7 +485,8 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void RenderSelection()
-        local view = _FactionWarMapSession:Selection()
+        -- Keep the target confirmation in sync with the shared skill save gate.
+        local view = _FactionWarMapSession:Selection(self:SkillBlockState())
         self:SetText("Overlay/Window/Side/Header", view.heading)
         self:SetNotice(view.notice)
         self:RenderConfirm(view.confirm)
@@ -562,6 +575,13 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ConfirmAttack()
+        -- Confirm the selected target only after the shared skill save gate clears.
+        local skillBlock = self:SkillBlockState()
+        if skillBlock ~= "" then
+            self:RenderSelection()
+            log("[VRF][FactionWarMap] ui confirm blocked skillState=" .. skillBlock)
+            return
+        end
         local target = _FactionWarMapSession:Confirm()
         if target == "" then return end
         self:RenderSelection()
@@ -602,10 +622,10 @@ script FactionWarMapUI extends Logic
         self:SetText("Confirm/Window/Target", confirm.target)
         self:SetText("Confirm/Window/Note", confirm.note)
         self:SetText("Confirm/Window/Status", confirm.status)
-        for _, name in ipairs({ "Yes", "No" }) do
-            local button = self:Ui("Confirm/Window/" .. name)
-            if isvalid(button) then button.ButtonComponent.Enable = not confirm.pending end
-        end
+        local yes = self:Ui("Confirm/Window/Yes")
+        if isvalid(yes) then yes.ButtonComponent.Enable = not confirm.pending and confirm.blocked ~= true end
+        local no = self:Ui("Confirm/Window/No")
+        if isvalid(no) then no.ButtonComponent.Enable = not confirm.pending end
     end
 
     @ExecSpace("ClientOnly")

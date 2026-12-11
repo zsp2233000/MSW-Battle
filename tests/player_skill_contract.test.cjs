@@ -223,3 +223,59 @@ test('the point skill: the click belongs to the client, the judgement to the ser
     assert.match(input, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is client only`);
   }
 });
+
+test('personal loadouts wire per-side replicated bars and read-only TestBattle entry without breaking legacy mode (#155)', () => {
+  const session = source(SESSION);
+  for (const name of [
+    'HomeSkillBarDefinition', 'HomeSkillBarDetails',
+    'AwaySkillBarDefinition', 'AwaySkillBarDetails',
+  ]) {
+    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
+  }
+  for (const name of ['HomeSkillLoadoutActive', 'AwaySkillLoadoutActive']) {
+    assert.match(session, new RegExp(`@Sync property boolean ${name} = false`));
+  }
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean SetPlayerLoadout\(string profile, any slots\)/);
+  assert.match(body(session, 'LoadPlayerSkills'), /self:ClearPersonalSkillBars\(\)/);
+  assert.match(body(source(INPUT), 'ReadBattle'), /session:SkillBarDefinitionForProfile\(profile\)/);
+  assert.match(body(source(INPUT), 'ReadBattle'), /session:SkillBarDetailsForProfile\(profile\)/);
+
+  const loadout = source('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
+  const readStorage = body(loadout, 'ReadStorageSlots');
+  const readConfirmed = body(loadout, 'ReadConfirmed');
+  assert.match(readStorage, /_FormationStorage:Read\(/);
+  assert.match(readConfirmed, /self:ReadStorageSlots\(/);
+  assert.doesNotMatch(readStorage + readConfirmed, /:Swap\(|:Write\(|SetAsync|SetAndWait|BatchSet/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_PlayerSkillLoadout:ReadConfirmed\(/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_SkillWireCodec:EncodeLoadout\(slots\)/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /_SkillWireCodec:DecodeLoadout\(data\.skillLoadout\)/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /battle:SetPlayerLoadout\(/);
+});
+
+test('#156 matched battle wires per-side ticket loadouts before combat while preserving 5-arg legacy init', () => {
+  const session = source(SESSION);
+  const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattle\(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits\)/);
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattleWithLoadouts\(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout\)/);
+  const applyMatched = body(session, 'ApplyMatchedBattle');
+  assert.ok(applyMatched.indexOf('SetPlayerLoadout(homeProfile, homeLoadout)') > applyMatched.indexOf('ReplaceRoster(')
+    && applyMatched.indexOf('SetPlayerLoadout(awayProfile, awayLoadout)') < applyMatched.indexOf('TryStartBattle()'),
+    'matched loadouts bind before Phase transitions to BATTLE');
+  const startMatch = body(matched, 'StartMatch');
+  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.homeTicket\)/);
+  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.awayTicket\)/);
+  assert.match(startMatch, /InitializeMatchedBattleWithLoadouts\(/);
+  assert.match(startMatch, /InitializeMatchedBattle\(/);
+});
+
+test('#158 matched battles lock active/terminal SetPlayerLoadout and log resume state on reconnect', () => {
+  const session = source(SESSION);
+  const setLoadout = body(session, 'SetPlayerLoadout');
+  assert.match(setLoadout, /self:BattleMode\(\) == "MATCHED"/);
+  assert.match(setLoadout, /self:IsBattleActive\(\)/);
+  assert.match(setLoadout, /\[VRF\]\[PlayerSkill\] LOADOUT_LOCKED/);
+  const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
+  const reconnect = matched.match(/handler HandleResultReconnect\([^]*?(?=\n    @|\n    method|\nend)/)?.[0] || '';
+  assert.match(reconnect, /\[VRF\]\[PlayerSkill\] RESUME profile=/);
+  assert.doesNotMatch(reconnect, /MonsterLevelStorage|Settle/);
+});

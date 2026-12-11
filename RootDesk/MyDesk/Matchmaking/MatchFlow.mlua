@@ -359,6 +359,11 @@ script MatchFlow extends Logic
             self:Report(userId, { code = "EXISTING_TICKET_USE_STATUS_OR_CANCEL" })
             return
         end
+        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(userId) then
+            playerFlow.busy = nil
+            self:Report(userId, { code = "SKILL_LOADOUT_PENDING" })
+            return
+        end
         local request = { attempt = _UtilLogic:NewGuid(), requestId = _UtilLogic:NewGuid(), source = self:Runtime():WorldId(), adapter = self:QueueAdapter():Kind(),
             origin = war ~= nil and war.origin or "", target = war ~= nil and war.target or "" }
         playerFlow.phase = phase

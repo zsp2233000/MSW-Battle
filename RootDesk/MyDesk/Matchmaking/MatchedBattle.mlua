@@ -174,10 +174,25 @@ script MatchedBattle extends Component
         local homeUnits = admission.absent == "home" and absentUnits or _FormationHandoff:Roster(admission.homeTicket)
         local awayUnits = admission.absent == "away" and absentUnits
             or (admission.guard and _FactionWarGuard:Roster(admission.awayTown) or _FormationHandoff:Roster(admission.awayTicket))
+        local absent = self._T.absent
+        local absentLoadout = absent ~= nil and absent.profile == admission.absentProfile and absent.skillLoadout or nil
+        local homeLoadout, awayLoadout = nil, nil
+        if admission.absent == "home" then homeLoadout = absentLoadout
+        elseif admission.homeTicket ~= nil then homeLoadout = _FormationHandoff:SkillLoadout(admission.homeTicket) end
+        if admission.guard then awayLoadout = { "", "", "", "" }
+        elseif admission.absent == "away" then awayLoadout = absentLoadout
+        elseif admission.awayTicket ~= nil then awayLoadout = _FormationHandoff:SkillLoadout(admission.awayTicket) end
         local guardAway = _FactionWarGuard:IsGuardProfile(admission.away)
-        self._T.started = homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
-            and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil)
-            and battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
+        local startedMatch = false
+        if homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
+            and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil) then
+            if homeLoadout ~= nil or awayLoadout ~= nil then
+                startedMatch = battle:InitializeMatchedBattleWithLoadouts(admission.key, admission.home, admission.away, homeUnits, awayUnits, homeLoadout, awayLoadout)
+            else
+                startedMatch = battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
+            end
+        end
+        self._T.started = startedMatch
         -- A war match carries the two towns it was queued for; a lobby match leaves them empty.
         self._T.homeTown = admission.homeTown
         self._T.awayTown = admission.awayTown
@@ -199,9 +214,10 @@ script MatchedBattle extends Component
         if slot == nil or slot.profile ~= admission.absentProfile then
             slot = { profile = admission.absentProfile, status = "LOADING" }
             self._T.absent = slot
-            _FormationHandoff:LoadAbsentRoster(slot.profile, admission.pairing, function(units)
+            _FormationHandoff:LoadAbsentRoster(slot.profile, admission.pairing, function(units, skillLoadout)
                 if self._T.absent ~= slot then return end
                 slot.units = units
+                slot.skillLoadout = skillLoadout
                 slot.status = units ~= nil and "READY" or "FAILED"
             end)
         end
@@ -376,6 +392,12 @@ script MatchedBattle extends Component
         local user = _UserService:GetUserEntityByUserId(event.UserId)
         if not isvalid(user) or not isvalid(user.PlayerComponent) then return end
         local profile = user.PlayerComponent.ProfileCode
+        local map = isvalid(self.Entity) and self.Entity.CurrentMap or nil
+        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if isvalid(battle) and user.CurrentMap == map and battle:IsBattleActive() and battle:ParticipantSide(profile) ~= "" then
+            log("[VRF][PlayerSkill] RESUME profile=" .. profile .. " match=" .. tostring(self._T.matchKey)
+                .. " state=" .. string.gsub(battle:SkillStateForProfile(profile), "\n", ";"))
+        end
         if self._T.experienceSent[profile] ~= nil then
             self._T.experienceSent[profile] = nil
             log("[VRF][MatchedBattle] experience receipt re-armed user=" .. event.UserId)

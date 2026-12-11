@@ -8,6 +8,7 @@ local function exercise(kind)
     setmetatable(match, { __index = matchedBattle })
     local guard, war = kind == "GUARD", kind ~= "LOBBY"
     local battle = { Phase = "WAITING", MatchKey = "test-match", SetMatchHooks = acceptMatchHooks, ResultReport = function() return nil end }
+    function battle:IsBattleActive() return self.Phase == "BATTLE" end
     local map = { GetComponent = function(_, name) assert(name == "script.BattleSession"); return battle end }
     match.Entity = { CurrentMap = map }
     local function player(id, profile, currentMap)
@@ -59,6 +60,7 @@ local function exercise(kind)
     function battle:ResultForProfile(profile)
         return profile == self.HomeProfile and "WIN" or (profile == self.AwayProfile and "LOSE" or "")
     end
+    battle.InitializeMatchedBattleWithLoadouts = battle.InitializeMatchedBattle
     function match:ReceiveWarResultReceipt(receipt, userId)
         assert(userId == "red-user" or (not guard and userId == "blue-user"), "receipt leaked to a nonparticipant")
         assert(receipt.profile == (userId == "red-user" and "red-profile" or "blue-profile") and receipt.matchId == battle.MatchKey)
@@ -184,6 +186,7 @@ local function exerciseAbsent(kind, blueArrives, mode)
     function battle:ResultForProfile(profile)
         return profile == self.HomeProfile and "WIN" or (profile == self.AwayProfile and "LOSE" or "")
     end
+    battle.InitializeMatchedBattleWithLoadouts = battle.InitializeMatchedBattle
     function match:ReceiveWarResultReceipt() end
     match:OnBeginPlay()
     match:OnUpdate(1)

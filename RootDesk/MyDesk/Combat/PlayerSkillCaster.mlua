@@ -12,12 +12,13 @@ script PlayerSkillCaster extends Component
         -- Bind the validated skills and the match whose battlefield they act on; a new match starts clean.
         self._T.catalog = catalog
         self._T.session = session
+        self._T.loadouts = {}
         self:Reset()
     end
 
     @ExecSpace("ServerOnly")
     method void Reset()
-        -- Forget every player's use and cooldown state and every skill still waiting to hit; the battle clock starts over.
+        -- Forget every player's use and cooldown state and every skill still waiting to hit; entry loadouts stay pinned.
         self._T.clock = 0
         self._T.sequence = 0
         self._T.syncElapsed = 0
@@ -60,9 +61,40 @@ script PlayerSkillCaster extends Component
         return left
     end
 
+    @ExecSpace("ServerOnly")
+    method void SetPlayerLoadout(string profile, any slots)
+        -- Pin a four-slot loadout for one profile; nil clears any override back to fixed catalog slots.
+        if profile == "" or profile == nil then return end
+        self._T.loadouts = self._T.loadouts or {}
+        if slots == nil then
+            self._T.loadouts[profile] = nil
+            return
+        end
+        local limit = isvalid(self._T.catalog) and self._T.catalog.MaxSlot or 4
+        local normalized = {}
+        for slot = 1, limit do
+            local id = slots[slot]
+            normalized[slot] = type(id) == "string" and id or ""
+        end
+        self._T.loadouts[profile] = normalized
+    end
+
+    method any ResolveSkill(string profile, integer slot)
+        -- Resolve a slot via the player's confirmed loadout when present, or fixed catalog slots otherwise.
+        local catalog = self._T.catalog
+        if not isvalid(catalog) or type(slot) ~= "number" or slot < 1 or slot > catalog.MaxSlot or slot % 1 ~= 0 then return nil end
+        local loadout = self._T.loadouts and self._T.loadouts[profile] or nil
+        if loadout ~= nil then
+            local skillId = loadout[slot] or ""
+            if skillId == "" then return nil end
+            return catalog:GetSkill(skillId)
+        end
+        return catalog:GetSkillBySlot(slot)
+    end
+
     method any GetStatus(string profile, integer slot)
         -- Read a player's uses and cooldowns without touching any state; nil when the slot has no skill.
-        local skill = self._T.catalog:GetSkillBySlot(slot)
+        local skill = self:ResolveSkill(profile, slot)
         if skill == nil then return nil end
         local player = self._T.players[profile]
         local state = player ~= nil and player.skills[skill.SkillId] or nil
@@ -83,11 +115,17 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method table BuildSkillBar()
-        -- Project the catalog and supported skill combinations into static HUD facts.
+    method table EncodeBarForProfile(any profile)
+        -- Project either a player's loadout or legacy catalog slots into static HUD facts.
         local catalog, rows = self._T.catalog, {}
+        if not isvalid(catalog) then return _SkillWireCodec:EncodeBar(rows) end
         for slot = 1, catalog.MaxSlot do
-            local skill = catalog:GetSkillBySlot(slot)
+            local skill
+            if profile ~= nil then
+                skill = self:ResolveSkill(profile, slot)
+            else
+                skill = catalog:GetSkillBySlot(slot)
+            end
             if skill ~= nil then
                 local primary, secondary = 0, 0
                 if skill.ControlType == "STUN" then
@@ -104,8 +142,21 @@ script PlayerSkillCaster extends Component
             end
         end
         local bar = _SkillWireCodec:EncodeBar(rows)
-        log("[VRF][PlayerSkill] BAR slots=" .. tostring(#rows))
+        log("[VRF][PlayerSkill] BAR slots=" .. tostring(#rows) .. (profile ~= nil and (" profile=" .. profile) or ""))
         return bar
+    end
+
+    @ExecSpace("ServerOnly")
+    method table BuildSkillBar()
+        -- Project the legacy catalog slots into static HUD facts for modes without per-player loadouts.
+        return self:EncodeBarForProfile(nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table BuildSkillBarForProfile(string profile)
+        -- Project one participant's resolved skill loadout into static HUD facts matching keys 1..4.
+        if profile == "" or profile == nil then return _SkillWireCodec:EncodeBar({}) end
+        return self:EncodeBarForProfile(profile)
     end
 
     @ExecSpace("ServerOnly")
@@ -190,7 +241,7 @@ script PlayerSkillCaster extends Component
         -- Validate and spend a skill for the participant already authorized by the active session.
         local profile, side = participant.profile, participant.side
         local session = self._T.session
-        local skill = self._T.catalog:GetSkillBySlot(slot)
+        local skill = self:ResolveSkill(profile, slot)
         if skill == nil then return self:Reject("NO_SKILL", profile, slot) end
         -- A row whose behaviour is not built yet (a control effect) is valid data; it is refused, never cast as plain damage.
         if not self:IsCastable(skill) then return self:Reject("UNSUPPORTED", profile, slot) end

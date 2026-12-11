@@ -23,6 +23,12 @@ script BattleSession extends Component
     @Sync property string MatchKey = ""
     @Sync property string SkillBarDefinition = ""
     @Sync property string SkillBarDetails = ""
+    @Sync property string HomeSkillBarDefinition = ""
+    @Sync property string HomeSkillBarDetails = ""
+    @Sync property boolean HomeSkillLoadoutActive = false
+    @Sync property string AwaySkillBarDefinition = ""
+    @Sync property string AwaySkillBarDetails = ""
+    @Sync property boolean AwaySkillLoadoutActive = false
     @Sync property string HomeSkillState = ""
     @Sync property string AwaySkillState = ""
     @Sync property string HomeProfile = ""
@@ -67,6 +73,7 @@ script BattleSession extends Component
                     self.MatchKey = ""
                     self.HomeProfile = ""
                     self.AwayProfile = ""
+                    self:ClearPersonalSkillBars()
                     self.Phase = "WAITING"
                     log("[VRF][MatchedBattle] waiting for authorized formations")
                 end
@@ -124,6 +131,7 @@ script BattleSession extends Component
         self.AwayProfile = ""
         self.SkillBarDefinition = ""
         self.SkillBarDetails = ""
+        self:ClearPersonalSkillBars()
         self.HomeSkillState = ""
         self.AwaySkillState = ""
         self:ResetRosterState()
@@ -390,7 +398,51 @@ script BattleSession extends Component
         local bar = caster:BuildSkillBar()
         self.SkillBarDefinition = bar.definition
         self.SkillBarDetails = bar.details
+        self:ClearPersonalSkillBars()
         self._T.skillCaster = caster
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ClearPersonalSkillBars()
+        -- Clear per-side personal bar overrides so unconfigured rooms cleanly use catalog defaults or empty state.
+        self.HomeSkillBarDefinition = ""
+        self.HomeSkillBarDetails = ""
+        self.HomeSkillLoadoutActive = false
+        self.AwaySkillBarDefinition = ""
+        self.AwaySkillBarDetails = ""
+        self.AwaySkillLoadoutActive = false
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean SetPlayerLoadout(string profile, any slots)
+        -- Bind or clear a participant's four-slot skill loadout and publish their side's replicated bar.
+        local caster = self._T.skillCaster
+        if not isvalid(caster) or profile == "" or profile == nil then return false end
+        if self:BattleMode() == "MATCHED" and (self:IsBattleActive() or self.Phase == "RESULT" or self.Phase == "ABORTED") then
+            log("[VRF][PlayerSkill] LOADOUT_LOCKED profile=" .. tostring(profile) .. " phase=" .. tostring(self.Phase))
+            return false
+        end
+        local side = self:SkillSideForProfile(profile)
+        if side == "" then return false end
+        caster:SetPlayerLoadout(profile, slots)
+        local isClear = slots == nil
+        local bar = isClear and { definition = "", details = "" } or caster:BuildSkillBarForProfile(profile)
+        if side == "PLAYER" then
+            self.HomeSkillLoadoutActive = not isClear
+            self.HomeSkillBarDefinition = bar.definition
+            self.HomeSkillBarDetails = bar.details
+            if self:BattleMode() == "TEST" then
+                local testBar = isClear and caster:BuildSkillBar() or bar
+                self.SkillBarDefinition = testBar.definition
+                self.SkillBarDetails = testBar.details
+            end
+        elseif side == "ENEMY" then
+            self.AwaySkillLoadoutActive = not isClear
+            self.AwaySkillBarDefinition = bar.definition
+            self.AwaySkillBarDetails = bar.details
+        end
+        log("[VRF][PlayerSkill] LOADOUT side=" .. side .. " profile=" .. profile .. " empty=" .. tostring(bar.definition == ""))
         return true
     end
 
@@ -435,6 +487,33 @@ script BattleSession extends Component
         -- Route the complete snapshot to the caster's side without interpreting it.
         local side = self:SkillSideForProfile(profile)
         if side == "PLAYER" then self.HomeSkillState = snapshot elseif side == "ENEMY" then self.AwaySkillState = snapshot end
+    end
+
+    method string SkillBarValueForProfile(string profile, boolean wantDetails)
+        -- Return side-scoped bar text; sides without a personal loadout preserve shared catalog defaults.
+        local side = self:SkillSideForProfile(profile)
+        local active, def, details
+        if side == "PLAYER" then
+            active, def, details = self.HomeSkillLoadoutActive, self.HomeSkillBarDefinition, self.HomeSkillBarDetails
+        elseif side == "ENEMY" then
+            active, def, details = self.AwaySkillLoadoutActive, self.AwaySkillBarDefinition, self.AwaySkillBarDetails
+        else
+            return ""
+        end
+        if active then
+            if wantDetails then return details else return def end
+        end
+        if wantDetails then return self.SkillBarDetails else return self.SkillBarDefinition end
+    end
+
+    method string SkillBarDefinitionForProfile(string profile)
+        -- Return the replicated slot definitions visible to this participant, or "" for non-participants.
+        return self:SkillBarValueForProfile(profile, false)
+    end
+
+    method string SkillBarDetailsForProfile(string profile)
+        -- Return the replicated tooltip details visible to this participant, or "" for non-participants.
+        return self:SkillBarValueForProfile(profile, true)
     end
 
     method string SkillStateForProfile(string profile)
@@ -592,18 +671,22 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
-        -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
+    method any MatchedRoomParticipants(string matchKey, string homeProfile, string awayProfile)
+        -- Validate room readiness and return currently mapped participant profiles in this match instance.
         if self:BattleMode() ~= "MATCHED" or self.Phase ~= "WAITING" or self._T.rebuilding
             or self._T.initialized ~= true or self._T.dataReady ~= true
             or not _RoomService:IsInstanceRoom() or _RoomService.RoomKey ~= matchKey
-            or homeProfile == "" or awayProfile == "" or homeProfile == awayProfile then return false end
+            or homeProfile == "" or awayProfile == "" or homeProfile == awayProfile then return nil end
         local present = {}
         for _, user in ipairs(_UserService.UserEntities.Values) do
             if isvalid(user) and user.CurrentMap == self:GetMapEntity() then present[user.PlayerComponent.ProfileCode] = true end
         end
-        -- The coordinator authorizes the sides; the simulation still requires a participant in this room.
-        if not present[homeProfile] and not present[awayProfile] then return false end
+        return present
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean ApplyMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout)
+        -- Build both rosters, bind locked player skill loadouts, and transition into live battle atomically.
         local home = self:PrepareMatchedRoster(homeUnits, false)
         local away = self:PrepareMatchedRoster(awayUnits, true)
         if home == nil or away == nil then return false end
@@ -622,9 +705,30 @@ script BattleSession extends Component
         local replaced = self:ReplaceRoster(entries, "matched roster")
         self._T.rebuilding = false
         if not replaced then return false end
+        if not self:SetPlayerLoadout(homeProfile, homeLoadout) or not self:SetPlayerLoadout(awayProfile, awayLoadout) then
+            self:FailConfiguration("matched skill loadout setup failed")
+            return false
+        end
         local started = self:TryStartBattle()
-        log("[VRF][MatchedBattle] initialized home=" .. tostring(#home) .. " away=" .. tostring(#away) .. " started=" .. tostring(started))
+        log("[VRF][MatchedBattle] initialized home=" .. tostring(#home) .. " away=" .. tostring(#away)
+            .. " loadouts=" .. tostring(homeLoadout ~= nil) .. "," .. tostring(awayLoadout ~= nil)
+            .. " started=" .. tostring(started))
         return started
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean InitializeMatchedBattleWithLoadouts(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout)
+        -- Validate room ownership and presence, then apply the matched battle with explicit per-side skill loadouts.
+        local present = self:MatchedRoomParticipants(matchKey, homeProfile, awayProfile)
+        if present == nil then return false end
+        if not present[homeProfile] and not present[awayProfile] then return false end
+        return self:ApplyMatchedBattle(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, homeLoadout, awayLoadout)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
+        -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
+        return self:InitializeMatchedBattleWithLoadouts(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, nil, nil)
     end
 
     method string ParticipantSide(string profile)

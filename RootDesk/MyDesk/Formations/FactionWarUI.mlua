@@ -51,6 +51,7 @@ script FactionWarUI extends Logic
         self._T.shownText = {}
         log("[VRF][WarUI] siege panel ready")
         self._T.panelOpen = false
+        self._T.skillOpen = false
     end
 
     @ExecSpace("ClientOnly")
@@ -73,7 +74,12 @@ script FactionWarUI extends Logic
         local name = player.CurrentMapName
         self:KeepAvatarVisible(player, name)
         if name ~= self._T.mapName then self:EnterMap(name, entry, choice, hud) end
-        self:SyncTownPanel(name, hud)
+        local skillOpen = _PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()
+        if isvalid(entry) then
+            local showEntry = name == "formationlobby" and not skillOpen
+            if entry.Enable ~= showEntry then entry:SetEnable(showEntry) end
+        end
+        self:SyncTownPanel(name, hud, skillOpen)
         self:RenderSiege(name)
         _FactionWarTeam:Sync(name)
     end
@@ -89,14 +95,15 @@ script FactionWarUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void SyncTownPanel(string map, Entity hud)
-        -- While the lobby screen covers the town, hide the town HUD and dialogs and offer its close button.
+    method void SyncTownPanel(string map, Entity hud, boolean skillOpen)
+        -- While the lobby screen or skill management overlay covers the town, hide the town HUD; keep LobbyClose only for the lobby panel.
         local open = _FormationLobby:IsTownPanelOpen()
-        if open == self._T.panelOpen then return end
+        if open == self._T.panelOpen and skillOpen == self._T.skillOpen then return end
         self._T.panelOpen = open
+        self._T.skillOpen = skillOpen
         local close = self:Ui("LobbyClose")
         if isvalid(close) then close:SetEnable(open) end
-        hud:SetEnable(_FactionWar:IsTown(map) and not open)
+        hud:SetEnable(_FactionWar:IsTown(map) and not open and not skillOpen)
     end
 
     @ExecSpace("ClientOnly")
@@ -230,7 +237,7 @@ script FactionWarUI extends Logic
         -- countdown or an accepted new snapshot cannot send a stale action.
         local player = _UserService.LocalPlayer
         local snapshot = _MatchFlowInput.Snapshot
-        if not isvalid(player) or self._T.panelOpen or not self:SiegeActive(player.CurrentMapName, snapshot) then return end
+        if not isvalid(player) or self._T.panelOpen or self._T.skillOpen or not self:SiegeActive(player.CurrentMapName, snapshot) then return end
         local view = self:SiegeSnapshotView(snapshot, player.CurrentMapName)
         if not view.enabled or view.action == "" then return end
         self._T.siegeSequenceKey = snapshot.sequenceKey
@@ -362,7 +369,7 @@ script FactionWarUI extends Logic
             if snapshot.state == "IDLE" and _FactionWar:IsTown(map) then _FactionWar:RequestTownStatus() end
             self._T.siegeState = snapshot.state
         end
-        local shown = self:SiegeActive(map, snapshot) and not self._T.panelOpen
+        local shown = self:SiegeActive(map, snapshot) and not self._T.panelOpen and not self._T.skillOpen
         card:SetEnable(shown)
         self:FollowSiege(shown)
         if not shown then

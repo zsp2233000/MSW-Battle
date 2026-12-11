@@ -1,5 +1,67 @@
 # Battle verification
 
+## 戰鬥重連與遲到鎖定（#158）
+
+- **離線邏輯與靜態契約**：
+  - `node --test tests/player_skill_contract.test.cjs tests/matched_absent_contract.test.cjs`
+  - `node tests/matched_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/faction_war_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - 涵蓋進行中／已終結戰局拒絕 `SetPlayerLoadout`、缺席方複製鎖定配置延續至遲到入場、重連／重登延續凍結技能與不重置冷卻次數。
+- **驗證結果**：離線契約與 Fengari 本地測試全數通過；跨實例重連與 Maker Play 實機探針待實機驗收時依 [`matched_skill_loadout_runtime_probe.lua`](matched_skill_loadout_runtime_probe.lua) 執行。
+
+## 城鎮技能管理與國戰出戰（#157）
+
+- **離線契約與規則（不需啟動 Maker）**：
+  - `node --test tests/town_skill_loadout_contract.test.cjs`
+  - `node tests/town_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/faction_war_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node .agents/skills/msw-ui-system/scripts/preview_ui_layout.cjs ui/SkillManagementGroup.ui`
+- **Maker Play 驗收**：使用可丟棄的測試世界及兩個可操作的測試玩家，正式國戰流程會儲存隊伍、技能、兵力與戰果。保持相鄰的左營屬 A 方、鼓山屬 B 方，兩邊各有已確認的出戰隊伍。[探針](town_skill_loadout_runtime_probe.lua)只讀正式結果、不替玩家寫入測試存檔。
+  1. 在左營按右上角、國戰大地圖按鈕下方的「技能管理」。在 `client` 跑 `STEP = "TOWN_UI"` 檢查按鈕、共用視窗及關閉後的 HUD（`TOWN_UI_PASS`）。在城鎮實際拖放，等顯示「已儲存」後，用 Maker 伺服器探針將同一測試玩家移到 `formationlobby`，從大廳的技能管理入口重開，確認相同四格；再移回原城繼續驗收。
+  2. **真人國戰**：從城鎮把左營玩家設為「震盪衝擊／空／天怒／破陣強風」，鼓山玩家設為「天怒／高空箭／空／空」。關閉技能管理，各自到國戰 NPC 按 `E`，選對方城鎮，再按「是」。選完目標、尚未按「是」時可在 `client` 跑 `CONFIRM`，驗證儲存中／未確認會停用「是」，確認後恢復。兩人入場後在 `server_instance_*` 跑 `REAL_ROOM`，再實際試兩方不同的 `1`、空格、一次全場技與一次選點技，觀察技能命中、次數與冷卻，結算後返回原城。
+  3. **守衛國戰**：左營玩家回城後從「技能管理」改成「高空箭／空／天怒／空」，儲存後走同一個國戰 NPC 及確認流程攻打鼓山。鼓山玩家不要排隊；等守衛計時到期後，於 `server_instance_*` 跑 `GUARD_ROOM`（`GUARD_ROOM_PASS`）。左營玩家驗證只帶入這次的配置，按 `2` 不施放，結算後返回左營。確認兵力與戰果仍按原規則結算。
+  4. 增補：取消一次未找到對手的排隊，回城換招並重新排隊，入場才應使用新配置。發布世界跨實例須另驗，不能以離線測試或 Maker Play 取代。
+- **驗證結果**：Maker Build 0 Error（`2aed73e` 時點）；Play Test 觀察到 `TOWN_UI_PASS`、`CONFIRM_PASS`、`TOWN_SAVE_PASS`、`LOBBY_REOPEN_PASS`（一次性技能保存鍵已清除）。真人與守衛的入場／施放規則已跑過 Fengari，未在 Maker 或發布世界中重跑完整戰鬥。全套 Node 為 343 測試（333 通過，10 個失敗與基準 `b083b21b` 相同）。
+
+## 大廳配對：鎖定雙方的本局技能配置（#156）
+
+- **離線邏輯與靜態契約**：
+  - `node --test tests/formation_contract.test.cjs tests/match_flow_contract.test.cjs tests/match_queue_contract.test.cjs tests/matched_absent_contract.test.cjs tests/player_skill_contract.test.cjs tests/player_skill_data_contract.test.cjs`
+  - `node tests/match_status_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/player_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/matched_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/matched_absent_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+  - `node tests/test_battle_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`
+- **Maker Play 探針**（[`matched_skill_loadout_runtime_probe.lua`](matched_skill_loadout_runtime_probe.lua)；Refresh → 確認 Build Console 無 Error → Play，並加入虛擬玩家 `hf6935`）：
+  1. `client` 執行 `STEP = "LOBBY_UI"`：驗證 `LOADING`／`SAVING`／`UNCONFIRMED` 均停用排隊鈕並保留開啟技能管理重試，確認載入後恢復（`LOBBY_UI_PASS`）。
+  2. `server_main` 執行 `STEP = "FIXTURE"`（隔離 `I156Forms20261209`／`I156Levels20261209`／`I156Skills20261209`，備份還原 `_FormationHandoff.StorageKey`）：驗證忙碌中與損毀讀檔拒排（`SKILL_LOADOUT_PENDING`／`SKILL_LOADOUT_READ_FAILED`）、先排再取消重設後固定新配置、鎖定後修改存檔在正常入場時不受影響，並連續完成兩輪配對與清理還原（`FIXTURE_CLEANUP_PASS`）。
+  3. 第 1 輪於 `client` 跑 `R1_CLIENT` 與 `server_instance_*` 跑 `R1_ROOM`：驗證雙方同鍵位 `1–4` 不同配置（主方 `震盪衝擊／空／天怒／破陣強風`、客方 `天怒／高空箭／空／空`）、戰鬥中停用大廳技能管理、空鍵位拒放、`FIELD` 與 `POINT` 實際施放並自然結算返回。
+  4. 第 2 輪於 `client` 跑 `R2_CLIENT` 與 `server_instance_*` 跑 `R2_ROOM`：驗證主方明確全空（`{"","","",""}`）不退回預設四招且熱鍵與點按均不施放，客方仍帶入並施放 `skill_point_damage`。
+  5. 回大廳後於 `server_main` 執行 `STEP = "LEGACY"`：驗證無 `skillLoadout` 之升級前舊票券解碼為 `nil` 並沿用固定四招、明確全空保留四個空字串、損毀欄位拒絕票券（`LEGACY_PASS`）。
+
+## 大廳技能管理（#153）
+
+```sh
+node tests/player_skill_loadout_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
+```
+
+本機測試走正式的開啟／落格請求，使用假存檔驗證第五招、預設配置、無效落點、玩家隔離、重登、全空、下架及儲存失敗；另驗舊回覆不會蓋掉已確認的畫面。
+
+Maker Play 在 `server_main` 執行 [`player_skill_loadout_maker_fixture.lua`](player_skill_loadout_maker_fixture.lua)，把登入角色移回大廳並以隔離存檔鍵載入五招。在「技能管理」將已裝的技能拖回清單、按 `▼` 或在清單內滾輪，把第五招拖到空位；核對行內名稱、數值、已裝鍵位和 `[VRF][SkillLoadout]` 的儲存結果。可執行 `_FormationStorage:ConfigureMakerFaults(0,1,0.4)` 注入下一筆失敗，再拖曳確認畫面恢復。重開頁面確認成功的配置仍在；在 `server_main` 將大廳的 `PlayerSkillCatalog` 重新 `Load("SkillData")`，確認未重開的頁面不能再送出舊配置。重新載入後應只清掉第五招所在的鍵位並提示；再次重開不再提示，也不會恢復已清除的技能。
+
+停止 Play 前，在 `server_main` 用 `_DataStorageService:GetUserDataStorage(profile):DeleteAndWait(key)` 清除每位測試者的隔離鍵；**只刪** fixture 印出的 `Issue153Probe…` 鍵，不要刪正式鍵 `PlayerSkillLoadoutV1`。若用 Maker MCP 滑鼠，原生按鈕可改由其 Entity 發送 `ButtonClickEvent`；拖曳仍用實際滑鼠輸入路徑。
+
+原生首次寫入逾時和明確拒絕不同：共用 `FormationStorage` 會保留建立鎖，直到讀到預期資料，避免較晚完成的原生寫入覆蓋新配置。若原生服務始終未建立記錄，重試可能仍被鎖住；Maker 注入的拒絕並不涵蓋此情境。
+
+## 技能管理：連續取代（#154）
+
+沿用上節的本機測試命令。受控存檔驗證延遲、回覆逆序、第二筆失敗時捨棄依賴後續配置，以及離開大廳後已受理的寫入仍完成；斷言以鍵位文字、游標圖示、儲存結果和重開頁面為準。
+
+Maker Play 在 `server_main` 把 `_PlayerSkillLoadout.StorageKey` 改為一個全新的短測試鍵（例如 `I154` 加一段 GUID），讓本次測試從預設四招開始，不使用正式存檔。若登入在城鎮，先把測試角色移回 `formationlobby`。設 `_FormationStorage:ConfigureMakerFaults(0,0,6)`，開啟「技能管理」後從技能庫拖天怒到鍵位 2。第一筆回覆前，點空白處（不放）、點鍵位 3（連續取代）、再點空出的鍵位 1。應立即顯示「破陣強風／天怒／震盪衝擊／高空箭」；恢復無延遲後，三筆各有一次成功回覆。再從鍵位 2 拖到鍵位 3，右鍵應只取消手上的震盪衝擊；從技能庫把震盪衝擊拖到鍵位 4，第一次 Esc 取消高空箭，第二次才關頁，重開應顯示「破陣強風／空鍵位／天怒／震盪衝擊」。另試直接按「關閉」取消仍在手上的技能。
+
+驗證中途失敗：從該配置讓第一筆寫入延遲 6 秒，從鍵位 1 拖到鍵位 3，再點鍵位 4、鍵位 2。第一筆開始後、完成前，執行 `_FormationStorage:ConfigureMakerFailureCode(1000005)`、`_FormationStorage:ConfigureMakerFaults(0,1,0)`，令第二筆失敗。應顯示錯誤碼，清掉游標圖示，回到「空鍵位／空鍵位／破陣強風／震盪衝擊」；第三筆不寫入，重開結果相同。測試結束後恢復故障設定，依上節方式只刪本次測試鍵。
+
 ## 戰鬥模式與觀戰投影
 
 ```sh
@@ -1082,3 +1144,18 @@ Maker 端到端（Play，一個真人、不需要大廳配對）：
 已在 Maker 驗證（2026-11-30，build 0 Error）：主場與客場各一次完整流程（`4` → 亮框與圈 → 點擊 → `CONFIRM` → `CAST` 與 `CAST_EFFECT`、落點的命中前 `POINT_EFFECT`、`CAST_SOUND` → `REPLY accepted` → `HIT targets=1` → 落點的命中 `POINT_EFFECT` → `DAMAGE`）；客場畫面點 (4, -2) 送出的是戰場座標 (-3.0, -2.0)，特效在 (4.0, -2.0) 播；第 2 次確認在共同冷卻中被拒絕（`REJECT SHARED_COOLDOWN`、`REPLY accepted=false`、亮框滅、回到未瞄準，沒有施放或命中特效）；`Esc` 取消；離開戰鬥時瞄準與技能列一併清除；伺服器直接送圓心 (3, 1)，距離剛好 1.6 的 `edge`（float32 的 4.5999999）命中（`targets=2`）；`1` 還在冷卻、已同步到客戶端時，按 `4` 進入瞄準再按真的 `1`，不送請求、瞄準保留（`mode=AIMING`）。瞄準圈的圖在全新 Play 的第一次回答可能是尚未載入完成的 sprite，程式會再要一次、失敗則半秒後重試（探針在全新 Play 通過 `CLIENT PASS`）。
 
 沒有驗證：右鍵取消（Maker 的滑鼠模擬器不送 `KeyDownEvent` 的 `Mouse1`，要在真的 PC 上試）、在 HUD 上點擊與隱藏圈（`IsPointerOverUI` 讀的是真實滑鼠，模擬點擊時使用者的滑鼠若在視窗外就恆為 true，所以這輪的模擬點擊要在真實滑鼠位於視窗內時才會通過）、瞄準圈在真實戰場上的顏色與層次（圈只在真實游標在視窗內時顯示，沒有截圖）、發布環境與兩個真實帳號、延遲與斷線重連。
+
+### GM 測試戰場：個人技能配置（#155）
+
+- 本機（Fengari）：
+  - `player_skill_loadout_local.cjs` / `player_skill_loadout_rules.lua`：`PlayerSkillLoadout:IsBusyForUser` 與唯讀 `ReadConfirmed`（缺少存檔讀回預設、全空配置、讀取失敗／損壞不回退預設、停用技能保留於存檔且零寫入、寫入未確認時拒進場）。
+  - `player_skill_local.cjs` / `player_skill_rules.lua`：`PlayerSkillCaster:SetPlayerLoadout`、`ResolveSkill`、`BuildSkillBarForProfile`（第 5 招 `Slot = ""` 與重排鍵位、空鍵位拒絕、4 格全空零回退、`Reset` 保留配置、`Configure` 清除、未設定個人配置的玩家保留舊版固定欄位）。
+  - `player_skill_session_local.cjs` / `player_skill_session_rules.lua`：`BattleSession:SetPlayerLoadout` 與 `SkillBarDefinitionForProfile` / `SkillBarDetailsForProfile`、`PlayerSkillInput:ReadBattle`、重排範圍＋選點施放與剩餘次數／冷卻、`STOP` / `REPLAY` 保留進場配置、全空 4 格禁用不回退、非擁有者與敵方隔離、`RequestLeave` 離房換裝重進更新、以及舊版 `MATCHED` 保留固定欄位。
+  - `test_battle_local.cjs` / `test_battle_rules.lua`：`TestBattleService` 攔截技能儲存忙線（`TEST_BATTLE_SKILL_BUSY`）與不可讀／損壞存檔（`TEST_BATTLE_UNAVAILABLE`）、進場零寫入帶入配置（含預設與全空）、`TestBattleRoom:EnsureBattleReady` 延後初始化完成後套用、同房重建不重讀存檔、離房後重進讀取新配置。
+- 契約（Node）：`player_skill_contract.test.cjs` 與 `test_battle_contract.test.cjs`。
+- Maker（Play，使用獨立測試存檔鍵避免汙染正式存檔）：
+  - `tests/test_battle_skill_loadout_client_runtime_probe.lua`（可透過 `node tests/test_battle_probe.cjs loadouts [--step=CUSTOM|EMPTY]` 與 `test_battle_deployment_helper.lua` 組合）：
+    - `STEP = 'CUSTOM'`：從大廳透過 `PlayerSkillManagement` 拖放改為 `高空箭 / 空 / 天怒 / 震盪衝擊`（未裝備 `破陣強風`）進場，驗證 `SkillBar` 顯示、空熱鍵 `2` 無效、熱鍵 `3` 範圍扣血、熱鍵 `1` 選點減速、`Stop` → `Start` 重置次數與冷卻且保留配置、以及離場回大廳。
+    - `STEP = 'EMPTY'`：大廳全數卸除成 4 空位（`,,,`）後重進新房，驗證 4 格全部禁用無名無圖示、熱鍵 `1–4` 不送請求，以及 `server_instance` 拒收非擁有者與空鍵位。
+  - 已在 Maker 驗證（2026-12-09，build `0 Error`，僅保留既有 `IsPCPlatform()` deprecated `LWA-1110` 警告）：`[VRF][TestBattleSkillLoadoutProbe] BAR_CUSTOM_PASS`、`CAST_FIELD_SLOT3_PASS`、`CAST_POINT_SLOT1_PASS`、`STOP_START_RESET_PASS`、`SERVER_ISOLATION_PASS`、`ALL_EMPTY_PASS`，以及臨時存檔鍵清除（`cleanup code=0`）。因正式出貨 `SkillData.csv` 僅含 4 招，第 5 招（`Slot = ""`）與停用技能於本機 Fengari fixture 驗證；已發布環境、雙人線上房間隔離與網路延遲超時未於實機測試。
+
