@@ -180,6 +180,7 @@ script PlayerSkillManagement extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Release all input handlers, even when Play ends on the open page.
+        self:ClearSlotDim()
         self:RestoreTownControl()
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.source) then binding.source:DisconnectEvent(binding.eventType, binding.key) end
@@ -351,7 +352,7 @@ script PlayerSkillManagement extends Logic
                 self._T.serverState = ""
             end
         end
-        if #self._T.saves == 0 then self._T.preview, self._T.pending = nil, nil else self._T.message = "儲存技能配置中…" end
+        if #self._T.saves == 0 then self._T.preview, self._T.pending = nil, nil end
         self:Render()
     end
 
@@ -368,21 +369,22 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Grab(integer touchId, Vector2 point)
-        -- A held skill arms a click; otherwise a library card or occupied key arms a drag.
+        -- Arm a click to place a held skill, or a click/drag to pick up a library or slot skill.
         if (touchId ~= 1 and touchId ~= -1) or not self._T.open or self._T.drag or self._T.needsReload or not self._T.slots then return end
         if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then return end
-        local slots = self._T.preview or self._T.slots
-        local slot = self:SlotAt(point)
         if self._T.held ~= nil then
-            if slot > 0 then self._T.drag = { id = self._T.held, origin = point, targetSlot = slot, moved = false } end
+            local target = self:DropDestinationAt(point, self._T.held)
+            if target >= 0 then self._T.drag = { id = self._T.held, origin = point, targetSlot = target, moved = false } end
             return
         end
+        local slots = self._T.preview or self._T.slots
+        local slot = self:SlotAt(point)
         local skillId = slot > 0 and slots[slot] or ""
         for index = 1, self.VisibleRows do
             local row = self._T.rows[self._T.offset + index]
             if row ~= nil and self:Contains(self:Ui("Window/Library/Row" .. tostring(index)), point) then skillId = row.id end
         end
-        if skillId ~= "" then self._T.drag = { id = skillId, origin = point, fromSlot = slot > 0, moved = false } end
+        if skillId ~= "" then self._T.drag = { id = skillId, origin = point, moved = false } end
     end
 
     @ExecSpace("ClientOnly")
@@ -398,7 +400,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Move(integer touchId, Vector2 point)
-        -- Show a cursor-following icon only after a genuine drag; a click on a library row cannot unload it.
+        -- A drag starts only after the pointer travels past the click threshold.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
         if self:CancelLockedDrag() then return end
@@ -406,32 +408,40 @@ script PlayerSkillManagement extends Logic
         local start = _UILogic:ScreenToLocalUIPosition(drag.origin, frame)
         local cursor = _UILogic:ScreenToLocalUIPosition(point, frame)
         if not drag.moved and math.abs(start.x - cursor.x) + math.abs(start.y - cursor.y) < 8 then return end
-        if not drag.moved and drag.targetSlot == nil then self:ShowGhost(drag.id, point) else self:MoveGhost(point) end
+        local started = not drag.moved
         drag.moved = true
+        if started and drag.targetSlot == nil then
+            self:ShowGhost(drag.id, point)
+            self:UpdateSlotDim()
+        else
+            self:MoveGhost(point)
+        end
     end
 
     @ExecSpace("ClientOnly")
     method void Release(integer touchId, Vector2 point)
-        -- Dropping an equipped skill outside the four slots unequips it; library drags cancel there.
+        -- Pick up on a click, or commit a placement through the same save path for clicks and drags.
         local drag = self._T.drag
         if drag == nil or (touchId ~= 1 and touchId ~= -1) then return end
         if self:CancelLockedDrag() then return end
         self:Move(touchId, point)
         self._T.drag = nil
-        local destination = self:SlotAt(point)
-        if drag.targetSlot ~= nil then
-            if drag.moved or destination ~= drag.targetSlot then return end
-        else
-            self:CancelPlacement()
-            if not drag.moved then return end
-            if destination == -1 then
-                if not drag.fromSlot then return end
-                destination = 0
-            end
+        if drag.targetSlot == nil and not drag.moved then
+            self._T.held = drag.id
+            self:ShowGhost(drag.id, point)
+            local source = self:UpdateSlotDim()
+            log("[VRF][SkillManagement] clicked pickup=" .. drag.id .. " source=" .. tostring(source))
+            return
         end
+        local destination = self:DropDestinationAt(point, drag.id)
+        if drag.targetSlot ~= nil and (drag.moved or destination ~= drag.targetSlot) then return end
+        if destination < 0 then self:CancelPlacement() return end
         local slots = self._T.preview or self._T.slots
         local preview = _SkillWireCodec:PlanLoadoutDrop(slots, drag.id, destination)
-        if preview == nil then return end
+        if preview == nil then
+            self:CancelPlacement()
+            return
+        end
         self:CancelPlacement()
         local displaced = destination > 0 and slots[destination] or ""
         if displaced ~= "" then
@@ -439,7 +449,7 @@ script PlayerSkillManagement extends Logic
             self:ShowGhost(displaced, point)
         end
         self._T.preview = preview
-        self._T.message = "儲存技能配置中…"
+        self._T.message = ""
         -- Send the predecessor and rollback marker from before advancing the local save sequence.
         local predecessor = self._T.expectedPredecessor
         local afterRollback = self._T.afterRollback == true
@@ -453,8 +463,22 @@ script PlayerSkillManagement extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method integer DropDestinationAt(Vector2 point, string skillId)
+        -- Dropping an equipped skill outside the slots returns it to the library, except on UI controls.
+        local slot = self:SlotAt(point)
+        if slot > 0 then return slot end
+        local slots = self._T.preview or self._T.slots
+        if _SkillWireCodec:FindLoadoutSlot(slots, skillId) == 0 then return -1 end
+        for _, path in ipairs({ "Window/Close", "Window/Up", "Window/Down", "Window/Retry" }) do
+            local control = self:Ui(path)
+            if isvalid(control) and control.Enable and self:Contains(control, point) then return -1 end
+        end
+        return 0
+    end
+
+    @ExecSpace("ClientOnly")
     method integer SlotAt(Vector2 point)
-        -- Return only actual slot hits; the rest of the window is not a destination.
+        -- Return the hit shortcut slot, or -1 outside the slots.
         for slot = 1, 4 do
             if self:Contains(self:Ui("Window/Slot" .. tostring(slot)), point) then return slot end
         end
@@ -477,17 +501,17 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void FollowCursor()
-        -- The displaced skill follows even while no mouse button is pressed.
+        -- Click-picked and displaced skills follow with no mouse button held.
         if self._T.held ~= nil then self:MoveGhost(_InputService:GetCursorPosition()) end
     end
 
     @ExecSpace("ClientOnly")
     method void MoveGhost(Vector2 point)
-        -- Offset the non-interactive ghost from the pointer so the destination remains visible.
+        -- Keep the translucent ghost close to the pointer without intercepting input.
         local ghost = self:Ui("Ghost")
         if not isvalid(ghost) then return end
         local cursor = _UILogic:ScreenToLocalUIPosition(point, self.overlay.UITransformComponent)
-        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(28, 28)
+        ghost.UITransformComponent.anchoredPosition = cursor + Vector2(6, -6)
     end
 
     @ExecSpace("ClientOnly")
@@ -496,6 +520,7 @@ script PlayerSkillManagement extends Logic
         self._T.drag, self._T.held = nil, nil
         local ghost = self:Ui("Ghost")
         if isvalid(ghost) then ghost:SetEnable(false) end
+        self:ClearSlotDim()
     end
 
     @ExecSpace("ClientOnly")
@@ -545,6 +570,36 @@ script PlayerSkillManagement extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void ClearSlotDim()
+        -- Restore only the icon we faded; other slots keep their authored appearance.
+        local dimmed = self._T.dimmedSlot
+        self._T.dimmedSlot = nil
+        if dimmed ~= nil and isvalid(dimmed.renderer) then dimmed.renderer.Color = dimmed.originalColor end
+    end
+
+    @ExecSpace("ClientOnly")
+    method integer UpdateSlotDim()
+        -- Fade just the carried skill's source, without replacing its RGB color.
+        local slots = self._T.preview or self._T.slots
+        local drag = self._T.drag
+        local carried = self._T.held or (drag ~= nil and drag.moved and drag.id or nil)
+        local source = slots ~= nil and carried ~= nil and _SkillWireCodec:FindLoadoutSlot(slots, carried) or 0
+        local dimmed = self._T.dimmedSlot
+        if dimmed ~= nil and dimmed.slot == source then return source end
+        self:ClearSlotDim()
+        if source == 0 then return source end
+        local icon = self:Ui("Window/Slot" .. tostring(source) .. "/Icon")
+        if not isvalid(icon) then return source end
+        local renderer = icon.SpriteGUIRendererComponent
+        if not isvalid(renderer) then return source end
+        local color = renderer.Color
+        if color == nil then return source end
+        self._T.dimmedSlot = { slot = source, renderer = renderer, originalColor = color }
+        renderer.Color = Color(color.r, color.g, color.b, color.a * 0.55)
+        return source
+    end
+
+    @ExecSpace("ClientOnly")
     method void Render()
         -- Paint the tentative change while saving, otherwise show the confirmed configuration.
         if not self._T.open then return end
@@ -566,10 +621,15 @@ script PlayerSkillManagement extends Logic
             local path = "Window/Slot" .. tostring(slot)
             local row = slots and self._T.byId[slots[slot]] or nil
             self:SetText(path .. "/Name", row and row.name or (slots and "空鍵位" or "—"))
-            self:SetIcon(path .. "/Icon", row and row.icon or "")
+            local ruid = row and row.icon or ""
+            self:SetIcon(path .. "/Icon", ruid)
+            -- The empty frame and the skill art use the same footprint; never stack them.
+            local frame = self:Ui(path .. "/Frame")
+            if isvalid(frame) then frame:SetEnable(ruid == "") end
             local plus = self:Ui(path .. "/Frame/Plus")
             if isvalid(plus) then plus:SetEnable(slots ~= nil and slots[slot] == "") end
         end
+        self:UpdateSlotDim()
         self:SetText("Window/Count", string.format("%d–%d / %d", #rows > 0 and (offset + 1) or 0, math.min(offset + self.VisibleRows, #rows), #rows))
         self:SetText("Window/Status", self._T.message or "")
         local retry = self:Ui("Window/Retry")

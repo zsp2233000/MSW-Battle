@@ -97,8 +97,8 @@ script MatchFlowState extends Logic
     method string SkillLoadoutMessage(string code)
         -- Single authoritative mapping from skill-loadout readiness codes to player-facing Chinese prompts.
         local messages = {
-            SKILL_LOADOUT_PENDING = "技能配置正在儲存或尚未確認，請完成確認後再試。",
-            SKILL_LOADOUT_UNCONFIRMED = "技能配置儲存尚未確認；請開啟技能管理重新載入確認後再配對。",
+            SKILL_LOADOUT_PENDING = "技能配置尚未就緒，請稍後再試。",
+            SKILL_LOADOUT_UNCONFIRMED = "技能配置尚未確認，請在技能管理重新載入後再配對。",
             SKILL_LOADOUT_READ_FAILED = "讀取技能配置失敗，請稍後重新配對。",
         }
         return messages[code] or ""
@@ -172,7 +172,7 @@ script MatchFlowState extends Logic
             elseif context.formation.pending then
                 text, label, blocked = "正在儲存或設定出戰，請稍候。", "處理中…", true
             elseif context.skillPending == "SAVING" or context.skillPending == "LOADING" then
-                text, label, blocked = "正在儲存或讀取技能配置，請稍候。", "等待技能儲存", true
+                text, label, blocked = "正在確認技能配置，請稍候。", "處理中…", true
             elseif context.skillPending == "UNCONFIRMED" then
                 text, label, blocked = self:SkillLoadoutMessage("SKILL_LOADOUT_UNCONFIRMED"), "需確認技能", true
             elseif not context.hasActive then
