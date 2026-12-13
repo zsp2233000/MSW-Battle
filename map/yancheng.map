@@ -722,7 +722,7 @@
       {
         "id": "6ca5eb45-ef2b-4ced-866e-871bae289cf1",
         "path": "/maps/yancheng/HarborSkyline",
-        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent,script.YanchengHarbor",
         "jsonString": {
           "name": "HarborSkyline",
           "path": "/maps/yancheng/HarborSkyline",
@@ -773,6 +773,10 @@
               "EndFrameIndex": 2147483647,
               "Enable": true,
               "SortingLayer": "MapLayer0"
+            },
+            {
+              "Enable": true,
+              "@type": "script.YanchengHarbor"
             }
           ],
           "@version": 1,
@@ -936,8 +940,8 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": -8.1,
-                "y": 0,
+                "x": -4.5,
+                "y": -0.44,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -947,7 +951,7 @@
                 "w": 1
               },
               "Scale": {
-                "x": 1,
+                "x": 0.88,
                 "y": 1,
                 "z": 1
               },
@@ -955,7 +959,7 @@
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "5129f9fe21c4420fb9f5f15a37fb1714",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1002,8 +1006,8 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": -5.4,
-                "y": 0,
+                "x": 4.5,
+                "y": -0.44,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -1013,7 +1017,7 @@
                 "w": 1
               },
               "Scale": {
-                "x": 1,
+                "x": 0.88,
                 "y": 1,
                 "z": 1
               },
@@ -1021,7 +1025,7 @@
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "5129f9fe21c4420fb9f5f15a37fb1714",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1050,26 +1054,26 @@
         }
       },
       {
-        "id": "7fcbee0b-0f72-4d41-a033-11fdab28c50e",
-        "path": "/maps/yancheng/TownPlatform/QuaySection3",
+        "id": "839a38ea-36a7-4c67-8cf5-ee8208fe929d",
+        "path": "/maps/yancheng/QuayPaving1",
         "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
         "jsonString": {
-          "name": "QuaySection3",
-          "path": "/maps/yancheng/TownPlatform/QuaySection3",
+          "name": "QuayPaving1",
+          "path": "/maps/yancheng/QuayPaving1",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": false,
-          "displayOrder": 35,
-          "pathConstraints": "////",
+          "displayOrder": 40,
+          "pathConstraints": "///",
           "revision": 1,
-          "modelId": "yanchengquaysection",
+          "modelId": "mapobject",
           "@components": [
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": -2.7,
-                "y": 0,
+                "x": -8.25,
+                "y": -0.33,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -1080,14 +1084,14 @@
               },
               "Scale": {
                 "x": 1,
-                "y": 1,
+                "y": 0.46,
                 "z": 1
               },
               "Enable": true
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1098,7 +1102,7 @@
               "FlipX": false,
               "FlipY": false,
               "PlayRate": 1,
-              "OrderInLayer": 0,
+              "OrderInLayer": -12,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
               "Enable": true,
@@ -1108,34 +1112,34 @@
           "@version": 1,
           "origin": {
             "type": "Model",
-            "entry_id": "yanchengquaysection",
+            "entry_id": "mapobject",
             "sub_entity_id": null,
-            "root_entity_id": "7fcbee0b-0f72-4d41-a033-11fdab28c50e",
+            "root_entity_id": "839a38ea-36a7-4c67-8cf5-ee8208fe929d",
             "replaced_model_id": null
           }
         }
       },
       {
-        "id": "8ba80789-5115-4f4a-a686-5b5104fee565",
-        "path": "/maps/yancheng/TownPlatform/QuaySection4",
+        "id": "9b7fa2bb-ea4c-4a0d-a57a-a88c7c123332",
+        "path": "/maps/yancheng/QuayPaving2",
         "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
         "jsonString": {
-          "name": "QuaySection4",
-          "path": "/maps/yancheng/TownPlatform/QuaySection4",
+          "name": "QuayPaving2",
+          "path": "/maps/yancheng/QuayPaving2",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": false,
-          "displayOrder": 36,
-          "pathConstraints": "////",
+          "displayOrder": 41,
+          "pathConstraints": "///",
           "revision": 1,
-          "modelId": "yanchengquaysection",
+          "modelId": "mapobject",
           "@components": [
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 0,
-                "y": 0,
+                "x": -6.75,
+                "y": -0.33,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -1146,14 +1150,14 @@
               },
               "Scale": {
                 "x": 1,
-                "y": 1,
+                "y": 0.46,
                 "z": 1
               },
               "Enable": true
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1164,7 +1168,7 @@
               "FlipX": false,
               "FlipY": false,
               "PlayRate": 1,
-              "OrderInLayer": 0,
+              "OrderInLayer": -12,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
               "Enable": true,
@@ -1174,34 +1178,34 @@
           "@version": 1,
           "origin": {
             "type": "Model",
-            "entry_id": "yanchengquaysection",
+            "entry_id": "mapobject",
             "sub_entity_id": null,
-            "root_entity_id": "8ba80789-5115-4f4a-a686-5b5104fee565",
+            "root_entity_id": "9b7fa2bb-ea4c-4a0d-a57a-a88c7c123332",
             "replaced_model_id": null
           }
         }
       },
       {
-        "id": "545d1bea-125b-4dfd-9a6c-5479c09f0f92",
-        "path": "/maps/yancheng/TownPlatform/QuaySection5",
+        "id": "42f8f7d6-197e-45b6-bf5a-bf9965013e6c",
+        "path": "/maps/yancheng/QuayPaving3",
         "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
         "jsonString": {
-          "name": "QuaySection5",
-          "path": "/maps/yancheng/TownPlatform/QuaySection5",
+          "name": "QuayPaving3",
+          "path": "/maps/yancheng/QuayPaving3",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": false,
-          "displayOrder": 37,
-          "pathConstraints": "////",
+          "displayOrder": 42,
+          "pathConstraints": "///",
           "revision": 1,
-          "modelId": "yanchengquaysection",
+          "modelId": "mapobject",
           "@components": [
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 2.7,
-                "y": 0,
+                "x": -5.25,
+                "y": -0.33,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -1212,14 +1216,14 @@
               },
               "Scale": {
                 "x": 1,
-                "y": 1,
+                "y": 0.46,
                 "z": 1
               },
               "Enable": true
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1230,7 +1234,7 @@
               "FlipX": false,
               "FlipY": false,
               "PlayRate": 1,
-              "OrderInLayer": 0,
+              "OrderInLayer": -12,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
               "Enable": true,
@@ -1240,34 +1244,34 @@
           "@version": 1,
           "origin": {
             "type": "Model",
-            "entry_id": "yanchengquaysection",
+            "entry_id": "mapobject",
             "sub_entity_id": null,
-            "root_entity_id": "545d1bea-125b-4dfd-9a6c-5479c09f0f92",
+            "root_entity_id": "42f8f7d6-197e-45b6-bf5a-bf9965013e6c",
             "replaced_model_id": null
           }
         }
       },
       {
-        "id": "28c5d367-3765-4ed1-b7e8-29b67af626d8",
-        "path": "/maps/yancheng/TownPlatform/QuaySection6",
+        "id": "1938708d-0407-4401-8037-cdac6e5c4637",
+        "path": "/maps/yancheng/QuayPaving4",
         "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
         "jsonString": {
-          "name": "QuaySection6",
-          "path": "/maps/yancheng/TownPlatform/QuaySection6",
+          "name": "QuayPaving4",
+          "path": "/maps/yancheng/QuayPaving4",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": false,
-          "displayOrder": 38,
-          "pathConstraints": "////",
+          "displayOrder": 43,
+          "pathConstraints": "///",
           "revision": 1,
-          "modelId": "yanchengquaysection",
+          "modelId": "mapobject",
           "@components": [
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 5.4,
-                "y": 0,
+                "x": -3.75,
+                "y": -0.33,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -1278,14 +1282,14 @@
               },
               "Scale": {
                 "x": 1,
-                "y": 1,
+                "y": 0.46,
                 "z": 1
               },
               "Enable": true
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1296,7 +1300,7 @@
               "FlipX": false,
               "FlipY": false,
               "PlayRate": 1,
-              "OrderInLayer": 0,
+              "OrderInLayer": -12,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
               "Enable": true,
@@ -1306,34 +1310,34 @@
           "@version": 1,
           "origin": {
             "type": "Model",
-            "entry_id": "yanchengquaysection",
+            "entry_id": "mapobject",
             "sub_entity_id": null,
-            "root_entity_id": "28c5d367-3765-4ed1-b7e8-29b67af626d8",
+            "root_entity_id": "1938708d-0407-4401-8037-cdac6e5c4637",
             "replaced_model_id": null
           }
         }
       },
       {
-        "id": "baccacdf-f9c7-4e90-9766-db644fcb3fbd",
-        "path": "/maps/yancheng/TownPlatform/QuaySection7",
+        "id": "f01c5054-cdbb-491c-b03f-c615146dcfff",
+        "path": "/maps/yancheng/QuayPaving5",
         "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
         "jsonString": {
-          "name": "QuaySection7",
-          "path": "/maps/yancheng/TownPlatform/QuaySection7",
+          "name": "QuayPaving5",
+          "path": "/maps/yancheng/QuayPaving5",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": false,
-          "displayOrder": 39,
-          "pathConstraints": "////",
+          "displayOrder": 44,
+          "pathConstraints": "///",
           "revision": 1,
-          "modelId": "yanchengquaysection",
+          "modelId": "mapobject",
           "@components": [
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 8.1,
-                "y": 0,
+                "x": -2.25,
+                "y": -0.33,
                 "z": 0
               },
               "QuaternionRotation": {
@@ -1344,14 +1348,14 @@
               },
               "Scale": {
                 "x": 1,
-                "y": 1,
+                "y": 0.46,
                 "z": 1
               },
               "Enable": true
             },
             {
               "@type": "MOD.Core.SpriteRendererComponent",
-              "SpriteRUID": "c99f57ccea3648c2a86a5d4191572f1a",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
               "Color": {
                 "r": 1,
                 "g": 1,
@@ -1362,7 +1366,7 @@
               "FlipX": false,
               "FlipY": false,
               "PlayRate": 1,
-              "OrderInLayer": 0,
+              "OrderInLayer": -12,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
               "Enable": true,
@@ -1372,9 +1376,5820 @@
           "@version": 1,
           "origin": {
             "type": "Model",
-            "entry_id": "yanchengquaysection",
+            "entry_id": "mapobject",
             "sub_entity_id": null,
-            "root_entity_id": "baccacdf-f9c7-4e90-9766-db644fcb3fbd",
+            "root_entity_id": "f01c5054-cdbb-491c-b03f-c615146dcfff",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "8e400033-7e51-4b9a-a19c-a336a3e9c4fb",
+        "path": "/maps/yancheng/QuayPaving6",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving6",
+          "path": "/maps/yancheng/QuayPaving6",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 45,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.75,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "8e400033-7e51-4b9a-a19c-a336a3e9c4fb",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b75187d4-fd58-494d-89b2-1c086a487d9c",
+        "path": "/maps/yancheng/QuayPaving7",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving7",
+          "path": "/maps/yancheng/QuayPaving7",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 46,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.75,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "b75187d4-fd58-494d-89b2-1c086a487d9c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "a921ef3d-459e-4056-9de7-6153935af2ba",
+        "path": "/maps/yancheng/QuayPaving8",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving8",
+          "path": "/maps/yancheng/QuayPaving8",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 47,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.25,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "a921ef3d-459e-4056-9de7-6153935af2ba",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c7c865d7-2269-462e-8557-3700de3ae32e",
+        "path": "/maps/yancheng/QuayPaving9",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving9",
+          "path": "/maps/yancheng/QuayPaving9",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 48,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.75,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c7c865d7-2269-462e-8557-3700de3ae32e",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "dc00731a-8d35-4eec-a48f-348503537e9c",
+        "path": "/maps/yancheng/QuayPaving10",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving10",
+          "path": "/maps/yancheng/QuayPaving10",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 49,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 5.25,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "dc00731a-8d35-4eec-a48f-348503537e9c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "80c24d78-4798-4b07-a291-e2f78969dd1b",
+        "path": "/maps/yancheng/QuayPaving11",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving11",
+          "path": "/maps/yancheng/QuayPaving11",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 50,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.75,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "80c24d78-4798-4b07-a291-e2f78969dd1b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "69437be2-1acf-43a5-bc29-497505d260fd",
+        "path": "/maps/yancheng/QuayPaving12",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayPaving12",
+          "path": "/maps/yancheng/QuayPaving12",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 51,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 8.25,
+                "y": -0.33,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f1f9dd333a0b4470a1bb9a505266ed09",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "69437be2-1acf-43a5-bc29-497505d260fd",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2f7816ff-1305-410d-a5c8-72b1a9513429",
+        "path": "/maps/yancheng/QuayWaterStain_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayWaterStain_01",
+          "path": "/maps/yancheng/QuayWaterStain_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 83,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.45,
+                "y": -1.82,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.7,
+                "y": 0.44,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033004957658e0be4d060",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.62
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "2f7816ff-1305-410d-a5c8-72b1a9513429",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7fe216a6-82e7-4868-8acc-ba7cacd7a10a",
+        "path": "/maps/yancheng/QuayMoss_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMoss_01",
+          "path": "/maps/yancheng/QuayMoss_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 84,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.95,
+                "y": -1.82,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.58,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033001a72611ab27dc403",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.9
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "7fe216a6-82e7-4868-8acc-ba7cacd7a10a",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "53d2eb3a-141d-4a6e-9318-6ff9e2e3057d",
+        "path": "/maps/yancheng/QuayRustStain_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRustStain_01",
+          "path": "/maps/yancheng/QuayRustStain_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 85,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.95,
+                "y": -0.78,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b6003300eebeaf5c5e9d21db",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.88
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "53d2eb3a-141d-4a6e-9318-6ff9e2e3057d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "45632847-34a5-449e-85f9-de2c2a26e3bf",
+        "path": "/maps/yancheng/QuayRope_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRope_01",
+          "path": "/maps/yancheng/QuayRope_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 86,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.35,
+                "y": -0.58,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.42,
+                "y": 0.24,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033000bd3820a6b570210",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "45632847-34a5-449e-85f9-de2c2a26e3bf",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "06d2dae5-8d79-4eb5-94c6-34f39c97acc9",
+        "path": "/maps/yancheng/QuayTire_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayTire_01",
+          "path": "/maps/yancheng/QuayTire_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 87,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.35,
+                "y": -1.16,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.32,
+                "y": 0.32,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "931565102b8142058bed62037784487b",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "06d2dae5-8d79-4eb5-94c6-34f39c97acc9",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "20d7bef3-47ec-4cf2-8bdb-d7db5cb04613",
+        "path": "/maps/yancheng/QuayMooringRing_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMooringRing_01",
+          "path": "/maps/yancheng/QuayMooringRing_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 88,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.95,
+                "y": -0.84,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.18,
+                "y": 1.18,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "439a238f9b2a4220b4abeb7249d1f180",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "20d7bef3-47ec-4cf2-8bdb-d7db5cb04613",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b16f9307-33e9-47c3-a7fc-7418aa6057e8",
+        "path": "/maps/yancheng/QuayWaterStain_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayWaterStain_02",
+          "path": "/maps/yancheng/QuayWaterStain_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 89,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.45,
+                "y": -1.82,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.64,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033004957658e0be4d060",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.56
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "b16f9307-33e9-47c3-a7fc-7418aa6057e8",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "dd9b6421-a655-4718-8e86-078ba67b3136",
+        "path": "/maps/yancheng/QuayMoss_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMoss_02",
+          "path": "/maps/yancheng/QuayMoss_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 90,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.35,
+                "y": -1.82,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.48,
+                "y": 0.36,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033001a72611ab27dc403",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.86
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "dd9b6421-a655-4718-8e86-078ba67b3136",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "56188ae8-a5ee-4ab7-b945-e16e21911e81",
+        "path": "/maps/yancheng/QuayRustStain_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRustStain_02",
+          "path": "/maps/yancheng/QuayRustStain_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 91,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.15,
+                "y": -0.68,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.42,
+                "y": 0.38,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b6003300eebeaf5c5e9d21db",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "56188ae8-a5ee-4ab7-b945-e16e21911e81",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "ef5a5943-ee35-4add-807f-e8318565ba9b",
+        "path": "/maps/yancheng/QuayLadder_01",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayLadder_01",
+          "path": "/maps/yancheng/QuayLadder_01",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 92,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.15,
+                "y": -1.21,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.76,
+                "y": 1.14,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8022fe902f16459899810c3a48c8af48",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "ef5a5943-ee35-4add-807f-e8318565ba9b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9522bc42-e0ac-4bac-a559-aefa0e5ebdc6",
+        "path": "/maps/yancheng/QuayRope_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRope_02",
+          "path": "/maps/yancheng/QuayRope_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 93,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -1.85,
+                "y": -0.58,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.27,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033000bd3820a6b570210",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "9522bc42-e0ac-4bac-a559-aefa0e5ebdc6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2a39c016-5417-4ee2-86bb-4086e839b062",
+        "path": "/maps/yancheng/QuayTire_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayTire_02",
+          "path": "/maps/yancheng/QuayTire_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 94,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -1.85,
+                "y": -1.24,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.35,
+                "y": 0.35,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "931565102b8142058bed62037784487b",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "2a39c016-5417-4ee2-86bb-4086e839b062",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2710639e-5491-450b-9920-1120c8055fa3",
+        "path": "/maps/yancheng/QuayRustStain_03",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRustStain_03",
+          "path": "/maps/yancheng/QuayRustStain_03",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 95,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.3,
+                "y": -0.8,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.48,
+                "y": 0.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b6003300eebeaf5c5e9d21db",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.9
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "2710639e-5491-450b-9920-1120c8055fa3",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "4435262a-b3f4-439e-91e8-fca8b74312c6",
+        "path": "/maps/yancheng/QuayWaterStain_03",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayWaterStain_03",
+          "path": "/maps/yancheng/QuayWaterStain_03",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 96,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 1.15,
+                "y": -1.82,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.78,
+                "y": 0.45,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033004957658e0be4d060",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.64
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "4435262a-b3f4-439e-91e8-fca8b74312c6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "314cf14f-1790-403c-ac17-98e00aaeaf9d",
+        "path": "/maps/yancheng/QuayMoss_03",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMoss_03",
+          "path": "/maps/yancheng/QuayMoss_03",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 97,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.85,
+                "y": -1.82,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.64,
+                "y": 0.44,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033001a72611ab27dc403",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.88
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "314cf14f-1790-403c-ac17-98e00aaeaf9d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5408ea0b-ab82-48d9-a379-4af23c99aece",
+        "path": "/maps/yancheng/QuayMooringRing_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMooringRing_02",
+          "path": "/maps/yancheng/QuayMooringRing_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 98,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.3,
+                "y": -0.86,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.22,
+                "y": 1.22,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "439a238f9b2a4220b4abeb7249d1f180",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5408ea0b-ab82-48d9-a379-4af23c99aece",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "23246a7d-51c1-4e67-a7d7-77023c7dd343",
+        "path": "/maps/yancheng/QuayRope_03",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRope_03",
+          "path": "/maps/yancheng/QuayRope_03",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 99,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.55,
+                "y": -0.58,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.46,
+                "y": 0.41,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033000bd3820a6b570210",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "23246a7d-51c1-4e67-a7d7-77023c7dd343",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d01bcfbb-e9ed-4bf6-88d5-5cb98610bece",
+        "path": "/maps/yancheng/QuayRustStain_04",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRustStain_04",
+          "path": "/maps/yancheng/QuayRustStain_04",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 100,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.25,
+                "y": -0.96,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.42,
+                "y": 0.38,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b6003300eebeaf5c5e9d21db",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.72
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d01bcfbb-e9ed-4bf6-88d5-5cb98610bece",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c73812f1-82a5-47aa-b58e-513ec35e8d7f",
+        "path": "/maps/yancheng/QuayRustStain_05",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRustStain_05",
+          "path": "/maps/yancheng/QuayRustStain_05",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 101,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 5.05,
+                "y": -0.78,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b6003300eebeaf5c5e9d21db",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.85
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c73812f1-82a5-47aa-b58e-513ec35e8d7f",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "27f41343-cfa7-4ee8-aba8-d76317ec1201",
+        "path": "/maps/yancheng/QuayRope_04",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRope_04",
+          "path": "/maps/yancheng/QuayRope_04",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 102,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.65,
+                "y": -0.58,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.4,
+                "y": 0.23,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033000bd3820a6b570210",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "27f41343-cfa7-4ee8-aba8-d76317ec1201",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "1ef8be4d-9b34-469f-99cb-a05604cc92d8",
+        "path": "/maps/yancheng/QuayTire_03",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayTire_03",
+          "path": "/maps/yancheng/QuayTire_03",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 103,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.65,
+                "y": -1.14,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.31,
+                "y": 0.31,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "931565102b8142058bed62037784487b",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "1ef8be4d-9b34-469f-99cb-a05604cc92d8",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e814e11d-3358-49e5-b4e1-dac9bddea615",
+        "path": "/maps/yancheng/QuayRope_05",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRope_05",
+          "path": "/maps/yancheng/QuayRope_05",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 104,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.9,
+                "y": -0.58,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.26,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033000bd3820a6b570210",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e814e11d-3358-49e5-b4e1-dac9bddea615",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e3932fe6-7082-4ecd-bc4c-aea8ecd25f27",
+        "path": "/maps/yancheng/QuayTire_04",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayTire_04",
+          "path": "/maps/yancheng/QuayTire_04",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 105,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.9,
+                "y": -1.22,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.34,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "931565102b8142058bed62037784487b",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e3932fe6-7082-4ecd-bc4c-aea8ecd25f27",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "96d21e10-b962-4142-a7ee-da0b21e2665e",
+        "path": "/maps/yancheng/QuayMooringRing_03",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMooringRing_03",
+          "path": "/maps/yancheng/QuayMooringRing_03",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 106,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 5.05,
+                "y": -0.84,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.18,
+                "y": 1.18,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "439a238f9b2a4220b4abeb7249d1f180",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "96d21e10-b962-4142-a7ee-da0b21e2665e",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "45fe727e-1f7c-4ee1-9d74-299fc73a77ba",
+        "path": "/maps/yancheng/QuayWaterStain_04",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayWaterStain_04",
+          "path": "/maps/yancheng/QuayWaterStain_04",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 107,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.6,
+                "y": -1.82,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.68,
+                "y": 0.43,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033004957658e0be4d060",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.58
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "45fe727e-1f7c-4ee1-9d74-299fc73a77ba",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5733c468-e0db-49cc-a3e6-1567a7d88740",
+        "path": "/maps/yancheng/QuayMoss_04",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMoss_04",
+          "path": "/maps/yancheng/QuayMoss_04",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 108,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.1,
+                "y": -1.82,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.54,
+                "y": 0.4,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033001a72611ab27dc403",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.88
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5733c468-e0db-49cc-a3e6-1567a7d88740",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c8a872db-8a75-42f1-8e29-638782f403c1",
+        "path": "/maps/yancheng/QuayMoss_05",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayMoss_05",
+          "path": "/maps/yancheng/QuayMoss_05",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 109,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 8.15,
+                "y": -1.82,
+                "z": 0.01
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.46,
+                "y": 0.36,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033001a72611ab27dc403",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.84
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c8a872db-8a75-42f1-8e29-638782f403c1",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d0015586-c5d3-4b09-90ae-a152298c7a70",
+        "path": "/maps/yancheng/QuayLadder_02",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayLadder_02",
+          "path": "/maps/yancheng/QuayLadder_02",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 110,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.4,
+                "y": -1.21,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.76,
+                "y": 1.14,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8022fe902f16459899810c3a48c8af48",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d0015586-c5d3-4b09-90ae-a152298c7a70",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "bf54d0a4-f291-45b0-af5e-7caab3b908f5",
+        "path": "/maps/yancheng/QuayRope_06",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayRope_06",
+          "path": "/maps/yancheng/QuayRope_06",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 111,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.85,
+                "y": -0.58,
+                "z": 0.02
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.42,
+                "y": 0.25,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "00000001b60033000bd3820a6b570210",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "bf54d0a4-f291-45b0-af5e-7caab3b908f5",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "dc77d591-bcc6-4086-aecc-a5f17eb2a7a3",
+        "path": "/maps/yancheng/QuayTire_05",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuayTire_05",
+          "path": "/maps/yancheng/QuayTire_05",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 112,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.85,
+                "y": -1.18,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.33,
+                "y": 0.33,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "931565102b8142058bed62037784487b",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "dc77d591-bcc6-4086-aecc-a5f17eb2a7a3",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d4957a5e-ae25-4c5c-9e9f-2f0e49c2170a",
+        "path": "/maps/yancheng/PortSurf_0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortSurf_0",
+          "path": "/maps/yancheng/PortSurf_0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 113,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.6,
+                "y": -2.68,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.95,
+                "y": 1,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "cb6d93021fcc483980706fa8b19b35e2",
+              "Color": {
+                "r": 0.72,
+                "g": 0.94,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d4957a5e-ae25-4c5c-9e9f-2f0e49c2170a",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b5cb4924-7b9a-40ed-aeb8-9eb501c08e43",
+        "path": "/maps/yancheng/PortSurf_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortSurf_1",
+          "path": "/maps/yancheng/PortSurf_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 114,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.8,
+                "y": -2.68,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.95,
+                "y": 1,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "cb6d93021fcc483980706fa8b19b35e2",
+              "Color": {
+                "r": 0.72,
+                "g": 0.94,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "b5cb4924-7b9a-40ed-aeb8-9eb501c08e43",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7a5bb469-c132-44b0-b09f-f901d455cd31",
+        "path": "/maps/yancheng/PortSurf_2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortSurf_2",
+          "path": "/maps/yancheng/PortSurf_2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 115,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0,
+                "y": -2.68,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.95,
+                "y": 1,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "cb6d93021fcc483980706fa8b19b35e2",
+              "Color": {
+                "r": 0.72,
+                "g": 0.94,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "7a5bb469-c132-44b0-b09f-f901d455cd31",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "513853d8-4644-4197-8c43-62a4f6dd6de5",
+        "path": "/maps/yancheng/PortSurf_3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortSurf_3",
+          "path": "/maps/yancheng/PortSurf_3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 116,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.799999999999999,
+                "y": -2.68,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.95,
+                "y": 1,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "cb6d93021fcc483980706fa8b19b35e2",
+              "Color": {
+                "r": 0.72,
+                "g": 0.94,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "513853d8-4644-4197-8c43-62a4f6dd6de5",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "6ec60e76-3261-49ef-ba43-ec9056d7e111",
+        "path": "/maps/yancheng/PortSurf_4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortSurf_4",
+          "path": "/maps/yancheng/PortSurf_4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 117,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.6,
+                "y": -2.68,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.95,
+                "y": 1,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "cb6d93021fcc483980706fa8b19b35e2",
+              "Color": {
+                "r": 0.72,
+                "g": 0.94,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "6ec60e76-3261-49ef-ba43-ec9056d7e111",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "6ccb0c2d-e7ee-41a1-84db-2cef466f4560",
+        "path": "/maps/yancheng/PortFoam_0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortFoam_0",
+          "path": "/maps/yancheng/PortFoam_0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 118,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.68,
+                "y": -2.43,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.86,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "9d840a780bb9483e8aa19fd24ed08892",
+              "Color": {
+                "r": 0.84,
+                "g": 1,
+                "b": 1,
+                "a": 0.72
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 4,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "6ccb0c2d-e7ee-41a1-84db-2cef466f4560",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2cd13088-d30d-49e8-8d1c-7590b11b5298",
+        "path": "/maps/yancheng/PortGlint_0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_0",
+          "path": "/maps/yancheng/PortGlint_0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 120,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -8.2,
+                "y": -2.16,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.18,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "2cd13088-d30d-49e8-8d1c-7590b11b5298",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c78ed6f0-7190-4c8d-9827-b0dfeb405c42",
+        "path": "/maps/yancheng/PortGlint_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_1",
+          "path": "/maps/yancheng/PortGlint_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 121,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.419999999999999,
+                "y": -2.7830000000000004,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.22599999999999998,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c78ed6f0-7190-4c8d-9827-b0dfeb405c42",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d4e0deb0-fd6c-407c-a924-521dc03b354f",
+        "path": "/maps/yancheng/PortGlint_2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_2",
+          "path": "/maps/yancheng/PortGlint_2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 122,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.639999999999999,
+                "y": -2.427,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.272,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d4e0deb0-fd6c-407c-a924-521dc03b354f",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "aa87f3fd-5523-4bbb-ac20-650f2c4cb059",
+        "path": "/maps/yancheng/PortGlint_3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_3",
+          "path": "/maps/yancheng/PortGlint_3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 123,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -2.8599999999999994,
+                "y": -3.05,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.18,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "aa87f3fd-5523-4bbb-ac20-650f2c4cb059",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5e0162bc-de67-4085-a65a-e1570b4f4421",
+        "path": "/maps/yancheng/PortGlint_4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_4",
+          "path": "/maps/yancheng/PortGlint_4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 124,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -1.0799999999999992,
+                "y": -2.694,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.22599999999999998,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5e0162bc-de67-4085-a65a-e1570b4f4421",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "09ddb4b0-c49c-439e-bb19-0bc43f7712f4",
+        "path": "/maps/yancheng/PortGlint_5",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_5",
+          "path": "/maps/yancheng/PortGlint_5",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 125,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.7000000000000011,
+                "y": -2.338,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.272,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "09ddb4b0-c49c-439e-bb19-0bc43f7712f4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "91329314-ca26-45e2-9d31-202b9104bf4e",
+        "path": "/maps/yancheng/PortGlint_6",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_6",
+          "path": "/maps/yancheng/PortGlint_6",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 126,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.4800000000000004,
+                "y": -2.9610000000000003,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.18,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "91329314-ca26-45e2-9d31-202b9104bf4e",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "454c6c0e-4e03-42d8-a0ad-eb283730fb3c",
+        "path": "/maps/yancheng/PortGlint_7",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_7",
+          "path": "/maps/yancheng/PortGlint_7",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 127,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.260000000000002,
+                "y": -2.605,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.22599999999999998,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "454c6c0e-4e03-42d8-a0ad-eb283730fb3c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "eb919f53-1b9b-4cf8-9e60-f3e22fc3c2e7",
+        "path": "/maps/yancheng/PortGlint_8",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_8",
+          "path": "/maps/yancheng/PortGlint_8",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 128,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.040000000000001,
+                "y": -2.249,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.272,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "eb919f53-1b9b-4cf8-9e60-f3e22fc3c2e7",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "79d27949-d7af-4e35-b669-9e0d7bd1c9a4",
+        "path": "/maps/yancheng/PortGlint_9",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_9",
+          "path": "/maps/yancheng/PortGlint_9",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 129,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.82,
+                "y": -2.872,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.18,
+                "y": 0.16,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 0.78,
+                "g": 1,
+                "b": 1,
+                "a": 0.68
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "79d27949-d7af-4e35-b669-9e0d7bd1c9a4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "03303053-4892-4c8e-840a-b60343251f12",
+        "path": "/maps/yancheng/PortGlint_10",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_10",
+          "path": "/maps/yancheng/PortGlint_10",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 130,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6,
+                "y": -2.64,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.59,
+                "y": 0.22,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5945583ddc8344519f47aae028ca4cab",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.8
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "03303053-4892-4c8e-840a-b60343251f12",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f49dfb0a-2b9c-4937-979f-0d8331bff360",
+        "path": "/maps/yancheng/PortGlint_11",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_11",
+          "path": "/maps/yancheng/PortGlint_11",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 131,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.09999999999999964,
+                "y": -2.64,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.59,
+                "y": 0.22,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5945583ddc8344519f47aae028ca4cab",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.8
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "f49dfb0a-2b9c-4937-979f-0d8331bff360",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "35cc9b6d-ddb2-45af-9419-6d1253fa0aa6",
+        "path": "/maps/yancheng/PortGlint_12",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGlint_12",
+          "path": "/maps/yancheng/PortGlint_12",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 132,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 5.800000000000001,
+                "y": -2.64,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.59,
+                "y": 0.22,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5945583ddc8344519f47aae028ca4cab",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.8
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "35cc9b6d-ddb2-45af-9419-6d1253fa0aa6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d7df5a79-b8b5-48bf-a760-068e595a6340",
+        "path": "/maps/yancheng/PortGull_0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGull_0",
+          "path": "/maps/yancheng/PortGull_0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 133,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0,
+                "y": 2.74,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.68,
+                "y": 0.68,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a7fbd1432db94fa4bb33de03df1b8645",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.95
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -23,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d7df5a79-b8b5-48bf-a760-068e595a6340",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9d9ac389-53f8-48f8-b2b2-9dd4784a8a88",
+        "path": "/maps/yancheng/PortGull_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGull_1",
+          "path": "/maps/yancheng/PortGull_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 134,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.69,
+                "y": 3.0500000000000003,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.5850000000000001,
+                "y": 0.5850000000000001,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a7fbd1432db94fa4bb33de03df1b8645",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.95
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -23,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "9d9ac389-53f8-48f8-b2b2-9dd4784a8a88",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b90ff3c9-cc3b-4cc5-a871-a8962a3823b6",
+        "path": "/maps/yancheng/PortGull_2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortGull_2",
+          "path": "/maps/yancheng/PortGull_2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 135,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 1.38,
+                "y": 2.64,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.49000000000000005,
+                "y": 0.49000000000000005,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a7fbd1432db94fa4bb33de03df1b8645",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.95
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -23,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "b90ff3c9-cc3b-4cc5-a871-a8962a3823b6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "0ca5dc60-3c86-4080-bd84-7b59acf9999c",
+        "path": "/maps/yancheng/PortSail_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortSail_1",
+          "path": "/maps/yancheng/PortSail_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 136,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.37,
+                "y": 0.05,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.185,
+                "y": 0.185,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "271fc3f0afb34eb3a37dcf5987f1e31e",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.82
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -20,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "0ca5dc60-3c86-4080-bd84-7b59acf9999c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7b1a2a6d-0994-4c51-93af-64f14a8c0320",
+        "path": "/maps/yancheng/PortCloud_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortCloud_1",
+          "path": "/maps/yancheng/PortCloud_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 137,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.8,
+                "y": 3.12,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.76,
+                "y": 0.45,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5a5e0785af674edabe6b0b494e86352f",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.43
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -27,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "7b1a2a6d-0994-4c51-93af-64f14a8c0320",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "1f8c883e-4931-4597-a1e3-4a148e7f26bc",
+        "path": "/maps/yancheng/PortCloud_2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortCloud_2",
+          "path": "/maps/yancheng/PortCloud_2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 138,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.75,
+                "y": 3.56,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.57,
+                "y": 0.36,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5a5e0785af674edabe6b0b494e86352f",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 0.47
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -27,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "1f8c883e-4931-4597-a1e3-4a148e7f26bc",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e7072fff-a4fe-47ed-94bc-1ee51918b4e4",
+        "path": "/maps/yancheng/QuaysideLamp0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuaysideLamp0",
+          "path": "/maps/yancheng/QuaysideLamp0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 139,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.4,
+                "y": 0.53,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.48,
+                "y": 0.48,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "fe060b42ec0e46ac8b9bcd2b4ff4d752",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e7072fff-a4fe-47ed-94bc-1ee51918b4e4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9b9616f2-3819-44a0-b8d9-21fe7376a3ec",
+        "path": "/maps/yancheng/QuaysideLamp1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "QuaysideLamp1",
+          "path": "/maps/yancheng/QuaysideLamp1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 140,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.68,
+                "y": 0.53,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.48,
+                "y": 0.48,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "fe060b42ec0e46ac8b9bcd2b4ff4d752",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -5,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "9b9616f2-3819-44a0-b8d9-21fe7376a3ec",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e3ae0c57-9ed1-4ca5-9750-9cef32503ca2",
+        "path": "/maps/yancheng/WharfCrates",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfCrates",
+          "path": "/maps/yancheng/WharfCrates",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 141,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 8.11,
+                "y": -0.17,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.47,
+                "y": 0.47,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "439377200285469eaaa6b9491116b776",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -4,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e3ae0c57-9ed1-4ca5-9750-9cef32503ca2",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "118020ae-df14-49ba-a1e4-e817b9557309",
+        "path": "/maps/yancheng/GushanArrow",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "GushanArrow",
+          "path": "/maps/yancheng/GushanArrow",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 142,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.9,
+                "y": 0.98,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.56,
+                "y": 1.26,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "b7f3ed2162ed41519fe6a076b279b456",
+              "Color": {
+                "r": 1,
+                "g": 1,
+                "b": 1,
+                "a": 1
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "118020ae-df14-49ba-a1e4-e817b9557309",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "607089af-77d4-44f1-993b-adcf4f498cb7",
+        "path": "/maps/yancheng/PortLight_0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_0",
+          "path": "/maps/yancheng/PortLight_0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 143,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.9,
+                "y": -0.404,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 4.4,
+                "y": 0.49,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.41,
+                "g": 0.83,
+                "b": 1,
+                "a": 0.79
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "607089af-77d4-44f1-993b-adcf4f498cb7",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "421d756c-a339-40a3-af58-e71601eae5e4",
+        "path": "/maps/yancheng/PortMote_0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortMote_0",
+          "path": "/maps/yancheng/PortMote_0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 144,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -8.25,
+                "y": -0.36,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.59,
+                "g": 0.93,
+                "b": 1,
+                "a": 0.86
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "421d756c-a339-40a3-af58-e71601eae5e4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "320f3cb7-da55-405b-be27-f9238d11b696",
+        "path": "/maps/yancheng/PortMote_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortMote_1",
+          "path": "/maps/yancheng/PortMote_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 145,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -8.08,
+                "y": -0.36,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.59,
+                "g": 0.93,
+                "b": 1,
+                "a": 0.86
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "320f3cb7-da55-405b-be27-f9238d11b696",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "a623fccc-c829-4275-aed7-29dc0c2406d0",
+        "path": "/maps/yancheng/PortMote_2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortMote_2",
+          "path": "/maps/yancheng/PortMote_2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 146,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.91,
+                "y": -0.36,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.59,
+                "g": 0.93,
+                "b": 1,
+                "a": 0.86
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "a623fccc-c829-4275-aed7-29dc0c2406d0",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c3b7bcee-424e-42af-b18f-964504e81daf",
+        "path": "/maps/yancheng/PortMote_3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortMote_3",
+          "path": "/maps/yancheng/PortMote_3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 147,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.74,
+                "y": -0.36,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.59,
+                "g": 0.93,
+                "b": 1,
+                "a": 0.86
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c3b7bcee-424e-42af-b18f-964504e81daf",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "871620b9-6f37-4c19-92ea-ef6ae6327ea3",
+        "path": "/maps/yancheng/PortMote_4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortMote_4",
+          "path": "/maps/yancheng/PortMote_4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 148,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.57,
+                "y": -0.36,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.44,
+                "y": 0.34,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.59,
+                "g": 0.93,
+                "b": 1,
+                "a": 0.86
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "871620b9-6f37-4c19-92ea-ef6ae6327ea3",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "92638a17-56c3-49fd-b9cf-d544756d7c47",
+        "path": "/maps/yancheng/PortLight_1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_1",
+          "path": "/maps/yancheng/PortLight_1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 149,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.45,
+                "y": 0.55,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.95,
+                "y": 1.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 1,
+                "g": 0.74,
+                "b": 0.34,
+                "a": 0.27
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "92638a17-56c3-49fd-b9cf-d544756d7c47",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f3c55d71-c757-4dae-b532-15399d7bf31b",
+        "path": "/maps/yancheng/PortLight_2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_2",
+          "path": "/maps/yancheng/PortLight_2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 150,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.45,
+                "y": 0.55,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.95,
+                "y": 1.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 1,
+                "g": 0.74,
+                "b": 0.34,
+                "a": 0.27
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "f3c55d71-c757-4dae-b532-15399d7bf31b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "17bdffb2-1656-4767-856e-5494674ff0c2",
+        "path": "/maps/yancheng/PortLight_3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_3",
+          "path": "/maps/yancheng/PortLight_3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 151,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.46,
+                "y": 0.55,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.95,
+                "y": 1.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 1,
+                "g": 0.74,
+                "b": 0.34,
+                "a": 0.27
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "17bdffb2-1656-4767-856e-5494674ff0c2",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f15d0d5c-d90f-4ba9-9703-7551e0a94819",
+        "path": "/maps/yancheng/PortLight_4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_4",
+          "path": "/maps/yancheng/PortLight_4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 152,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.28,
+                "y": 0.55,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.95,
+                "y": 1.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 1,
+                "g": 0.74,
+                "b": 0.34,
+                "a": 0.27
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "f15d0d5c-d90f-4ba9-9703-7551e0a94819",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c267b383-ef38-48c4-863d-0ed103767a29",
+        "path": "/maps/yancheng/PortLight_5",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_5",
+          "path": "/maps/yancheng/PortLight_5",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 153,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.06,
+                "y": 0.55,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.95,
+                "y": 1.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 1,
+                "g": 0.74,
+                "b": 0.34,
+                "a": 0.27
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c267b383-ef38-48c4-863d-0ed103767a29",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "ce3204dc-74df-4837-b661-5a9dc22bdfd0",
+        "path": "/maps/yancheng/PortLight_6",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "PortLight_6",
+          "path": "/maps/yancheng/PortLight_6",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 154,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.85,
+                "y": 0.55,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 1.95,
+                "y": 1.46,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 1,
+                "g": 0.74,
+                "b": 0.34,
+                "a": 0.27
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "ce3204dc-74df-4837-b661-5a9dc22bdfd0",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "59852e69-c511-480a-a1f1-7bf04ae71a93",
+        "path": "/maps/yancheng/WharfShadow0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow0",
+          "path": "/maps/yancheng/WharfShadow0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 155,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.98,
+                "y": -0.426,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 18,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.66
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -10,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "59852e69-c511-480a-a1f1-7bf04ae71a93",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2c489ea1-4701-4ed7-8aad-2410e6509d9f",
+        "path": "/maps/yancheng/WharfShadow1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow1",
+          "path": "/maps/yancheng/WharfShadow1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 156,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -2.99,
+                "y": -0.426,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 18,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.66
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -10,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "2c489ea1-4701-4ed7-8aad-2410e6509d9f",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "53fad6f4-a08f-47f7-9193-48ae3228da1d",
+        "path": "/maps/yancheng/WharfShadow2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow2",
+          "path": "/maps/yancheng/WharfShadow2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 157,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.94,
+                "y": -0.426,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 36,
+                "y": 0.42,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.66
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -10,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "53fad6f4-a08f-47f7-9193-48ae3228da1d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "cb570032-5e0c-4c47-90f0-a29def818f84",
+        "path": "/maps/yancheng/WharfShadow3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow3",
+          "path": "/maps/yancheng/WharfShadow3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 158,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -1.8,
+                "y": -0.433,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 4.4,
+                "y": 0.29,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.64
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "cb570032-5e0c-4c47-90f0-a29def818f84",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "94f010f1-6c22-405b-822a-193d98970b3a",
+        "path": "/maps/yancheng/WharfShadow4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow4",
+          "path": "/maps/yancheng/WharfShadow4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 159,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 1.8,
+                "y": -0.433,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 4.4,
+                "y": 0.29,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.64
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": 1,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "94f010f1-6c22-405b-822a-193d98970b3a",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "eb5ea8c6-eb34-4760-bc54-588f09cd6622",
+        "path": "/maps/yancheng/WharfShadow5",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow5",
+          "path": "/maps/yancheng/WharfShadow5",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 160,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.6,
+                "y": -0.432,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 11,
+                "y": 0.32,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.67
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -9,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "eb5ea8c6-eb34-4760-bc54-588f09cd6622",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d9f56b28-4d83-44ae-ac9c-a56cefe79ccf",
+        "path": "/maps/yancheng/WharfShadow6",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow6",
+          "path": "/maps/yancheng/WharfShadow6",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 161,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.28,
+                "y": -0.428,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 5.3,
+                "y": 0.29,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.53
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -9,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d9f56b28-4d83-44ae-ac9c-a56cefe79ccf",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "bce3b752-cba7-4f4f-b74a-93dbae6eb774",
+        "path": "/maps/yancheng/WharfShadow7",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow7",
+          "path": "/maps/yancheng/WharfShadow7",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 162,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 5.92,
+                "y": -0.428,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 5.3,
+                "y": 0.29,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.53
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -9,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "bce3b752-cba7-4f4f-b74a-93dbae6eb774",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "481ef539-781d-4242-8b01-d8f6c3870fd6",
+        "path": "/maps/yancheng/WharfShadow8",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WharfShadow8",
+          "path": "/maps/yancheng/WharfShadow8",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 163,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.94,
+                "y": -0.425,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 6,
+                "y": 0.32,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.06,
+                "a": 0.52
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1,
+              "OrderInLayer": -6,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "481ef539-781d-4242-8b01-d8f6c3870fd6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "517b3f95-1ff1-4665-ae96-d1b39c07da74",
+        "path": "/maps/yancheng/GushanDirection",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.TextRendererComponent",
+        "jsonString": {
+          "name": "GushanDirection",
+          "path": "/maps/yancheng/GushanDirection",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 164,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.78,
+                "y": 1,
+                "z": 0
+              },
+              "QuaternionRotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0,
+                "w": 1
+              },
+              "Scale": {
+                "x": 0.108,
+                "y": 0.108,
+                "z": 1
+              },
+              "Enable": true
+            },
+            {
+              "Text": "鼓山",
+              "FontSize": 18,
+              "FontColor": {
+                "r": 1,
+                "g": 0.97,
+                "b": 0.8,
+                "a": 1
+              },
+              "OutlineWidth": 0.16,
+              "OutlineColor": {
+                "r": 0.16,
+                "g": 0.07,
+                "b": 0.03,
+                "a": 1
+              },
+              "SortingLayer": "MapLayer0",
+              "OrderInLayer": -1,
+              "Enable": true,
+              "Wrapping": false,
+              "@type": "MOD.Core.TextRendererComponent"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "517b3f95-1ff1-4665-ae96-d1b39c07da74",
             "replaced_model_id": null
           }
         }

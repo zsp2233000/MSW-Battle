@@ -1,0 +1,80 @@
+@Component
+script YanchengHarbor extends Component
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        self._T.time = 0
+        self._T.elapsed = 0
+        self._T.sky = self.Entity.TransformComponent.Position
+        self._T.layers = {}
+        -- Cache local anchors once; never integrate offsets into the previous frame.
+        for _, child in pairs(self.Entity.Parent.Children) do
+            local kind = string.match(child.Name, "^Port(%a+)_%d+$")
+            if kind ~= nil then
+                local index = string.match(child.Name, "%d+$")
+                local p = child.TransformComponent.Position
+                local c = child.SpriteRendererComponent.Color
+                table.insert(self._T.layers, {entity=child, kind=kind, index=tonumber(index), origin=p, tint=c})
+            end
+        end
+        log("[VRF][YanchengHarbor] layers=" .. tostring(#self._T.layers))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        if self._T.layers == nil then return end
+        local center = _UILogic:ScreenToWorldPosition(Vector2(_UILogic.ScreenWidth / 2, _UILogic.ScreenHeight / 2))
+        local sky = self._T.sky
+        local shift = math.max(-1.1, math.min(1.1, center.x * 0.42))
+        self.Entity.TransformComponent.Position = Vector3(sky.x + shift, sky.y, sky.z)
+
+        -- Limit decorative motion to 30 Hz; keep camera tracking at full rate.
+        self._T.time = self._T.time + delta
+        self._T.elapsed = self._T.elapsed + delta
+        if self._T.elapsed < 1 / 30 then return end
+        self._T.elapsed = self._T.elapsed % (1 / 30)
+        local t = self._T.time
+        for _, layer in ipairs(self._T.layers) do
+            local node = layer.entity
+            if not isvalid(node) then continue end
+            local p = layer.origin
+            local k = layer.kind
+            local i = layer.index
+            local x, y, alpha = 0, 0, 1
+            if k == "Surf" then
+                y = 0.026 * math.sin(t * 1.6)
+                alpha = 0.88 + 0.12 * math.sin(t * 2.1)
+            elseif k == "Foam" then
+                x = 0.13 * math.sin(t * 0.85)
+                y = 0.022 * math.sin(t * 1.6 + 0.7)
+                alpha = 0.7 + 0.3 * math.sin(t * 1.6)
+            elseif k == "Glint" then
+                x = 0.18 * math.sin(t * 0.6 + i)
+                y = 0.032 * math.sin(t * 1.2 + i)
+                alpha = 0.55 + 0.45 * math.sin(t * 1.9 + i * 2.4)
+            elseif k == "Gull" then
+                x = 13.5 - ((t * 1.12 + 13.5) % 27) + shift
+                y = 0.14 * math.sin(t * 1.4 + i)
+            elseif k == "Cloud" then
+                x = 1.3 * shift + 1.55 * math.sin(t * 0.06 + i)
+            elseif k == "Sail" then
+                x = shift * 0.32 + 2.1 * math.sin(t * 0.092)
+                y = 0.012 * math.sin(t * 1.8)
+            elseif k == "Light" then
+                alpha = 0.8 + 0.2 * math.sin(t * 1.6 + i)
+            elseif k == "Mote" then
+                local phase = (t * 0.46 + i * 0.37) % 1
+                x = 0.06 * math.sin(t * 2 + i)
+                y = phase * 0.95
+                alpha = math.sin(phase * math.pi)
+            end
+            if k ~= "Light" then
+                node.TransformComponent.Position = Vector3(p.x + x, p.y + y, p.z)
+            end
+            if k ~= "Gull" and k ~= "Sail" and k ~= "Cloud" then
+                local c = layer.tint
+                node.SpriteRendererComponent.Color = Color(c.r, c.g, c.b, c.a * alpha)
+            end
+        end
+    end
+end
