@@ -58,8 +58,16 @@ script YanchengHarbor extends Component
             elseif k == "Cloud" then
                 x = 1.3 * shift + 1.55 * math.sin(t * 0.06 + i)
             elseif k == "Sail" then
-                x = shift * 0.32 + 2.1 * math.sin(t * 0.092)
+                local phase = t * 0.092
+                -- Include up to 0.352 units of camera drift on each side: total X span is 3.904.
+                x = shift * 0.32 + 1.6 * math.sin(phase)
                 y = 0.012 * math.sin(t * 1.8)
+                -- Face the travel direction, ignoring camera drift.
+                local facingLeft = math.cos(phase) < 0
+                local renderer = node.SpriteRendererComponent
+                if renderer.FlipX ~= facingLeft then
+                    renderer.FlipX = facingLeft
+                end
             elseif k == "Light" then
                 alpha = 0.8 + 0.2 * math.sin(t * 1.6 + i)
             elseif k == "Mote" then
