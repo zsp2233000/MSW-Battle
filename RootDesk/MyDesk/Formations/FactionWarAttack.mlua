@@ -138,6 +138,7 @@ script FactionWarAttack extends Logic
             return
         end
         local function refuse(reason)
+            log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=" .. (reason == "SKILL_BUSY" and "SKILL_LOADOUT_PENDING" or "ENGAGED") .. " guard=" .. reason)
             if reason == "SKILL_BUSY" then
                 _MatchFlow:Report(userId, { code = "SKILL_LOADOUT_PENDING" })
                 self:ReceiveAttackResult("SKILL_LOADOUT_PENDING", userId)

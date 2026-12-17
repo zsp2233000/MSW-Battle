@@ -88,7 +88,10 @@ script PlayerSkillCaster extends Component
         local session, catalog = self._T.session, self._T.catalog
         if not isvalid(session) or not isvalid(catalog) or not profile or profile == "" then return false end
         if side ~= "PLAYER" and side ~= "ENEMY" then return false end
-        if session.Phase ~= "WAITING" and session.Phase ~= "DEPLOYMENT" then return false end
+        if session.Phase ~= "WAITING" and session.Phase ~= "DEPLOYMENT" then
+            log("[VRF][PlayerSkill] LOADOUT_LOCKED profile=" .. profile .. " phase=" .. session.Phase)
+            return false
+        end
         if self._T.sides[profile] ~= nil then return false end
         for _, bound in pairs(self._T.sides) do
             if bound == side then return false end

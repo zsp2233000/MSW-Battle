@@ -167,7 +167,10 @@ script PlayerSkillManagementState extends Logic
             end
             s.slots, s.unconfirmed, s.server = reply.slots, false, ""
         end
-        if #s.saves == 0 then s.preview = nil end
+        if #s.saves == 0 then
+            s.preview = nil
+            if s.message == "" then s.message = "已儲存" end
+        end
         return "UPDATED"
     end
 
