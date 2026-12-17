@@ -343,7 +343,7 @@ script BattleView extends Component
         -- A participant can leave before this viewer leaves the battle.
         for id, claim in pairs(self._T.hiddenPlayers) do
             if not isvalid(claim.player) or claim.player.CurrentMap ~= self.Entity then
-                _OverlayCoordinator:Release(claim)
+                _PlayerControlLeases:Release(claim)
                 self._T.hiddenPlayers[id] = nil
             end
         end
@@ -356,7 +356,7 @@ script BattleView extends Component
                 if session:SkillSideForProfile(profile) ~= "" and self._T.hiddenPlayers[player.Id] == nil then
                     local claim = { player = player }
                     self._T.hiddenPlayers[player.Id] = claim
-                    _OverlayCoordinator:Hold(claim, player, false, true)
+                    _PlayerControlLeases:Hold(claim, player, false, true)
                     log("[VRF][BattleView] HIDE_PLAYER " .. player.Name)
                 end
             end
@@ -440,7 +440,7 @@ script BattleView extends Component
         for _, record in pairs(self._T.avatars or {}) do if isvalid(record.entity) then record.entity:Destroy() end end
         self._T.avatars = {}
         for _, record in pairs(self._T.hiddenPlayers or {}) do
-            _OverlayCoordinator:Release(record)
+            _PlayerControlLeases:Release(record)
         end
         self._T.hiddenPlayers = {}
         self._T.loggedFaction = ""

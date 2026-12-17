@@ -126,14 +126,14 @@ script FormationService extends Logic
             record.levelEpoch = epoch + 1
             _TimerService:ClearTimer(timeout)
             self._T.saveTimers[timeout] = nil
-            record.levelLoadState = code == 0 and "READY" or "ERROR"
-            record.levels = code == 0 and document.monsters or nil
+            record.levelLoadState = code == "OK" and "READY" or "ERROR"
+            record.levels = code == "OK" and document.monsters or nil
             log("[VRF][LobbyLevels] load=" .. record.levelLoadState .. " user=" .. record.userId)
             self:Publish(record)
         end
         timeout = _TimerService:SetTimerOnce(function()
             self._T.saveTimers[timeout] = nil
-            complete(_FormationStorage.Timeout, nil)
+            complete("TIMEOUT", nil)
         end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         _MonsterLevelStorage:Read(record.profile, complete)
@@ -171,16 +171,16 @@ script FormationService extends Logic
             self:Publish(record)
         end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[readTimeout] = true
-        _FormationStorage:Read(record.profile, self.StorageKey, function(code, key, raw)
+        _FormationStorage:Read(record.profile, self.StorageKey, function(_, key, raw, code)
             if self._T.sessions[record.userId] ~= record then return end
             if record.loadEpoch ~= epoch then return end
             _TimerService:ClearTimer(readTimeout)
             self._T.saveTimers[readTimeout] = nil
             local catalog = self:ResolveCatalog(true)
             local doc = nil
-            local missing = _FormationStorage:IsMissing(code, raw)
+            local missing = code == "MISSING"
             if catalog ~= nil and missing then doc = _FormationSchema:EmptyDocument() end
-            if code == 0 and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
+            if code == "OK" and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
             if doc == nil then
                 record.loadState = "ERROR"
                 record.message = "讀取失敗，原資料未變更；請重新讀取"
@@ -330,11 +330,11 @@ script FormationService extends Logic
         self:Publish(record)
         local completed = false
         local timeout = 0
-        local complete = function(code)
+        local complete = function(code, retained, diagnostic)
             if completed then
                 -- Accept a late durable acknowledgement only while this source still owns this exact write.
-                if code ~= 0 or record.uncertain == nil or record.writeEpoch ~= epoch
-                    or _FormationHandoff:IsLocked(record.profile) or _FormationHandoff:IsLocked(record.profile) or self._T.sessions[record.userId] ~= record then return end
+                if code ~= "OK" or record.uncertain == nil or record.writeEpoch ~= epoch
+                    or _FormationHandoff:IsLocked(record.profile) or self._T.sessions[record.userId] ~= record then return end
                 if record.raw ~= expected then return end
             end
             completed = true
@@ -344,7 +344,7 @@ script FormationService extends Logic
             record.pending = false
             record.pendingSlot = 0
             record.pendingKind = ""
-            if code == 0 then
+            if code == "OK" then
                 record.saved = doc
                 record.raw = raw
                 record.loadState = "READY"
@@ -354,7 +354,7 @@ script FormationService extends Logic
             else
                 -- A timeout may have committed. Reload before another write rather than blind retry.
                 record.loadState = "CONFLICT"
-                local timedOut = code == _FormationStorage.Timeout
+                local timedOut = code == "TIMEOUT"
                 if timedOut then
                     -- One bounded reconciliation marker suffices; the durable bytes decide whether it won.
                     record.uncertain = { expected = expected }
@@ -363,17 +363,17 @@ script FormationService extends Logic
                     log("[Formation] write failed code=" .. tostring(code))
                     record.message = description .. "失敗，已儲存的隊伍與出戰選擇沒有變更；請重新讀取後再試"
                 end
-                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = timedOut and "UNCONFIRMED" or "FAILED", code = code }
+                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = timedOut and "UNCONFIRMED" or "FAILED", code = diagnostic or _DocumentCodes:Diagnostic(code) }
             end
             log("[VRF][Formations] operation=" .. kind .. " slot=" .. tostring(slotId) .. " editSlot=" .. tostring(record.editSlot) .. " activeSlot=" .. tostring(record.saved.activeSlot) .. " revision=" .. tostring(doc.revision) .. " code=" .. tostring(code))
             self:Publish(record)
         end
-        timeout = _TimerService:SetTimerOnce(function() complete(_FormationStorage.Timeout) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
+        timeout = _TimerService:SetTimerOnce(function() complete("TIMEOUT", false, nil) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         local dispatch = 0
         dispatch = _TimerService:SetTimerOnce(function()
             self._T.saveTimers[dispatch] = nil
-            _FormationStorage:Write(record.profile, self.StorageKey, expected, raw, complete)
+            _FormationStorage:Save(record.profile, self.StorageKey, expected, raw, false, complete)
         end, 0.01)
         self._T.saveTimers[dispatch] = true
     end

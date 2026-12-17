@@ -3,12 +3,14 @@ script StandbyGuard extends Logic
 
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
+        -- Start a room-local registry of exclusive travel leases.
         self._T.leases = {}
         log("[VRF][Standby] ready")
     end
 
     @ExecSpace("ServerOnly")
     method boolean HasLease(string userId)
+        -- Check for an outstanding GM action before accepting another.
         return self._T.leases[userId] ~= nil
     end
 
@@ -37,6 +39,7 @@ script StandbyGuard extends Logic
 
     @ExecSpace("ServerOnly")
     method string CheckGM(string userId, table lease)
+        -- Revalidate identity, origin and standby state after any yielding operation.
         local player = _UserService:GetUserEntityByUserId(userId)
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return "NOT_GM" end
         local profile = player.PlayerComponent.ProfileCode
@@ -51,20 +54,20 @@ script StandbyGuard extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method string RunGM(string userId, string action, any perform)
+    method table RunGM(string userId, string action, any perform)
         -- A stale completion cannot release a replacement login's reservation.
-        if self:HasLease(userId) then return "BUSY" end
+        if self:HasLease(userId) then return { blocked = "BUSY" } end
         local lease = { action = action }
         self._T.leases[userId] = lease
         local ok, result = pcall(function()
             local reason = self:CheckGM(userId, lease)
-            if reason ~= "" then return reason end
-            return perform(lease)
+            if reason ~= "" then return { blocked = reason } end
+            return { outcome = perform(lease) }
         end)
         if self._T.leases[userId] == lease then self._T.leases[userId] = nil end
         if not ok then
             log_error("[VRF][Standby] " .. action .. " failed: " .. tostring(result))
-            return "UNAVAILABLE"
+            return { blocked = "UNAVAILABLE" }
         end
         return result
     end
@@ -72,6 +75,7 @@ script StandbyGuard extends Logic
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
     handler HandleUserLeaveEvent(UserLeaveEvent event)
+        -- Discard only the departing login's own claim.
         local lease = self._T.leases[event.UserId]
         if lease ~= nil and (not isvalid(lease.player) or _UserService:GetUserEntityByUserId(event.UserId) == lease.player) then
             self._T.leases[event.UserId] = nil

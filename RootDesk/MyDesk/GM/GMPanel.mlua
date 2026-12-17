@@ -79,6 +79,7 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
+        -- Update GM entry visibility and observe pending transfers.
         self:EnsureBound()
         local player = _UserService.LocalPlayer
         local entry = self:EntryContext(player)
@@ -175,6 +176,7 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method string EntryContext(Entity player)
+        -- Identify an eligible town or lobby context for this player.
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return "" end
         if _FactionWarTownDocument:IsTown(player.CurrentMapName) then
             -- FormationLobby stops updating its cached map while its root is hidden in town.
@@ -187,6 +189,7 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean CanOpen()
+        -- Require both authorization and a free modal layer.
         return self._T.authorized and _OverlayCoordinator:CanOpen("GM") and self:EntryContext(_UserService.LocalPlayer) ~= "" and _MatchFlowInput:AllowsFormationActions()
     end
 
@@ -203,8 +206,8 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void Close()
-        _OverlayCoordinator:Close("GM")
         -- Closing discards the selection, not a warp already sent to the server.
+        _OverlayCoordinator:Close("GM")
         self._T.warpDestination = nil
         self._T.open = false
         self._T.pending = false

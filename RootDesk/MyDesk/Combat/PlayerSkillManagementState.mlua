@@ -3,19 +3,34 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method void Reset()
+        -- Start an idle editor with no pending server acknowledgements.
         self._T.edit = { open = false, sequence = 0, predecessor = 0, rollback = false,
             saves = {}, loading = false, reload = false, unconfirmed = false, server = "", message = "" }
     end
 
     @ExecSpace("ClientOnly")
+    method table Editor()
+        -- RPCs and readiness queries can arrive before either logic's startup callback.
+        if self._T.edit == nil then self:Reset() end
+        return self._T.edit
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Preserve any earlier server notification instead of resetting it.
+        self:Editor()
+    end
+
+    @ExecSpace("ClientOnly")
     method boolean IsOpen()
-        return self._T.edit ~= nil and self._T.edit.open
+        -- Report whether the editor currently owns its layer.
+        return self:Editor().open
     end
 
     @ExecSpace("ClientOnly")
     method integer Open()
         -- Reopening during a read or a save resumes the same pipeline.
-        local s = self._T.edit
+        local s = self:Editor()
         if s.open then return 0 end
         s.open = true
         return self:Load()
@@ -23,7 +38,8 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method void Close(boolean abandonRead)
-        local s = self._T.edit
+        -- Close the editor without discarding outstanding writes.
+        local s = self:Editor()
         s.open, s.held = false, nil
         -- Leaving all editable maps fences an outstanding read, never a submitted save.
         if abandonRead and s.loading then
@@ -34,7 +50,8 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method integer Load()
-        local s = self._T.edit
+        -- Issue one read sequence only when no earlier operation is pending.
+        local s = self:Editor()
         if not s.open or s.loading or #s.saves > 0 then return 0 end
         s.sequence = s.sequence + 1
         s.loading, s.reload, s.message = true, true, "載入技能配置中…"
@@ -43,7 +60,8 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean ReceiveOpen(integer sequence, boolean ok, table slots, string message)
-        local s = self._T.edit
+        -- Ignore obsolete reads and retain failures from a previous visit.
+        local s = self:Editor()
         if not s.loading or s.sequence ~= sequence then return false end
         s.loading, s.predecessor, s.rollback = false, sequence, false
         s.message = message
@@ -61,7 +79,8 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method table View()
-        local s = self._T.edit
+        -- Project the optimistic slots without exposing the pending queue.
+        local s = self:Editor()
         local slots = s.preview or s.slots
         return {
             slots = slots and { slots[1], slots[2], slots[3], slots[4] } or nil,
@@ -73,12 +92,14 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method any Held()
-        return self._T.edit.held
+        -- Return the current cursor skill, if any.
+        return self:Editor().held
     end
 
     @ExecSpace("ClientOnly")
     method boolean Pick(string skillId)
-        local s = self._T.edit
+        -- Take a skill only when the cursor is free and the bar is editable.
+        local s = self:Editor()
         if not s.open or s.reload or not s.slots or skillId == "" or s.held ~= nil then return false end
         s.held = skillId
         return true
@@ -86,20 +107,22 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method void CancelPlacement()
-        self._T.edit.held = nil
+        -- Clear the cursor without undoing completed edits.
+        self:Editor().held = nil
     end
 
     @ExecSpace("ClientOnly")
     method boolean Escape(boolean dragging)
         -- First escape drops the cursor item; only an empty cursor dismisses the page.
-        local s = self._T.edit
+        local s = self:Editor()
         if dragging or s.held ~= nil then self:CancelPlacement() return false end
         return s.open
     end
 
     @ExecSpace("ClientOnly")
     method any Place(string skillId, integer destination)
-        local s = self._T.edit
+        -- Chain displaced skills and enqueue one optimistic edit.
+        local s = self:Editor()
         if not s.open or s.reload or not s.slots or (s.held ~= nil and s.held ~= skillId) then return nil end
         local slots = s.preview or s.slots
         local preview = _PlayerSkillLoadout:PlanLoadoutDrop(slots, skillId, destination)
@@ -119,7 +142,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method string ReceiveDrop(integer sequence, boolean ok, table slots, string message, boolean needsReload, boolean unconfirmed)
         -- Buffer out-of-order replies; only a contiguous acknowledged prefix changes the baseline.
-        local s = self._T.edit
+        local s = self:Editor()
         for _, edit in ipairs(s.saves) do
             if edit.sequence == sequence and edit.reply == nil then
                 local valid = type(slots) == "table" and #slots == 4
@@ -150,13 +173,14 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method void ReceiveServerState(string state)
-        if self._T.edit == nil then self:Reset() end
-        local s = self._T.edit
+        -- Merge authoritative save state without overriding outstanding edits.
+        local s = self:Editor()
         s.server = state
         if state == "" and #s.saves == 0 then s.unconfirmed = false end
     end
 
     method string Message(string code)
+        -- Share entry failure messages across the lobby and war map.
         if code == "SKILL_LOADOUT_PENDING" then return "技能配置尚未就緒，請稍後再試。" end
         if code == "SKILL_LOADOUT_UNCONFIRMED" then return "技能配置尚未確認，請在技能管理重新載入後再配對。" end
         if code == "SKILL_LOADOUT_READ_FAILED" then return "讀取技能配置失敗，請稍後重新配對。" end
@@ -165,8 +189,9 @@ script PlayerSkillManagementState extends Logic
 
     @ExecSpace("ClientOnly")
     method table Readiness()
-        local s = self._T.edit
-        if s == nil or s.loading or #s.saves > 0 or s.server == "SAVING" then
+        -- Distinguish pending work from a save that requires explicit confirmation.
+        local s = self:Editor()
+        if s.loading or #s.saves > 0 or s.server == "SAVING" then
             return { blocked = true, code = "SKILL_LOADOUT_PENDING", label = "處理中…",
                 message = self:Message("SKILL_LOADOUT_PENDING"), lobbyText = "正在確認技能配置，請稍候。" }
         end

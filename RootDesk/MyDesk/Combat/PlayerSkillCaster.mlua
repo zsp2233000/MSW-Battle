@@ -17,6 +17,7 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method string Prepare(any session, any monsters)
+        -- Resolve catalog offsets and clear both sides before a new admission.
         if not isvalid(self.Entity:GetComponent("script.PlayerSkillCatalog")) then
             self.Entity:AddComponent("script.PlayerSkillCatalog")
         end
@@ -114,6 +115,7 @@ script PlayerSkillCaster extends Component
     end
 
     method any ResolveSkill(string profile, integer slot)
+        -- Resolve only the frozen slot for this profile, never an unbound default.
         local catalog = self._T.catalog
         if not isvalid(catalog) or type(slot) ~= "number" or slot < 1 or slot > catalog.MaxSlot or slot % 1 ~= 0 then return nil end
         local slots = self._T.loadouts[profile]
@@ -145,6 +147,7 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method table EncodeBarForProfile(string profile)
+        -- Serialize static slot facts separately from changing cooldowns.
         local catalog, rows = self._T.catalog, {}
         for slot = 1, catalog.MaxSlot do
             local skill = self:ResolveSkill(profile, slot)
@@ -169,6 +172,7 @@ script PlayerSkillCaster extends Component
     end
 
     method any Snapshot(string side)
+        -- Expose only the requested side's replicated bar.
         if side == "PLAYER" then
             return { definition = self.HomeSkillBarDefinition, details = self.HomeSkillBarDetails, state = self.HomeSkillState }
         elseif side == "ENEMY" then
@@ -178,8 +182,11 @@ script PlayerSkillCaster extends Component
     end
 
     method string SkillRequestKey()
+        -- A retired map has no request identity; never dereference a destroyed session.
+        if not isvalid(self.Entity) then return "" end
         ---@type BattleSession
         local session = self.Entity:GetComponent("script.BattleSession")
+        if not isvalid(session) then return "" end
         if session.MatchKey ~= "" then return session.MatchKey end
         return "test:" .. tostring(session.SessionGeneration)
     end
@@ -217,6 +224,7 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method table TryCastSkillForUser(string userId, integer slot, any point)
+        -- Authorize the sender against its frozen side before spending a use.
         local session = self._T.session
         if not isvalid(session) then return self:Reject("NO_SKILLS", tostring(userId), slot) end
         local participant = session:SkillSideForUser(userId)

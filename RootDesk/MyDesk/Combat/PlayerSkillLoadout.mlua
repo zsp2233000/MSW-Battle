@@ -99,7 +99,7 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method boolean RequiresReloadForError(integer code, any unconfirmedRaw)
+    method boolean RequiresReloadForError(string code, any unconfirmedRaw)
         -- Timeouts, unknown native failures, and uncommitted raw writes require reloading durable bytes.
         return _FormationStorage:NeedsReconciliation(code) or unconfirmedRaw ~= nil
     end
@@ -168,7 +168,8 @@ script PlayerSkillLoadout extends Logic
 
     @ExecSpace("ServerOnly")
     method table SealEntry(string userId, string profile, number timeout, any stillValid)
-        return self:SealWithRuntime(userId, profile, timeout, stillValid, _MatchRuntime)
+        -- Seal confirmed slots with the room clock for standalone test admission.
+        return self:SealWithRuntime(userId, profile, timeout, stillValid, _MatchRuntime:Current())
     end
 
     @ExecSpace("ServerOnly")
@@ -190,11 +191,9 @@ script PlayerSkillLoadout extends Logic
         self:ReadConfirmed(profile, function(resolved)
             slots, done = resolved, true
         end)
-        local remaining = math.max(1, math.min(10, timeout))
-        while not done and remaining > 0 and stillValid() and current() do
-            runtime:Pause(0.05)
-            remaining = remaining - 0.05
-        end
+        _MatchRuntime:Await(runtime, timeout, function() return done end, function()
+            return stillValid() and current()
+        end)
         if not stillValid() or not current() then return { failure = "SKILL_LOADOUT_PENDING" } end
         if not done or slots == nil then return { failure = "SKILL_LOADOUT_READ_FAILED" } end
         local bytes = self:ValidatedLoadoutRaw(slots)
@@ -214,7 +213,7 @@ script PlayerSkillLoadout extends Logic
     @ExecSpace("ServerOnly")
     method void SwapStorageSlots(string profile, string expected, string raw, any complete)
         -- Preserve the exact attempted bytes only when the storage operation can still commit.
-        _FormationStorage:Swap(profile, self.StorageKey, expected, raw, function(code, mayCommit)
+        _FormationStorage:Save(profile, self.StorageKey, expected, raw, true, function(code, mayCommit)
             complete(code, mayCommit == true and raw or nil)
         end)
     end
@@ -226,9 +225,9 @@ script PlayerSkillLoadout extends Logic
             complete(nil, false, "", "無法確認玩家資料")
             return
         end
-        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            local missing = _FormationStorage:IsMissing(code, raw)
-            if not missing and code ~= 0 then
+        _FormationStorage:Read(profile, self.StorageKey, function(_, key, raw, code)
+            local missing = code == "MISSING"
+            if not missing and code ~= "OK" then
                 complete(nil, false, "", "讀取技能配置失敗（" .. tostring(code) .. "）")
                 return
             end
@@ -295,7 +294,7 @@ script PlayerSkillLoadout extends Logic
             -- Persist only the targeted removal. A republished skill must not silently re-equip itself.
             local cleaned = self:EncodeLoadout(slots)
             self:SwapStorageSlots(profile, raw, cleaned, function(code, unconfirmedRaw)
-                if code == 0 then
+                if code == "OK" then
                     record.raw = cleaned
                     complete(record, message)
                 else
@@ -316,7 +315,7 @@ script PlayerSkillLoadout extends Logic
         if nextSlots == nil then complete(false, "無法放到這個鍵位", false, nil) return end
         local raw = self:EncodeLoadout(nextSlots)
         self:SwapStorageSlots(record.profile, record.raw, raw, function(code, unconfirmedRaw)
-            if code == 0 then
+            if code == "OK" then
                 record.slots, record.raw = nextSlots, raw
                 complete(true, "", false, nil)
             else

@@ -409,9 +409,9 @@ script FormationLobby extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
+        -- Release authored button subscriptions at world session shutdown.
         _OverlayCoordinator:Close("TOWN_LOBBY")
         _OverlayCoordinator:Close("FORMATION")
-        -- Release authored button subscriptions at world session shutdown.
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end
         end

@@ -195,10 +195,10 @@ script FactionWarTownDocument extends Logic
     @ExecSpace("ServerOnly")
     method void ReadTownsRaw(any complete)
         -- Keep the exact bytes for a subsequent CAS; nil bytes on a valid board mean the key is absent.
-        _FormationStorage:Read(self:StorageOwner(), self.TownStorageKey, function(code, key, raw)
-            if _FormationStorage:IsMissing(code, raw) then
+        _FormationStorage:Read(self:StorageOwner(), self.TownStorageKey, function(_, key, raw, code)
+            if code == "MISSING" then
                 complete(self:InitialTowns(), nil)
-            elseif code == 0 then
+            elseif code == "OK" then
                 local towns = self:DecodeTowns(raw)
                 complete(towns, towns ~= nil and raw or nil)
             else
@@ -210,16 +210,16 @@ script FactionWarTownDocument extends Logic
     @ExecSpace("ServerOnly")
     method void SwapTowns(any expected, table towns, any complete)
         -- Match the exact bytes read; the shared seam guards only creation of an absent document.
-        _FormationStorage:Swap(self:StorageOwner(), self.TownStorageKey, expected or "", _HttpService:JSONEncode(towns), function(code)
+        _FormationStorage:Save(self:StorageOwner(), self.TownStorageKey, expected or "", _HttpService:JSONEncode(towns), true, function(code)
             complete(self:SwapResult(code))
         end)
     end
 
     @ExecSpace("ServerOnly")
-    method string SwapResult(integer code)
-        local status = _FormationStorage:Status(code)
+    method string SwapResult(string status)
+        -- Treat competing creation and a CAS miss as the same board conflict.
         local result = status == "OK" and "OK" or ((status == "CONFLICT" or status == "BUSY") and "CONFLICT" or "FAILED")
-        log("[VRF][FactionWar] swap code=" .. tostring(code) .. " result=" .. result)
+        log("[VRF][FactionWar] swap code=" .. status .. " result=" .. result)
         return result
     end
 
@@ -405,6 +405,7 @@ script FactionWarTownDocument extends Logic
 
     @ExecSpace("ServerOnly")
     method void OnEndPlay()
+        -- Cancel every outstanding settlement before the room disappears.
         for _, operation in pairs(self._T.settling or {}) do
             if operation.job ~= nil then _FormationStorage:CancelMutation(operation.job) end
         end

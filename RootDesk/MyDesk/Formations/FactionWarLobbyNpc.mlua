@@ -4,7 +4,7 @@ script FactionWarLobbyNpc extends Component
     @ExecSpace("ClientOnly")
     @EventSender("Self")
     handler HandleInteractionEvent(InteractionEvent event)
-        if not _OverlayCoordinator:AllowsWorldInput(event.InteractionEntity) then return end
-        _FormationLobby:OpenTownPanel()
+        -- Open the lobby only for a local interaction not consumed by the town map.
+        _FactionWarMapUI:Interact(event.InteractionEntity, "LOBBY", "")
     end
 end

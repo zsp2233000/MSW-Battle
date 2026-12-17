@@ -49,20 +49,22 @@ script AbsentResult extends Logic
     @ExecSpace("ServerOnly")
     method void Read(string profile, any complete)
         -- complete(record, raw, readable): record is nil when nothing usable is stored; readable is false only when storage failed.
-        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            if _FormationStorage:IsMissing(code, raw) then complete(nil, "", true) return end
-            if code ~= 0 then complete(nil, "", false) return end
+        _FormationStorage:Read(profile, self.StorageKey, function(_, key, raw, code)
+            if code == "MISSING" then complete(nil, "", true) return end
+            if code ~= "OK" then complete(nil, "", false) return end
             complete(self:Decode(raw), raw, true)
         end)
     end
 
     @ExecSpace("ServerOnly")
     method void Write(string profile, table record, any complete)
+        -- Store a result unless a newer delivery already owns the slot.
         self:Replace(profile, record, false, complete)
     end
 
     @ExecSpace("ServerOnly")
     method void Clear(string profile, string matchKey, any complete)
+        -- Leave a tombstone for the delivered match to fence late retries.
         self:Replace(profile, { v = 1, id = matchKey, cleared = true }, true, complete)
     end
 

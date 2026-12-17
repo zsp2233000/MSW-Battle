@@ -97,6 +97,7 @@ script AbsentResultUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
+        -- Release the result layer and its subscriptions on shutdown.
         _OverlayCoordinator:Close("RESULT")
         if isvalid(self._T.confirm) and self._T.confirmKey ~= nil then self._T.confirm:DisconnectEvent(ButtonClickEvent, self._T.confirmKey) end
     end

@@ -90,15 +90,18 @@ script BattleSession extends Component
     end
 
     method string BattleMode()
+        -- Report the map's authored battle mode.
         return self:ModePolicy().name
     end
 
     method boolean UsesProjectedView()
+        -- Use projected units only in phases owned by BattleView.
         local policy = self:ModePolicy()
         return policy.projected == true or (policy.projectCombat == true and (self:IsBattleActive() or self.Phase == "RESULT"))
     end
 
     method string ViewerSide(Entity player)
+        -- Resolve the viewer from live map membership and the sealed sides.
         if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
         local policy = self:ModePolicy()
         if policy.matched then return self:ParticipantSide(player.PlayerComponent.ProfileCode) end
@@ -115,6 +118,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean IsDeploymentOpen()
+        -- Allow deployment only while the roster is initialized and editable.
         return self:ModePolicy().deployment == true and self.Phase == "DEPLOYMENT" and self._T.initialized == true and self._T.dataReady == true
     end
 
@@ -381,6 +385,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean LoadPlayerSkills()
+        -- Prepare the caster already attached to this battlefield.
         ---@type PlayerSkillCaster
         local caster = self.Entity:GetComponent("script.PlayerSkillCaster")
         if not isvalid(caster) then return self:FailConfiguration("Missing PlayerSkillCaster") end
@@ -392,6 +397,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method void ResetPlayerSkills()
+        -- Discard pending casts and cooldowns without replacing the pinned loadouts.
         if isvalid(self._T.skillCaster) then self._T.skillCaster:Reset() end
     end
 
@@ -453,6 +459,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean CanInstallTestRoster()
+        -- Reject roster replacement outside an initialized deployment map.
         return self:ModePolicy().deployment == true and self._T.initialized == true and self._T.dataReady == true
             and not self._T.rebuilding and self._T.manualSimulation == true and isvalid(self._T.monsterCatalog)
     end

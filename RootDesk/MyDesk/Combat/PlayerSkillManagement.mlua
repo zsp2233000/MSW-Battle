@@ -63,7 +63,6 @@ script PlayerSkillManagement extends Logic
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
         -- Start closed and wire both real UI touch input and Maker's screen input.
-        _PlayerSkillManagementState:Reset()
         self._T.bindings = {}
         self._T.activeMap = ""
         local openBtn = self:UiEntity(self.openButton)
@@ -177,6 +176,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void HideOverlay()
+        -- Release the skill layer and pointer capture together.
         self:ClearPointer()
         _OverlayCoordinator:Close("SKILLS")
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
@@ -184,6 +184,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void Load()
+        -- Request only the read authorized by the editor state.
         local sequence = _PlayerSkillManagementState:Load()
         if sequence == 0 then return end
         self:Render()
@@ -192,6 +193,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void ReceiveOpen(integer sequence, boolean ok, table slots, table definitions, string message)
+        -- Render an open reply only if the editor accepted its sequence.
         if not _PlayerSkillManagementState:ReceiveOpen(sequence, ok, slots, message) then return end
         local view = _PlayerSkillManagementState:View()
         if not view.retry then
@@ -215,6 +217,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void ReceiveDrop(integer sequence, boolean ok, table slots, string message, boolean needsReload, boolean unconfirmed)
+        -- Reconcile queued edits before presenting the server reply.
         local result = _PlayerSkillManagementState:ReceiveDrop(sequence, ok, slots, message, needsReload, unconfirmed)
         if result == "" then return end
         if result == "ROLLBACK" then
@@ -376,6 +379,7 @@ script PlayerSkillManagement extends Logic
 
     @ExecSpace("ClientOnly")
     method void ClearPointer()
+        -- Discard drag coordinates without changing committed slots.
         self._T.drag = nil
         local ghost = self:Ui("Ghost")
         if isvalid(ghost) then ghost:SetEnable(false) end

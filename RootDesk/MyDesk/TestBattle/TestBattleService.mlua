@@ -109,9 +109,10 @@ script TestBattleService extends Logic
         -- Validate caller GM identity and standby state, allocate an isolated room, and move the GM inside.
         local userId = senderUserId
         if userId == nil or userId == "" then return end
-        local status = _StandbyGuard:RunGM(userId, "TEST_BATTLE", function(lease)
+        local result = _StandbyGuard:RunGM(userId, "TEST_BATTLE", function(lease)
             return self:EnterRoom(userId, lease)
         end)
+        local status = result.blocked or result.outcome
         if status == "" then return end
         if status ~= "NOT_GM" then status = "TEST_BATTLE_" .. status end
         log("[VRF][TestBattle] enter rejected user=" .. userId .. " reason=" .. status)
@@ -120,6 +121,7 @@ script TestBattleService extends Logic
 
     @ExecSpace("ServerOnly")
     method string EnterRoom(string userId, table lease)
+        -- Revalidate the same GM and sealed bar before both creation and movement.
         local seal = _PlayerSkillLoadout:SealEntry(userId, lease.profile, self.LoadoutReadTimeoutSeconds, function()
             return _StandbyGuard:TravelBlock(userId, lease.action, lease) == ""
         end)
@@ -130,16 +132,20 @@ script TestBattleService extends Logic
 
         local prepared = self:PrepareSessionRoom(userId, lease, seal.bytes)
         if prepared == nil then return "UNAVAILABLE" end
-        local roomKey = prepared.roomKey
-        local ok, status = pcall(function()
-            local beforeCreate = _StandbyGuard:CheckGM(userId, lease)
-            if beforeCreate ~= "" then return beforeCreate end
-            if not seal.current() then return "SKILL_BUSY" end
-            local room = _RoomService:CreateInstanceRoom(roomKey, { self.TestBattleMapName }, self.FirstUserWaitSeconds)
-            if room == nil or not room:IsValid() then return "ROOM_FAILED" end
+        local function recheck()
             local blocked = _StandbyGuard:CheckGM(userId, lease)
             if blocked ~= "" then return blocked end
             if not seal.current() then return "SKILL_BUSY" end
+            return ""
+        end
+        local roomKey = prepared.roomKey
+        local ok, status = pcall(function()
+            local blocked = recheck()
+            if blocked ~= "" then return blocked end
+            local room = _RoomService:CreateInstanceRoom(roomKey, { self.TestBattleMapName }, self.FirstUserWaitSeconds)
+            if room == nil or not room:IsValid() then return "ROOM_FAILED" end
+            blocked = recheck()
+            if blocked ~= "" then return blocked end
             if not room:MoveUser(userId, self.TestBattleMapName) then return "MOVE_FAILED" end
             return ""
         end)

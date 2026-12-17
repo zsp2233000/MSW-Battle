@@ -55,15 +55,13 @@ script MatchFlow extends Logic
     @ExecSpace("ServerOnly")
     method any Runtime()
         -- Native clock, users and room events are outside the matchmaking policy.
-        return self._T.runtime or _MatchRuntime
+        return _MatchRuntime:Current()
     end
 
     @ExecSpace("ServerOnly")
     method void UseRuntime(any runtime)
         -- Compose with the runtime adapter before scheduling any work.
-        self._T.runtime = runtime
-        _FormationHandoff:UseRuntime(runtime)
-        _FactionWarLanding:UseRuntime(runtime)
+        _MatchRuntime:UseRuntime(runtime)
     end
 
     @ExecSpace("ServerOnly")
@@ -504,7 +502,7 @@ script MatchFlow extends Logic
         local human = phase.matchPending == true
         if (removed == true or removed == "MATCHED") and not human then
             local held = self:QueueAdapter():Lookup(phase.handoff.data.profile)
-            human = held ~= nil and self:Belongs(phase.handoff.data, held)
+            human = held ~= nil and _FormationHandoff:Belongs(phase.handoff.data, held)
         end
         if human then
             phase.guarding = nil
@@ -646,16 +644,17 @@ script MatchFlow extends Logic
 
     @ExecSpace("ServerOnly")
     method any ResolvePairing(string userId, table phase, any pairing)
+        -- Resolve the authoritative opponent before waiting on any durable operation.
         local playerFlow = self:PlayerFlow(userId)
         -- The pairing is looked up and the war board read first (BeginSave only flipped an in-memory state): every wait that follows, a cancellation that is still
         -- answering and the seal and commit writes, falls after the reading, so a town that changes hands during them is seen. A deferred match that resumes keeps its first reading.
         local matched = pairing or self:QueueAdapter():Lookup(phase.handoff.data.profile)
-        if matched ~= nil and self:Belongs(phase.handoff.data, matched) and matched.guard ~= true then
+        if matched ~= nil and _FormationHandoff:Belongs(phase.handoff.data, matched) and matched.guard ~= true then
             -- The local FIFO (and same-source native pairs) may deliver the second callback after this one yields.
             for peerId, state in pairs(self._T.players) do
                 local peer = state.phase
                 if peer ~= nil and peer ~= phase and peer.handoff.data ~= nil and peer.handoff.data.state == "QUEUED" and peer.entryDeadline == nil
-                    and self:Belongs(peer.handoff.data, matched) then
+                    and _FormationHandoff:Belongs(peer.handoff.data, matched) then
                     peer.entryDeadline = phase.entryDeadline
                     self:PublishState(peerId, "OPPONENT_FOUND")
                 end
@@ -670,7 +669,7 @@ script MatchFlow extends Logic
             return nil
         end
         playerFlow.failure = nil
-        if matched == nil or not self:Belongs(phase.handoff.data, matched) then
+        if matched == nil or not _FormationHandoff:Belongs(phase.handoff.data, matched) then
             phase.entryDeadline = nil
             self:WithBusy(userId, function() _FormationHandoff:FailQueue(userId, phase.handoff) end)
             self:Report(userId, { code = "QUEUE_RESULT_INVALID" })
@@ -837,7 +836,7 @@ script MatchFlow extends Logic
         local function paired()
             if self:OpponentFound(phase) then return true end
             local held = self:QueueAdapter():Lookup(ticket.profile)
-            return self:OpponentFound(phase) or (held ~= nil and self:Belongs(ticket.data, held))
+            return self:OpponentFound(phase) or (held ~= nil and _FormationHandoff:Belongs(ticket.data, held))
         end
         while phase.submitting and current() do self:Runtime():Pause(0.1) end
         if not current() then return "STALE" end
@@ -862,6 +861,7 @@ script MatchFlow extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean WithdrawQueue(string userId, table phase, boolean leaving)
+        -- Serialize cancellation and reconcile departures that raced its reply.
         local flow = self:PlayerFlow(userId)
         if phase.cancelling or flow.busy then return false end
         phase.cancelling = true
@@ -946,6 +946,7 @@ script MatchFlow extends Logic
 
     @ExecSpace("ServerOnly")
     method table RecoverStored(string userId, any current)
+        -- Restore only the durable ticket belonging to the current login.
         local playerFlow = self:PlayerFlow(userId)
         local phase = self:OpenPhase(userId)
         if phase == nil then return {} end
@@ -1001,6 +1002,7 @@ script MatchFlow extends Logic
 
     @ExecSpace("ServerOnly")
     method void RecoverAdmission(string userId, table phase, any current)
+        -- Resume a valid admission without resealing a different roster.
         local playerFlow = self:PlayerFlow(userId)
         local data = phase.handoff.data
         local transfer = data.state == "TRANSFER" or data.state == "COMMITTING"
@@ -1177,7 +1179,7 @@ script MatchFlow extends Logic
         if matched.guard == true then self:Admit(userId, phase, matched) return end
         local otherProfile = phase.handoff.data.profile == matched.home and matched.away or matched.home
         local handoff = _FormationHandoff:Read(otherProfile)
-        if handoff == nil or handoff.data == nil or not self:Belongs(handoff.data, matched) or handoff.data.matchKey ~= matched.key then return end
+        if handoff == nil or handoff.data == nil or not _FormationHandoff:Belongs(handoff.data, matched) or handoff.data.matchKey ~= matched.key then return end
         if (handoff.data.state ~= "TRANSFER" and handoff.data.state ~= "IN_ROOM") or handoff.data.expires <= self:Runtime():Now() then return end
         local peerHere = false
         for _, user in ipairs(self:Runtime():Users()) do
@@ -1257,6 +1259,7 @@ script MatchFlow extends Logic
 
     @ExecSpace("ServerOnly")
     method void FinishDeparture(string userId, any reason)
+        -- Keep an already paired side while withdrawing a still-unmatched player.
         local playerFlow = self:PlayerFlow(userId)
         local phase = playerFlow.phase
         if phase == nil then
@@ -1279,7 +1282,7 @@ script MatchFlow extends Logic
     method void Admit(string userId, table phase, table matched)
         -- Serialize room creation per match; move only the native-authorized connected participant.
         local playerFlow = self:PlayerFlow(userId)
-        if self._T.closedMatches[matched.key] or self:Player(userId) == nil or playerFlow.phase ~= phase or phase.handoff.data.state ~= "TRANSFER" or phase.handoff.data.matchKey ~= matched.key or not self:Belongs(phase.handoff.data, matched) or phase.handoff.data.expires <= self:Runtime():Now() then return end
+        if self._T.closedMatches[matched.key] or self:Player(userId) == nil or playerFlow.phase ~= phase or phase.handoff.data.state ~= "TRANSFER" or phase.handoff.data.matchKey ~= matched.key or not _FormationHandoff:Belongs(phase.handoff.data, matched) or phase.handoff.data.expires <= self:Runtime():Now() then return end
         local slot = self._T.rooms[matched.key]
         if slot == nil then
             slot = { creating = true, room = nil }
@@ -1486,11 +1489,11 @@ script MatchFlow extends Logic
             local matched = entry.data.match
             if type(matched) ~= "table" or matched.key ~= self:Runtime():RoomKey()
                 or type(matched.home) ~= "string" or type(matched.away) ~= "string" or matched.home == matched.away
-                or not self:Belongs(entry.data, matched) then return nil end
+                or not _FormationHandoff:Belongs(entry.data, matched) then return nil end
             home = byProfile[matched.home]
             if matched.guard == true then
                 -- The guard is the away side; it has no capsule, so the lone player's own pairing is the whole authority.
-                if home == nil or home.data.profile ~= matched.home or not self:Belongs(home.data, matched) then return nil end
+                if home == nil or home.data.profile ~= matched.home or not _FormationHandoff:Belongs(home.data, matched) then return nil end
                 away = { data = { profile = matched.away, attempt = "" } }
             else
                 away = byProfile[matched.away]
@@ -1505,7 +1508,7 @@ script MatchFlow extends Logic
                     for _, key in ipairs({ "key", "home", "away", "homeAttempt", "awayAttempt" }) do
                         if first[key] ~= matched[key] or peer[key] ~= matched[key] then return nil end
                     end
-                    if not self:Belongs(home.data, matched) or not self:Belongs(away.data, matched) then return nil end
+                    if not _FormationHandoff:Belongs(home.data, matched) or not _FormationHandoff:Belongs(away.data, matched) then return nil end
                 end
             end
         end

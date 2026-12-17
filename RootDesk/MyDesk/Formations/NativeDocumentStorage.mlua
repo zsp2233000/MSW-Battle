@@ -2,6 +2,12 @@
 script NativeDocumentStorage extends Logic
 
     @ExecSpace("ServerOnly")
+    method void Dispatch(string operation, string key, any perform, any complete)
+        -- Only the Maker decorator can defer or suppress a native request.
+        perform(complete)
+    end
+
+    @ExecSpace("ServerOnly")
     method any Storage(string owner, string prefix)
         -- A profile code names that player's storage; "global:<name>" names a world-wide table, which shares this boundary's compare-and-swap and guard.
         if string.sub(owner, 1, #prefix) == prefix then
@@ -12,8 +18,9 @@ script NativeDocumentStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void Acquire(string profile, string key, string lockName, any complete)
+        -- Create or reclaim only a free shared-memory guard.
         local memoryCode, memory = _WorldInstanceService:GetSharedMemory("BattleFormationWrites")
-        if memoryCode ~= SharedMemoryResultCode.OK or #lockName > 100 then complete(1000001, nil) return end
+        if memoryCode ~= SharedMemoryResultCode.OK or #lockName > 100 then complete(_DocumentCodes.Failure, nil) return end
         local acquired = memory:CreateVariableAndWait(lockName, "writing")
         if acquired.Code == SharedMemoryResultCode.AlreadyExists then
             local current = memory:GetVariableAndWait(lockName)
@@ -21,12 +28,13 @@ script NativeDocumentStorage extends Logic
                 acquired = memory:UpdateVariableAndWait(SharedVariableKeyInfo(lockName, current.Info.ETag), "writing")
             end
         end
-        if acquired.Code ~= SharedMemoryResultCode.OK then complete(1000007, nil) return end
+        if acquired.Code ~= SharedMemoryResultCode.OK then complete(_DocumentCodes.Busy, nil) return end
         complete(0, { profile = profile, key = key, memory = memory, lockName = lockName, etag = acquired.Info.ETag })
     end
 
     @ExecSpace("ServerOnly")
     method boolean Release(any memory, string lockName, string etag)
+        -- Release by ETag so a late callback cannot unlock a newer writer.
         local result = memory:UpdateVariableAndWait(SharedVariableKeyInfo(lockName, etag), "free")
         return result ~= nil and (result.Code == SharedMemoryResultCode.OK
             or result.Code == SharedMemoryResultCode.PreconditionFailed or result.Code == SharedMemoryResultCode.NotFound)

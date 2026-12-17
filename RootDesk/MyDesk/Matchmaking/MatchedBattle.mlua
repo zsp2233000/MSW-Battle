@@ -386,6 +386,7 @@ script MatchedBattle extends Component
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
     handler HandleResultReconnect(UserReconnectEvent event)
+        -- Resume the sealed side's result and skill state for a returning participant.
         local war = self._T.war
         local user = _UserService:GetUserEntityByUserId(event.UserId)
         if not isvalid(user) or not isvalid(user.PlayerComponent) then return end

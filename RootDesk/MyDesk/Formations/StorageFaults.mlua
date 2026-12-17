@@ -2,6 +2,54 @@
 script StorageFaults extends Logic
 
     @ExecSpace("ServerOnly")
+    method table Wrap(any backend)
+        -- Decorate either native or isolated storage without making callers aware of faults.
+        local adapter = {}
+        adapter.Storage = function(_, owner, prefix) return backend:Storage(owner, prefix) end
+        adapter.Acquire = function(_, profile, key, name, complete)
+            backend:Acquire(profile, key, name, complete)
+        end
+        adapter.Release = function(_, memory, name, etag)
+            return not self:Consume("guardFailures") and backend:Release(memory, name, etag)
+        end
+        adapter.Dispatch = function(_, operation, key, perform, complete)
+            local function send(reply) backend:Dispatch(operation, key, perform, reply) end
+            if operation == "READ" and self:Consume("readFailures") then
+                complete(self:FailureCode(), key, nil)
+            elseif operation == "AUDIT" and self:Consume("auditFailures") then
+                -- No transaction started, so the caller must not retain an uncertain guard.
+                complete("TIMEOUT", nil, nil, false)
+            elseif operation == "GUARDED" and self:Consume("writeFailures") then
+                complete(self:FailureCode(), false)
+            elseif operation == "WRITE" then
+                self:Dispatch(key, send, complete)
+            else
+                send(complete)
+            end
+        end
+        return adapter
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Schedule(any callback, number delaySeconds)
+        -- Keep delayed boundary work owned by this room, including Maker fault acknowledgements.
+        self._T.timers = self._T.timers or {}
+        local timer = 0
+        timer = _TimerService:SetTimerOnce(function()
+            self._T.timers[timer] = nil
+            callback()
+        end, delaySeconds)
+        self._T.timers[timer] = true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnEndPlay()
+        -- Never deliver delayed Maker acknowledgements into the next play session.
+        for timer, _ in pairs(self._T.timers or {}) do _TimerService:ClearTimer(timer) end
+        self._T.timers = {}
+    end
+
+    @ExecSpace("ServerOnly")
     method void ConfigureMakerGuardFailures(integer count)
         -- Inject a guard cleanup failure without bypassing the production acquire/release path.
         if Environment:IsMakerPlay() then self._T.guardFailures = math.max(0, count) end
@@ -25,13 +73,14 @@ script StorageFaults extends Logic
     @ExecSpace("ServerOnly")
     method void ConfigureMakerFailureCode(integer code)
         -- Exercise the same read/write error paths for timeout and exhausted Credit.
-        if Environment:IsMakerPlay() then self._T.failureCode = code == 1000005 and code or 1000004 end
+        if Environment:IsMakerPlay() then self._T.failureCode = code == _DocumentCodes.Credit and code or _DocumentCodes.Timeout end
     end
 
     @ExecSpace("ServerOnly")
-    method void ConfigureMakerSaveResponse(string mode, number delaySeconds)
+    method void ConfigureMakerSaveResponse(string key, string mode, number delaySeconds)
         -- Fault only formation acknowledgements; transfer persistence continues through the real boundary.
         if not Environment:IsMakerPlay() then return end
+        self._T.saveKey = key
         self._T.saveResponse = mode
         self._T.saveResponseDelay = math.max(0, math.min(15, delaySeconds))
     end
@@ -50,6 +99,7 @@ script StorageFaults extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean Consume(string name)
+        -- Consume at most one configured failure per Maker operation.
         if not Environment:IsMakerPlay() or (self._T[name] or 0) <= 0 then return false end
         self._T[name] = self._T[name] - 1
         return true
@@ -57,21 +107,22 @@ script StorageFaults extends Logic
 
     @ExecSpace("ServerOnly")
     method integer FailureCode()
-        return self._T.failureCode or 1000004
+        -- Use timeout unless the probe selected a credit failure.
+        return self._T.failureCode or _DocumentCodes.Timeout
     end
 
     @ExecSpace("ServerOnly")
     method void Dispatch(string key, any perform, any complete)
         -- Delay or drop only formation acknowledgements, never unrelated documents.
-        if self._T.saveResponse ~= nil and key == _FormationService.StorageKey then
+        if self._T.saveResponse ~= nil and key == self._T.saveKey then
             local mode = self._T.saveResponse or ""
             if mode == "SILENT" then return end
-            if mode == "FAIL" then complete(1000001) return end
+            if mode == "FAIL" then complete(_DocumentCodes.Failure) return end
             if mode == "LATE" then
                 local notify = complete
                 local delay = self._T.saveResponseDelay or 0
                 complete = function(code, retained)
-                    _FormationStorage:Schedule(function() notify(code, retained) end, delay)
+                    self:Schedule(function() notify(code, retained) end, delay)
                 end
             end
         end
@@ -79,6 +130,6 @@ script StorageFaults extends Logic
         local function run()
             if fault.fail then complete(self:FailureCode(), false) else perform(complete) end
         end
-        if fault.delay > 0 then _FormationStorage:Schedule(run, fault.delay) else run() end
+        if fault.delay > 0 then self:Schedule(run, fault.delay) else run() end
     end
 end

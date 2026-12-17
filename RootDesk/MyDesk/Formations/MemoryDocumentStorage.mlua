@@ -7,13 +7,14 @@ script MemoryDocumentStorage extends Logic
         local buckets, locks = {}, {}
         local sequence = 0
         local backend = {}
+        backend.Dispatch = function(_, operation, key, perform, complete) perform(complete) end
         backend.Storage = function(_, owner, prefix)
             if buckets[owner] == nil then buckets[owner] = self:Bucket() end
             return buckets[owner]
         end
         backend.Acquire = function(_, profile, key, name, complete)
-            if #name > 100 then complete(1000001, nil) return end
-            if locks[name] ~= nil then complete(1000007, nil) return end
+            if #name > 100 then complete(_DocumentCodes.Failure, nil) return end
+            if locks[name] ~= nil then complete(_DocumentCodes.Busy, nil) return end
             sequence = sequence + 1
             locks[name] = tostring(sequence)
             complete(0, { profile = profile, key = key, memory = locks, lockName = name, etag = locks[name] })
@@ -27,10 +28,11 @@ script MemoryDocumentStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method table Bucket()
+        -- Emulate one independent storage namespace with CAS and paged audit reads.
         local values = {}
         local bucket = {}
         bucket.GetAndWait = function(_, key)
-            if values[key] == nil then return 1000002, nil end
+            if values[key] == nil then return _DocumentCodes.NotFound, nil end
             return 0, values[key]
         end
         bucket.GetAsync = function(_, key, complete)
@@ -42,7 +44,7 @@ script MemoryDocumentStorage extends Logic
             complete(0, key)
         end
         bucket.UpdateAsync = function(_, key, expected, raw, complete)
-            if values[key] ~= expected then complete(1000002, key, values[key]) return end
+            if values[key] ~= expected then complete(_DocumentCodes.NotFound, key, values[key]) return end
             values[key] = raw
             complete(0, key, raw)
         end

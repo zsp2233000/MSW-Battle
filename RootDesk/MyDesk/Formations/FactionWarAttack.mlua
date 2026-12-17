@@ -48,6 +48,7 @@ script FactionWarAttack extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean IsResolving(string userId)
+        -- Report an outstanding town decision that excludes concurrent travel.
         return self._T.reading[userId] ~= nil
     end
 

@@ -50,10 +50,10 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
+        -- Release service, viewport and button handlers.
         _OverlayCoordinator:Close("MAP")
         _OverlayCoordinator:Close("MAP_REQUEST")
         _OverlayCoordinator:Close("MESSAGE")
-        -- Release service, viewport and button handlers.
         if self._T.key ~= nil then _InputService:DisconnectEvent(KeyDownEvent, self._T.key) end
         if self._T.wheel ~= nil then _InputService:DisconnectEvent(MouseScrollEvent, self._T.wheel) end
         local input = self._T.mapInput
@@ -330,6 +330,21 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void Interact(Entity actor, string kind, string target)
+        -- Reject remote interaction events before routing the local intent through ADR 0015.
+        if not isvalid(actor) or actor ~= _UserService.LocalPlayer or self:BlocksInteraction() then return end
+        if kind == "SELECT" then self:RequestSelection()
+        elseif kind == "LOBBY" then _FormationLobby:OpenTownPanel()
+        elseif kind == "GATE" then _FactionWar:RequestGate(target) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean BlocksInteraction()
+        -- ADR 0015: map, pending selection and notices all reserve town interaction.
+        return not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer)
+    end
+
+    @ExecSpace("ClientOnly")
     method boolean CanOpen()
         -- The map belongs to the towns; the lobby screen drawn over a town hides it too.
         local player = _UserService.LocalPlayer
@@ -338,8 +353,8 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
-        self:ExpireAsk()
         -- Show the entry button only in towns, close the map when the player leaves, and keep the "you are here" mark and the age line current.
+        self:ExpireAsk()
         local player = _UserService.LocalPlayer
         local button = self:Ui("OpenButton")
         local overlay = self:Ui("Overlay")
@@ -396,6 +411,7 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ExpireAsk()
+        -- Return control when the pending selection request expires.
         if _FactionWarMapSession:Tick(DateTime.UtcNow.Elapsed) then
             _OverlayCoordinator:Close("MAP_REQUEST")
             log("[VRF][FactionWarMap] ui select answer timed out")
@@ -436,8 +452,8 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void Reveal()
-        _OverlayCoordinator:SetLayer("MAP", true)
         -- Open the map in the given mode, using the same palette for the legend and towns.
+        _OverlayCoordinator:SetLayer("MAP", true)
         local legend = "Overlay/Window/Side/Legend/"
         local ally, enemy = self:Ui(legend .. "Ally"), self:Ui(legend .. "Enemy")
         if isvalid(ally) then ally.SpriteGUIRendererComponent.Color = _FactionWarUI.AllyTownColor end
@@ -490,6 +506,7 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void HideMap()
+        -- Release map input independently of any notice still on screen.
         _OverlayCoordinator:Close("MAP")
         local overlay = self:Ui("Overlay")
         if isvalid(overlay) then overlay:SetEnable(false) end
@@ -500,6 +517,7 @@ script FactionWarMapUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowSelect(string town, string status, table header, table targets, table board)
+        -- Resolve the outstanding request before showing targets or a notice.
         log("[VRF][FactionWarMap] ui select status=" .. status .. " town=" .. town .. " targets=" .. tostring(#targets))
         local player = _UserService.LocalPlayer
         local sameTown = isvalid(player) and player.CurrentMapName == town

@@ -180,8 +180,8 @@ script MonsterDex extends Logic
 
     @ExecSpace("ClientOnly")
     method void Close()
-        _OverlayCoordinator:Close("DEX")
         -- Hide the book and drop any playback; nothing else in the lobby is touched.
+        _OverlayCoordinator:Close("DEX")
         if not self._T.open then return end
         self._T.open = false
         self:ResetPlayback()
@@ -788,8 +788,8 @@ script MonsterDex extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
-        _OverlayCoordinator:Close("DEX")
         -- Release the authored button subscriptions at world session shutdown.
+        _OverlayCoordinator:Close("DEX")
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end
         end

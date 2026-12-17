@@ -2,6 +2,31 @@
 script MatchRuntime extends Logic
 
     @ExecSpace("ServerOnly")
+    method void UseRuntime(any runtime)
+        -- Select one clock and user directory for this room, including ticket and landing work.
+        if runtime == self then runtime = nil end
+        self._T.adapter = runtime
+    end
+
+    @ExecSpace("ServerOnly")
+    method any Current()
+        -- Native room services are the default until a simulation supplies its own adapter.
+        return self._T.adapter or self
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean Await(any runtime, number timeout, any done, any current)
+        -- Bound retries even on a simulated clock that does not advance wall time.
+        local remaining = math.max(1, math.min(10, timeout))
+        while not done() and remaining > 0 do
+            if not current() then return false end
+            runtime:Pause(0.05)
+            remaining = remaining - 0.05
+        end
+        return done()
+    end
+
+    @ExecSpace("ServerOnly")
     method number Now()
         -- Match deadlines and stored timestamps use UTC milliseconds.
         return DateTime.UtcNow.Elapsed

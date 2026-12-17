@@ -4,7 +4,7 @@ script FactionWarGate extends Component
     @ExecSpace("ClientOnly")
     @EventSender("Self")
     handler HandleInteractionEvent(InteractionEvent event)
-        if not _OverlayCoordinator:AllowsWorldInput(event.InteractionEntity) then return end
-        _FactionWar:RequestGate(string.sub(self.Entity.Name, 6))
+        -- Ignore remote actors and interaction keys reserved by the town map.
+        _FactionWarMapUI:Interact(event.InteractionEntity, "GATE", string.sub(self.Entity.Name, 6))
     end
 end
