@@ -16,6 +16,16 @@ script FactionWarLanding extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method void UseRuntime(any runtime)
+        self._T.runtime = runtime
+    end
+
+    @ExecSpace("ServerOnly")
+    method any Runtime()
+        return self._T.runtime or _MatchRuntime
+    end
+
+    @ExecSpace("ServerOnly")
     method void RememberOutcome(string matchKey, table outcome)
         -- Keep this room's confirmed result for fast returns; a different room can rebuild it from the town document.
         self._T.outcomes[matchKey] = outcome
@@ -27,7 +37,7 @@ script FactionWarLanding extends Logic
         local waited = 0
         while condition() do
             if waited >= limitSeconds then return false end
-            wait(0.1)
+            self:Runtime():Pause(0.1)
             waited = waited + 0.1
         end
         return true
@@ -54,7 +64,7 @@ script FactionWarLanding extends Logic
     @ExecSpace("ServerOnly")
     method any CurrentPlayer(string userId)
         -- A retained offline entity is not a placement target.
-        local player = _UserService:GetUserEntityByUserId(userId)
+        local player = self:Runtime():User(userId)
         if _MatchFlow:IsOffline(userId) or not isvalid(player) or not isvalid(player.PlayerComponent) then return nil end
         return player
     end
@@ -74,7 +84,7 @@ script FactionWarLanding extends Logic
     @ExecSpace("ServerOnly")
     method boolean HasLease(table slot)
         -- Only town checks can lose their lease. Battle returns have their own bounded waits and must not be superseded mid-transfer.
-        return slot.kind ~= "CHECK" or DateTime.UtcNow.Elapsed - slot.started < self.EnforceLeaseSeconds * 1000
+        return slot.kind ~= "CHECK" or self:Runtime():Now() - slot.started < self.EnforceLeaseSeconds * 1000
     end
 
     @ExecSpace("ServerOnly")
@@ -83,7 +93,7 @@ script FactionWarLanding extends Logic
         -- RETURN { origin, matchKey, move } calls move(destination) in the match room and returns whether the transfer succeeded.
         local kind = trigger.kind
         if kind ~= "CHECK" and kind ~= "LOGIN" and kind ~= "RESTORE" and kind ~= "RETURN" then return false end
-        if _RoomService:IsInstanceRoom() ~= (kind == "RETURN") then return false end
+        if self:Runtime():IsInstanceRoom() ~= (kind == "RETURN") then return false end
         if (kind == "RESTORE" or kind == "RETURN") and not _FactionWarTownDocument:IsTown(trigger.origin) then
             log("[VRF][MatchFlow] landing after restore not needed user=" .. userId .. "; the ticket was not a war ticket")
             return false
@@ -117,7 +127,7 @@ script FactionWarLanding extends Logic
             end
         end
         if running ~= nil then log("[VRF][FactionWar] enforce lease expired user=" .. userId .. "; the old check is abandoned") end
-        local slot = { kind = kind, started = DateTime.UtcNow.Elapsed,
+        local slot = { kind = kind, started = self:Runtime():Now(),
             again = running and running.again or nil, login = running and running.login or nil }
         if kind == "LOGIN" then slot.login = nil end
         self._T.slots[userId] = slot
