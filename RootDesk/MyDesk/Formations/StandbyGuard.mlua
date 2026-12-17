@@ -1,0 +1,80 @@
+@Logic
+script StandbyGuard extends Logic
+
+    @ExecSpace("ServerOnly")
+    method void OnBeginPlay()
+        self._T.leases = {}
+        log("[VRF][Standby] ready")
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean HasLease(string userId)
+        return self._T.leases[userId] ~= nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method string TravelBlock(string userId, string action, any lease)
+        -- Queue admission also checks travel, but must still be able to recover an existing ticket.
+        if self._T.leases[userId] ~= lease then return "BUSY" end
+        if _FactionWarAttack:IsResolving(userId) then return "WAR_BUSY" end
+        if action ~= "ENTRY" and _FactionWar:TravelPending(userId) then return "WAR_BUSY" end
+        if _FactionWarLanding:IsJudging(userId) then return "LANDING_BUSY" end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string BlockedBy(string userId, string action, any lease)
+        -- Rechecks may ignore their own reservation, never another request's.
+        local travel = self:TravelBlock(userId, action, lease)
+        if travel ~= "" then return travel end
+        if _RoomService:IsInstanceRoom() then return "IN_BATTLE" end
+        if _MatchFlow:IsOffline(userId) then return "UNAVAILABLE" end
+        if _MatchFlow:IsBusyForUser(userId) or _FormationHandoff:IsLockedForUser(userId) then return "MATCH_BUSY" end
+        if _FormationService:StandbyBusy(userId, action == "ENTRY") then return "FORMATION_BUSY" end
+        if _PlayerSkillLoadout:IsBusyForUser(userId) then return "SKILL_BUSY" end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string CheckGM(string userId, table lease)
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return "NOT_GM" end
+        local profile = player.PlayerComponent.ProfileCode
+        if not _GMCommandService:IsGM(profile or "") then return "NOT_GM" end
+        local origin = player.CurrentMapName
+        if lease.player ~= nil and (lease.player ~= player or lease.profile ~= profile or lease.originMap ~= origin) then return "BUSY" end
+        if origin == "formationsim" then return "IN_EDITOR" end
+        if origin == "matchprobe" or origin == "testbattle" or _RoomService:IsInstanceRoom() then return "IN_BATTLE" end
+        if origin ~= "formationlobby" and not _FactionWar:IsTown(origin) then return "INVALID_MAP" end
+        lease.player, lease.profile, lease.originMap = player, profile, origin
+        return self:BlockedBy(userId, lease.action, lease)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string RunGM(string userId, string action, any perform)
+        -- A stale completion cannot release a replacement login's reservation.
+        if self:HasLease(userId) then return "BUSY" end
+        local lease = { action = action }
+        self._T.leases[userId] = lease
+        local ok, result = pcall(function()
+            local reason = self:CheckGM(userId, lease)
+            if reason ~= "" then return reason end
+            return perform(lease)
+        end)
+        if self._T.leases[userId] == lease then self._T.leases[userId] = nil end
+        if not ok then
+            log_error("[VRF][Standby] " .. action .. " failed: " .. tostring(result))
+            return "UNAVAILABLE"
+        end
+        return result
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserLeaveEvent(UserLeaveEvent event)
+        local lease = self._T.leases[event.UserId]
+        if lease ~= nil and (not isvalid(lease.player) or _UserService:GetUserEntityByUserId(event.UserId) == lease.player) then
+            self._T.leases[event.UserId] = nil
+        end
+    end
+end

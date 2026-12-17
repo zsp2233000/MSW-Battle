@@ -437,7 +437,7 @@ script PlayerSkillManagement extends Logic
         if drag.targetSlot ~= nil and (drag.moved or destination ~= drag.targetSlot) then return end
         if destination < 0 then self:CancelPlacement() return end
         local slots = self._T.preview or self._T.slots
-        local preview = _SkillWireCodec:PlanLoadoutDrop(slots, drag.id, destination)
+        local preview = _PlayerSkillLoadout:PlanLoadoutDrop(slots, drag.id, destination)
         if preview == nil then
             self:CancelPlacement()
             return
@@ -468,7 +468,7 @@ script PlayerSkillManagement extends Logic
         local slot = self:SlotAt(point)
         if slot > 0 then return slot end
         local slots = self._T.preview or self._T.slots
-        if _SkillWireCodec:FindLoadoutSlot(slots, skillId) == 0 then return -1 end
+        if _PlayerSkillLoadout:FindLoadoutSlot(slots, skillId) == 0 then return -1 end
         for _, path in ipairs({ "Window/Close", "Window/Up", "Window/Down", "Window/Retry" }) do
             local control = self:Ui(path)
             if isvalid(control) and control.Enable and self:Contains(control, point) then return -1 end
@@ -583,7 +583,7 @@ script PlayerSkillManagement extends Logic
         local slots = self._T.preview or self._T.slots
         local drag = self._T.drag
         local carried = self._T.held or (drag ~= nil and drag.moved and drag.id or nil)
-        local source = slots ~= nil and carried ~= nil and _SkillWireCodec:FindLoadoutSlot(slots, carried) or 0
+        local source = slots ~= nil and carried ~= nil and _PlayerSkillLoadout:FindLoadoutSlot(slots, carried) or 0
         local dimmed = self._T.dimmedSlot
         if dimmed ~= nil and dimmed.slot == source then return source end
         self:ClearSlotDim()
@@ -610,7 +610,7 @@ script PlayerSkillManagement extends Logic
             local node, row = self:Ui(path), rows[offset + index]
             if isvalid(node) then node:SetEnable(row ~= nil) end
             if row ~= nil then
-                local equipped = slots and _SkillWireCodec:FindLoadoutSlot(slots, row.id) or 0
+                local equipped = slots and _PlayerSkillLoadout:FindLoadoutSlot(slots, row.id) or 0
                 self:SetText(path .. "/Name", row.name)
                 self:SetText(path .. "/Detail", row.detail)
                 self:SetText(path .. "/Badge", equipped > 0 and ("已裝 " .. tostring(equipped)) or "未裝")

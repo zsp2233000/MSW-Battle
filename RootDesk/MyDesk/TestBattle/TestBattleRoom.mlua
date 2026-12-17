@@ -139,10 +139,8 @@ script TestBattleRoom extends Component
                 if result ~= nil and result.Code == SharedMemoryResultCode.OK and result.Info ~= nil and result.Info.Value ~= "" then
                     local data = _HttpService:JSONDecode(result.Info.Value)
                     if type(data) == "table" then
-                        local hasSkill = data.skillLoadout ~= nil
-                        local skillLoadout = hasSkill and type(data.skillLoadout) == "string" and _SkillWireCodec:DecodeLoadout(data.skillLoadout) or nil
-                        local validLoadout = not hasSkill or skillLoadout ~= nil
-                        if validLoadout
+                        local seal = _PlayerSkillLoadout:DecodeSeal(data.skillLoadout)
+                        if seal.valid
                             and type(data.ownerUserId) == "string" and data.ownerUserId ~= ""
                             and type(data.ownerProfile) == "string" and _GMCommandService:IsGM(data.ownerProfile)
                             and type(data.originMap) == "string" and data.originMap ~= "" then
@@ -153,7 +151,7 @@ script TestBattleRoom extends Component
                                 ownerProfile = data.ownerProfile,
                                 originMap = data.originMap,
                                 originRoomKey = data.originRoomKey or "",
-                                skillLoadout = skillLoadout,
+                                skillLoadout = seal.slots,
                             }
                         end
                     end

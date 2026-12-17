@@ -344,6 +344,10 @@ script MatchFlow extends Logic
         if player == nil then return end
         if not self:QueueAdapter():Configured(self.LeaderboardId) then self:Report(userId, { code = "MATCHMAKING_NOT_CONFIGURED" }) return end
         if self:Runtime():IsInstanceRoom() or playerFlow.busy or playerFlow.phase ~= nil then return end
+        if _StandbyGuard:TravelBlock(userId, "QUEUE", nil) ~= "" then
+            self:Report(userId, { code = "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" })
+            return
+        end
         playerFlow.busy = true
         local phase = self:OpenPhase(userId)
         if phase == nil or not _FormationHandoff:Ready(userId, phase.handoff) then

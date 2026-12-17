@@ -50,6 +50,14 @@ script FormationService extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean StandbyBusy(string userId, boolean requireConfirmed)
+        -- A writer may belong to a previous connection for this same profile.
+        local record = self:GetSession(userId)
+        if record == nil or record.pending or self._T.writers[record.profile] ~= nil then return true end
+        return record.uncertain ~= nil and (requireConfirmed or not _FormationSchema:IsLoadConfirmed(record.loadState))
+    end
+
+    @ExecSpace("ServerOnly")
     method void Publish(table record)
         -- Send detached private observations solely to the owning client's RPC target.
         if self._T.sessions[record.userId] ~= record then return end
@@ -443,8 +451,7 @@ script FormationService extends Logic
         local player = _UserService:GetUserEntityByUserId(senderUserId)
         if not isvalid(player) then return end
         local record = self:GetSession(senderUserId)
-        local reconciled = record ~= nil and _FormationSchema:IsLoadConfirmed(record.loadState)
-        if _FormationHandoff:IsLockedForUser(senderUserId) or (record ~= nil and (record.pending or (record.uncertain ~= nil and not reconciled))) then
+        if _StandbyGuard:BlockedBy(senderUserId, "TRAVEL", nil) ~= "" then
             if record ~= nil then self:Publish(record) end
             return
         end

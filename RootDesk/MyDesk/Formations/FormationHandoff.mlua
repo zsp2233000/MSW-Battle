@@ -370,56 +370,31 @@ script FormationHandoff extends Logic
         if type(request) ~= "table" or type(request.attempt) ~= "string" or type(request.requestId) ~= "string" then return false end
         local transfer = _FormationService:ExportConfirmed(forUserId)
         if transfer == nil then return false end
-        local skillState = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:CaptureEntryState(forUserId) or nil
-        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(forUserId) then
-            ticket.failure = "SKILL_LOADOUT_PENDING"
-            return false
+        local function valid()
+            return self:Current(ticket, record) and _FormationService:ProfileOwnedBy(forUserId, ticket.profile)
         end
         record.opening = true
-        local levels = self:ReadLevelSnapshot(ticket, record)
-        if levels == nil then
-            record.opening = false
-            ticket.failure = "MONSTER_LEVELS_READ_FAILED"
-            log("[VRF][Handoff] level read failed; queue rejected")
+        local ok, snapshot = pcall(function()
+            local seal = _PlayerSkillLoadout:SealEntry(forUserId, ticket.profile, _FormationService.SaveTimeoutSeconds, valid)
+            if seal.failure ~= nil then return seal end
+            local levels = self:ReadLevelSnapshot(ticket, record)
+            if levels == nil then return { failure = "MONSTER_LEVELS_READ_FAILED" } end
+            if not seal.current() then return { failure = "SKILL_LOADOUT_PENDING" } end
+            return { bytes = seal.bytes, levels = levels }
+        end)
+        record.opening = false
+        if not ok then
+            log_error("[VRF][Handoff] snapshot failed: " .. tostring(snapshot))
             return false
         end
-        if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then
-            record.opening = false
+        if not valid() then return false end
+        if snapshot.failure ~= nil then
+            ticket.failure = snapshot.failure
+            log("[VRF][Handoff] queue rejected: " .. ticket.failure)
             return false
         end
-        if _PlayerSkillLoadout ~= nil then
-            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or not _PlayerSkillLoadout:HasSameEntryState(forUserId, skillState) then
-                record.opening = false
-                ticket.failure = "SKILL_LOADOUT_PENDING"
-                log("[VRF][Handoff] skill loadout pending or changed; queue rejected")
-                return false
-            end
-            local skillDone, skillSlots = false, nil
-            _PlayerSkillLoadout:ReadConfirmed(ticket.profile, function(resolved)
-                skillSlots, skillDone = resolved, true
-            end)
-            local skillFinished = self:AwaitTicketSignal(ticket, record, function() return skillDone end)
-            record.opening = false
-            if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then return false end
-            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or not _PlayerSkillLoadout:HasSameEntryState(forUserId, skillState) then
-                ticket.failure = "SKILL_LOADOUT_PENDING"
-                log("[VRF][Handoff] skill loadout changed during read; queue rejected")
-                return false
-            end
-            if not skillFinished or skillSlots == nil then
-                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
-                log("[VRF][Handoff] skill loadout read failed; queue rejected")
-                return false
-            end
-            local encodedLoadout = _SkillWireCodec ~= nil and _SkillWireCodec:ValidatedLoadoutRaw(skillSlots) or ""
-            if encodedLoadout == "" then
-                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
-                return false
-            end
-            transfer.skillLoadout = encodedLoadout
-        else
-            record.opening = false
-        end
+        local levels = snapshot.levels
+        transfer.skillLoadout = snapshot.bytes
         transfer.levels = {}
         for _, unit in ipairs(formation.units) do
             local progress = levels[unit.monsterId]
@@ -724,18 +699,9 @@ script FormationHandoff extends Logic
             if not _MonsterProgression:IsValidLevel(level) then return nil end
             unit.level = level
         end
-        local skillLoadout = nil
-        if transfer.skillLoadout ~= nil then
-            if type(transfer.skillLoadout) ~= "string" then return nil end
-            -- Only a missing field is legacy. Never fall back to defaults when a sealed loadout cannot be read.
-            if _SkillWireCodec == nil then
-                log_warning("[VRF][Handoff] sealed skill loadout rejected: codec unavailable")
-                return nil
-            end
-            skillLoadout = _SkillWireCodec:DecodeLoadout(transfer.skillLoadout)
-            if skillLoadout == nil then return nil end
-        end
-        return { document = doc, units = fixed, skillLoadout = skillLoadout }
+        local seal = _PlayerSkillLoadout:DecodeSeal(transfer.skillLoadout)
+        if not seal.valid then return nil end
+        return { document = doc, units = fixed, skillLoadout = seal.slots }
     end
 
     @ExecSpace("ServerOnly")
