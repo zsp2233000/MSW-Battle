@@ -132,7 +132,7 @@ script MatchFlowInput extends Logic
             ready = _FormationSchema:IsLoadConfirmed(_FormationEditSession.Snapshot.loadState),
             editBusy = _FormationEditSession:Busy(), unconfirmed = _FormationEditSession:Unconfirmed(),
             confirming = _FormationEditSession.ConfirmKind ~= "", hasActive = _FormationEditSession:HasValidActive(),
-            skillPending = _PlayerSkillManagement ~= nil and _PlayerSkillManagement:MatchBlockState() or "",
+            skills = _PlayerSkillManagementState:Readiness(),
             inLobby = map == "formationlobby" })
     end
 

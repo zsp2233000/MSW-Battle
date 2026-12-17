@@ -529,7 +529,7 @@ script PlayerSkillLoadout extends Logic
     @ExecSpace("Client")
     method void ReceiveState(string state)
         -- Update client awareness of server-side skill confirmation state.
-        _PlayerSkillManagement:ReceiveServerState(state)
+        _PlayerSkillManagementState:ReceiveServerState(state)
     end
 
     @ExecSpace("Client")

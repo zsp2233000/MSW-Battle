@@ -366,17 +366,11 @@ script FactionWarMapUI extends Logic
         end
         if _FactionWarMapSession:SetTown(player.CurrentMapName) and view.open and available then self:ShowHere(player.CurrentMapName) end
         self:UpdateHover()
-        local skillBlock = self:SkillBlockState()
-        if skillBlock ~= self._T.skillBlock then
-            self._T.skillBlock = skillBlock
+        local skills = _PlayerSkillManagementState:Readiness()
+        if skills.code ~= self._T.skillCode then
+            self._T.skillCode = skills.code
             if view.selected ~= nil then self:RenderSelection() end
         end
-    end
-
-    @ExecSpace("ClientOnly")
-    method string SkillBlockState()
-        -- Reuse the same local save readiness as the lobby queue action.
-        return _PlayerSkillManagement ~= nil and _PlayerSkillManagement.MatchBlockState ~= nil and _PlayerSkillManagement:MatchBlockState() or ""
     end
 
     @ExecSpace("ClientOnly")
@@ -488,7 +482,7 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void RenderSelection()
         -- Keep the target confirmation in sync with the shared skill save gate.
-        local view = _FactionWarMapSession:Selection(self:SkillBlockState())
+        local view = _FactionWarMapSession:Selection(_PlayerSkillManagementState:Readiness())
         self:SetText("Overlay/Window/Side/Header", view.heading)
         self:SetNotice(view.notice)
         self:RenderConfirm(view.confirm)
@@ -582,10 +576,10 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void ConfirmAttack()
         -- Confirm the selected target only after the shared skill save gate clears.
-        local skillBlock = self:SkillBlockState()
-        if skillBlock ~= "" then
+        local skills = _PlayerSkillManagementState:Readiness()
+        if skills.blocked then
             self:RenderSelection()
-            log("[VRF][FactionWarMap] ui confirm blocked skillState=" .. skillBlock)
+            log("[VRF][FactionWarMap] ui confirm blocked skillState=" .. skills.code)
             return
         end
         local target = _FactionWarMapSession:Confirm()
