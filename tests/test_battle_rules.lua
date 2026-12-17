@@ -89,8 +89,8 @@ local function makeHarness()
     local matchFlowOffline = {}
     local matchFlowBusy = {}
 
-    _PlayerSkillLoadout._T = {}
-    _FormationStorage = {
+    _PlayerSkillLoadout:OnBeginPlay()
+    _FormationStorage = documentFixture {
         Read = function(_, profile, key, done)
             if skillReadError ~= 0 then
                 done(skillReadError, key, nil)
@@ -208,6 +208,7 @@ local function makeHarness()
     }
 
     _FactionWar = {
+        TravelPending = function() return false end,
         IsTown = function(_, mapName)
             return mapName == "nanzih" or mapName == "zuoying" or mapName == "gushan" or mapName == "yancheng"
         end,
@@ -217,11 +218,15 @@ local function makeHarness()
     }
 
     _FactionWarAttack = {
-        IsEngaged = function(_, userId) return warEngaged[userId] == true end,
+        IsResolving = function(_, userId) return warEngaged[userId] == true end,
     }
 
     _FormationService = {
-        GetSession = function(_, userId) return formationSessions[userId] end,
+        StandbyBusy = function(_, id)
+            local record = _FormationService:GetSession(id)
+            return not record or record.pending or (record.uncertain and record.loadState ~= "LOADED")
+        end,
+        GetSession = function(_, userId) return formationSessions[userId] or { pending = false, loadState = "LOADED" } end,
     }
 
     _FormationSchema = {
@@ -286,7 +291,7 @@ local function makeHarness()
             end,
             GetDeploymentOptions = function() return {} end,
             IsBattleActive = function(self) return self.Phase == 'BATTLE' end,
-            SetPlayerLoadout = function(_, profile, slots)
+            BindSide = function(_, side, profile, slots)
                 local copy = {}
                 if slots ~= nil then
                     for i = 1, #slots do copy[i] = slots[i] end
@@ -305,7 +310,7 @@ local function makeHarness()
             Entity = {
                 Name = "testbattle",
                 GetComponent = function(_, compType)
-                    if compType == "script.BattleSession" then return battleSession end
+                    if compType == "script.BattleSession" or compType == "script.PlayerSkillCaster" then return battleSession end
                     return nil
                 end,
             },
@@ -619,7 +624,7 @@ do
             return true
         end,
         GetDeploymentOptions = function() return {} end,
-        SetPlayerLoadout = function() return true end,
+        BindSide = function() return true end,
         ResetRosterState = function() end,
     }
     local earlyRoom = {
@@ -632,7 +637,7 @@ do
         Entity = {
             Name = "testbattle",
             GetComponent = function(_, compType)
-                if compType == "script.BattleSession" then return bsDelayed end
+                if compType == "script.BattleSession" or compType == "script.PlayerSkillCaster" then return bsDelayed end
                 return nil
             end,
         },
@@ -815,13 +820,13 @@ do
     assertEqual(next(h.rooms), nil, "corrupt skill loadout creates no room")
 
     -- Intervening confirmed lobby save during room creation cancels entry instead of committing stale slots.
-    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_damage" })
+    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_damage" })
     _PlayerSkillLoadout._T.sessions = {
         gm1 = { busy = false, saves = {}, sequence = 1, record = { raw = h.skillSaves["6Y9NGB"] } },
     }
     h.setAfterCreateRoom(function()
         _PlayerSkillLoadout._T.sessions.gm1.sequence = 2
-        _PlayerSkillLoadout._T.sessions.gm1.record.raw = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
+        _PlayerSkillLoadout._T.sessions.gm1.record.raw = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_stun", "", "", "" })
     end)
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     h.setAfterCreateRoom(nil)
@@ -841,7 +846,7 @@ do
     assertEqual(table.concat(h.recordedLoadouts[1].slots, ","), table.concat(_PlayerSkillLoadout.Defaults, ","), "default loadout applied")
 
     -- All-empty save passes four blanks cleanly without falling back to Defaults.
-    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "", "", "", "" })
+    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:EncodeLoadout({ "", "", "", "" })
     h.addUser("gm1", "6Y9NGB", "formationlobby")
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     local rkEmpty = findNewRoom()
@@ -852,7 +857,7 @@ do
     assertEqual(h.getSkillWrites(), 0, "all-empty entry read still writes nothing")
 
     -- Delayed BattleSession readiness still receives the entry loadout once InitializeTestBattle completes.
-    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "skill_field_damage" })
+    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "skill_field_damage" })
     h.addUser("gm1", "6Y9NGB", "formationlobby")
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     local rkDelayed = findNewRoom()
@@ -869,7 +874,7 @@ do
             return true
         end,
         GetDeploymentOptions = function() return {} end,
-        SetPlayerLoadout = function(_, profile, slots)
+        BindSide = function(_, side, profile, slots)
             appliedDelayed = { profile = profile, slots = slots }
             return true
         end,
@@ -886,7 +891,7 @@ do
         Entity = {
             Name = "testbattle",
             GetComponent = function(_, compType)
-                if compType == "script.BattleSession" then return bsDelayed end
+                if compType == "script.BattleSession" or compType == "script.PlayerSkillCaster" then return bsDelayed end
                 return nil
             end,
         },
@@ -905,7 +910,7 @@ do
 
     -- Leaving a room, editing the loadout in lobby storage, and re-entering picks up the new loadout;
     -- changing storage while inside the first room leaves that room's captured loadout unchanged across resets.
-    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "skill_point_knockback", "skill_field_damage", "", "skill_point_stun" })
+    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_knockback", "skill_field_damage", "", "skill_point_stun" })
     h.addUser("gm1", "6Y9NGB", "formationlobby")
     h.rpcAs("gm1", function() _TestBattleService:RequestEnterTestBattle() end)
     local rkFirst = findNewRoom()
@@ -916,7 +921,7 @@ do
     assertEqual(table.concat(h.recordedLoadouts[#h.recordedLoadouts].slots, ","), "skill_point_knockback,skill_field_damage,,skill_point_stun")
 
     -- Mutating storage while staying in roomFirst cannot mutate roomFirst's already-captured entry loadout.
-    h.skillSaves["6Y9NGB"] = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_damage" })
+    h.skillSaves["6Y9NGB"] = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_damage" })
     roomFirst:EnsureBattleReady()
     assertEqual(#h.recordedLoadouts, beforeLeaveCount + 1, "idempotent EnsureBattleReady retains entry loadout without reloading storage")
     assertEqual(bsFirst.SessionGeneration, 1)

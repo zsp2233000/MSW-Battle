@@ -129,7 +129,7 @@ local homeParticipant = { profile = "home", side = "PLAYER" }
 local awayParticipant = { profile = "away", side = "ENEMY" }
 
 -- A small battlefield of the shape the caster needs: its living units and the damage it is handed.
-local function battlefield(catalog)
+local function battlefield(catalog, homeSlots, awayProfile, awaySlots)
     local world = { active = true, units = {}, casts = {}, sounds = {}, pointEffects = {}, SessionGeneration = 7 }
     local view = {}
     world.entity = { GetComponent = function(_, name) if name == "script.BattleView" then return view end end }
@@ -161,7 +161,6 @@ local function battlefield(catalog)
         return ""
     end
     world.published = {}
-    function world:PublishSkillState(profile, text) table.insert(self.published, { profile = profile, text = text }) end
     function world:add(name, faction, hp, x, y)
         local unit = { name = name, faction = faction, hp = hp or 100, TransformComponent = { WorldPosition = { x = x or 0, y = y or 0 } } }
         local presentation = { PlayHitEffect = function(_, ruid) unit.pre = (unit.pre or 0) + 1; unit.preRuid = ruid end }
@@ -171,7 +170,19 @@ local function battlefield(catalog)
     end
     local caster = instance(_PlayerSkillCaster)
     caster.Entity = world.entity
-    caster:Configure(catalog, world)
+    world.Phase = "DEPLOYMENT"
+    caster._T.session, caster._T.catalog = world, catalog
+    caster._T.loadouts, caster._T.sides = {}, {}
+    caster:Reset()
+    assert(caster:BindSide("PLAYER", "home", homeSlots))
+    assert(caster:BindSide("ENEMY", awayProfile or "away", awaySlots))
+    caster.CheckSkillPoint = function(_, x, y) return world:CheckSkillPoint(x, y) end
+    local publish = caster.PublishState
+    function caster:PublishState(profile)
+        publish(self, profile)
+        local snapshot = self:Snapshot(self._T.sides[profile])
+        table.insert(world.published, { profile = profile, text = snapshot.state })
+    end
     return world, caster
 end
 
@@ -179,6 +190,29 @@ local function shippedCatalog()
     local catalog = instance(_PlayerSkillCatalog)
     assert(catalog:LoadFrom(dataset(SHIPPED.columns, SHIPPED.rows)), catalog.ErrorMessage)
     return catalog
+end
+
+-- Sender identity, generation and invalid entities do not need a BattleSession fixture.
+do
+    local world, caster = battlefield(shippedCatalog())
+    world.MatchKey = ""
+    check(caster:SkillRequestKey() == "", "no request key without a live session")
+    local component = world.entity.GetComponent
+    function world.entity:GetComponent(name)
+        if name == "script.BattleSession" then return world end
+        return component(self, name)
+    end
+    check(caster:SkillRequestKey() == "test:7", "test keys identify the current round")
+    check(not caster:AcceptsGeneration(6) and caster:AcceptsGeneration(7), "reject previous round")
+    function world:SkillSideForUser(id)
+        if id == "forged" then return { profile = "home", side = "ENEMY" } end
+    end
+    for _, id in ipairs({ "unknown", "forged" }) do
+        check(caster:TryCastSkillForUser(id, 1, nil).reason == "NOT_PARTICIPANT", "reject " .. id)
+    end
+    check(#world.published == 0 and caster:GetStatus("home", 1).usesLeft == 2, "refusal spends nothing")
+    caster.Entity = nil
+    check(caster:SkillRequestKey() == "", "no request key after teardown")
 end
 
 -- The shipped table's first skill alone, for the bar texts that are checked line by line (the other slots have their own checks).
@@ -449,7 +483,7 @@ do
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 100, 3, 1)
     local lines = {}
-    for line in string.gmatch(caster:BuildSkillBar().definition, "[^\n]+") do table.insert(lines, line) end
+    for line in string.gmatch(caster:Snapshot("PLAYER").definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[2], -12) == "\t1\tPOINT\t1.6", "the point skill is shown as castable, as one that aims, with its radius in world units: " .. tostring(lines[2]))
     local noCentre = caster:CastForParticipant(homeParticipant, 4, nil)
     check(noCentre.accepted == false and noCentre.reason == "NEEDS_POINT", "a point skill pressed without a centre asks for one: " .. tostring(noCentre.reason))
@@ -603,7 +637,7 @@ do
     local catalog = slotOneCatalog()
     local world, caster = battlefield(catalog)
     world:add("enemy", "ENEMY", 1000)
-    local definition = caster:BuildSkillBar().definition
+    local definition = caster:Snapshot("PLAYER").definition
     local slot1 = SHIPPED.rows[1]
     check(definition == "1\t" .. slot1.DisplayName .. "\t" .. slot1.IconRUID .. "\t2\t1\tFIELD\t0", "the definition lists slot, name, icon, uses a match, whether the skill can be cast, what it aims at and its radius: " .. definition)
     check(caster:GetStatus("home", 1).usesLeft == 2, "a fresh player has two uses")
@@ -638,7 +672,7 @@ do
         caster:Advance(1 / 60)
     end
     check(#world.published == 2 and world.published[2].profile == "home", "a drift of seconds publishes the corrected state once")
-    local definition = caster:BuildSkillBar().definition
+    local definition = caster:Snapshot("PLAYER").definition
     local text = world.published[2].text
     check(projectSkillBar(definition, "", text, 1015)[1].status == "COOLDOWN"
         and projectSkillBar(definition, "", text, 1016)[1].status == "READY", "resync moves the deadline by two seconds")
@@ -697,7 +731,7 @@ do
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "the mixed table loads: " .. catalog.ErrorMessage)
     local _, caster = battlefield(catalog)
     local lines = {}
-    for line in string.gmatch(caster:BuildSkillBar().definition, "[^\n]+") do table.insert(lines, line) end
+    for line in string.gmatch(caster:Snapshot("PLAYER").definition, "[^\n]+") do table.insert(lines, line) end
     check(string.sub(lines[1], -10) == "\t1\tFIELD\t0" and string.sub(lines[2], -12) == "\t1\tPOINT\t1.4", "the built skills are castable, the point stun among them (#139): " .. tostring(lines[2]))
     check(string.sub(lines[3], -12) == "\t1\tPOINT\t1.4", "so is the point knockback (#140): " .. tostring(lines[3]))
     check(string.sub(lines[4], -10) == "\t0\tFIELD\t0", "a field knockback, not built, is not: " .. tostring(lines[4]))
@@ -781,7 +815,7 @@ do
     end }
     local key, faction, state, now, serverNow = "first", "PLAYER", "", 0, 100
     local function battle()
-        return { session = session, matchKey = key, state = state,
+        return { caster = session, matchKey = key, state = state,
             toFieldX = function(x) return _BattleView:ProjectX(x, faction == "ENEMY" and -1 or 1) end,
             definition = "1\tField\t\t2\t1\tFIELD\t0\n2\tLegacy\t\t2\t1\n4\tPoint\t\t3\t1\tPOINT\t1.6",
             details = "4\t15\t14\tKNOCKBACK\t0.8\t0" }
@@ -895,24 +929,21 @@ do
     }
     local catalog = instance(_PlayerSkillCatalog)
     check(catalog:LoadFrom(dataset(SHIPPED.columns, rows)), "five-skill catalog loads: " .. catalog.ErrorMessage)
-    local world, caster = battlefield(catalog)
+    local world, caster = battlefield(catalog, { "fixture_fifth", "", "skill_field_damage", "skill_point_stun" }, "emptyUser", { "", "", "", "" })
     local enemy = world:add("enemy", "ENEMY", 200, 3, 1)
-
-    caster:SetPlayerLoadout("home", { "fixture_fifth", "", "skill_field_damage", "skill_point_stun" })
-    caster:SetPlayerLoadout("emptyUser", { "", "", "", "" })
 
     check(caster:ResolveSkill("home", 1).SkillId == "fixture_fifth", "reordered fifth skill resolves in slot 1")
     check(caster:ResolveSkill("home", 2) == nil, "cleared slot 2 resolves to nil")
     check(caster:ResolveSkill("home", 3).SkillId == "skill_field_damage", "reordered field skill resolves in slot 3")
     check(caster:ResolveSkill("home", 4).SkillId == "skill_point_stun", "reordered point stun resolves in slot 4")
-    check(caster:ResolveSkill("away", 1).SkillId == "skill_field_damage", "unconfigured profile keeps legacy fixed-slot order")
+    check(caster:ResolveSkill("away", 1) == nil, "an unbound profile cannot borrow default slots")
     check(caster:ResolveSkill("emptyUser", 1) == nil and caster:ResolveSkill("emptyUser", 4) == nil, "all-empty loadout never falls back to defaults")
 
-    local homeBar = caster:BuildSkillBarForProfile("home")
+    local homeBar = caster:Snapshot("PLAYER")
     local decodedHome = _SkillWireCodec:Decode(homeBar.definition, homeBar.details, "")
     check(decodedHome[1].name == "備戰第五招" and decodedHome[2] == nil and decodedHome[3].name == SHIPPED.rows[1].DisplayName and decodedHome[4].aims,
         "bar definition aligns with player slot numbers and leaves cleared slots absent: " .. tostring(homeBar.definition))
-    local emptyBar = caster:BuildSkillBarForProfile("emptyUser")
+    local emptyBar = caster:Snapshot("ENEMY")
     check(emptyBar.definition == "" and emptyBar.details == "" and #caster:CaptureSlotState("emptyUser") == 0,
         "all-empty loadout builds an empty bar and empty state")
 
@@ -931,7 +962,8 @@ do
     check(caster:ResolveSkill("home", 1).SkillId == "fixture_fifth" and caster:GetStatus("home", 1).usesLeft == 4 and caster:GetPendingCount() == 0,
         "Reset keeps personal loadouts while resetting cooldowns, uses, and pending casts")
 
-    caster:Configure(catalog, world)
+    world, caster = battlefield(catalog)
+    check(caster:ResolveSkill("away", 1).SkillId == "skill_field_damage", "a bound side without loadout gets legacy order")
     check(caster:ResolveSkill("home", 1).SkillId == "skill_field_damage", "Configure starts a fresh match with cleared personal loadouts")
 end
 

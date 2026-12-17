@@ -15,6 +15,7 @@ function load(path, name) {
     .replace(/\nend\s*$/, '\n');
 }
 const rules = readFileSync(join(__dirname, 'faction_id_legacy_rules.lua'), 'utf8');
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()
 log = function() end
 log_error = print

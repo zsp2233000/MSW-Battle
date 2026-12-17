@@ -18,15 +18,17 @@ test('the document uses the shared storage seam; the native adapter guards only 
   assert.doesNotMatch(document(), /_DataStorageService/, 'even Maker fixture writes use the seam');
   assert.doesNotMatch(attack(), /ReadTownsRaw|SwapTowns|WriteTowns|\.settled/, 'the attack flow never sees bytes or the history list');
   const guard = storage();
+  const native = source('RootDesk/MyDesk/Formations/NativeDocumentStorage.mlua');
+  assert.match(body(guard, 'Storage'), /self:Backend\(\):Storage\(owner, self.GlobalPrefix\)/);
   assert.ok(methods(guard).includes('Storage'), 'the storage boundary resolves which storage an owner means');
-  assert.match(body(guard, 'Storage'), /GetGlobalDataStorage/, 'a world-wide table is addressed through the same boundary');
-  assert.match(body(guard, 'Storage'), /GetUserDataStorage\(owner\)/, 'a player profile still means that player\'s storage');
+  assert.match(body(native, 'Storage'), /GetGlobalDataStorage/, 'a world-wide table is addressed through the same boundary');
+  assert.match(body(native, 'Storage'), /GetUserDataStorage\(owner\)/, 'a player profile still means that player\'s storage');
   assert.doesNotMatch(guard.replace(body(guard, 'Storage'), ''), /_DataStorageService:GetUserDataStorage\(/, 'no other call bypasses the resolver');
   const swapBody = body(guard, 'Swap');
   assert.match(swapBody, /UpdateAsync\(key, expected, raw,/, 'an existing document is arbitrated by the native conditional update');
   assert.doesNotMatch(swapBody, /BeginExclusive|StoreGuarded/, 'and takes no guard, so no guard can stay behind and block every later settlement');
   assert.match(swapBody, /expected == "" then self:Write\(/, 'only the first creation shares the guarded write');
-  assert.match(swapBody, /code == 1000002 and 2000000 or code/, 'a changed document is one conflict code however the native layer words it');
+  assert.match(swapBody, /code == _DocumentCodes.NotFound and _DocumentCodes.Conflict or code/, 'a changed document is one conflict code however the native layer words it');
 });
 
 test('a match is stamped with the board it was paired on, and the stamp travels with the ticket into the match room', () => {
@@ -35,11 +37,14 @@ test('a match is stamped with the board it was paired on, and the stamp travels 
   assert.match(body(text, 'Snapshot'), /EpochOf\(towns, home\)[^]*EpochOf\(towns, away\)|EpochOf\(towns, matched\.homeOrigin\)/, 'both towns of the pairing are counted');
   assert.match(body(text, 'Snapshot'), /return false/, 'a lobby pairing or an unreadable board is an explicit "no stamp", not a zero count');
   assert.match(body(text, 'Stamped'), /homeEpoch = [^]*awayEpoch = /, 'the stamp is two plain numbers on a copy of the pairing');
-  const matched = body(flow(), 'Matched');
+  const matched = body(flow(), 'ResolvePairing');
+  assert.match(body(flow(), 'Matched'), /:FinalizeMatch\([^]*self:ResolvePairing\(/);
+  const finalize = body(source('RootDesk/MyDesk/Formations/FormationHandoff.mlua'), 'FinalizeMatch');
+  assert.match(finalize, /intent\.resolve\(\)[^]*self:Seal\([^]*self:Commit\(/);
   assert.match(matched, /phase\.snapshot == nil then phase\.snapshot = _FactionWarAttack:Snapshot\(matched\)/, 'the first reading of a ticket stands, so a deferred match never restamps later');
   assert.match(matched, /matched = _FactionWarAttack:Stamped\(matched, phase\.snapshot\)/, 'the sealed pairing is the stamped copy');
-  assert.ok(matched.indexOf('_FactionWarAttack:Snapshot(') > -1 && matched.indexOf('_FactionWarAttack:Snapshot(') < matched.indexOf('_FormationHandoff:Seal('), 'the board is read before anything yields into the seal');
-  assert.ok(matched.indexOf('_FactionWarAttack:Stamped(') < matched.indexOf('_FormationHandoff:Commit('), 'and the commit stores the stamped pairing');
+  assert.ok(matched.indexOf('_FactionWarAttack:Snapshot(') > -1 && matched.indexOf('_FactionWarAttack:Snapshot(') < matched.indexOf('_FactionWarAttack:Stamped('), 'the board is read before anything yields into the seal');
+  assert.ok(matched.indexOf('_FactionWarAttack:Stamped(') < matched.lastIndexOf('return matched'), 'and the commit stores the stamped pairing');
   const admission = body(flow(), 'RoomBattleAdmission');
   assert.match(admission, /epochs = _FactionWarAttack:Combine\(/, 'the room reads the stamps of the tickets it holds');
   assert.match(body(battle(), 'StartMatch'), /self\._T\.epochs = admission\.epochs/, 'the match room keeps them until the result');

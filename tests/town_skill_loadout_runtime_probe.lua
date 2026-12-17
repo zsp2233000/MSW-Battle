@@ -75,7 +75,7 @@ local function run()
         else
             assert(battle.AwayProfile == "guard:gushan", "expected Gushan guard")
             assert(home == "skill_point_damage,,skill_field_damage," and away == ",,,", "human has town loadout and guard has none")
-            assert(battle:SkillBarDefinitionForProfile(battle.AwayProfile) == "", "guard has no skill bar")
+            assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(battle.AwayProfile)).definition == "", "guard has no skill bar")
             assert(caster:CastForParticipant({ profile = battle.AwayProfile, side = "ENEMY" }, 1, nil).reason == "NO_SKILL", "guard cannot cast")
         end
     else

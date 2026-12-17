@@ -16,6 +16,7 @@ function isvalid(v) return v ~= nil and v.__destroyed ~= true end
 function ButtonClickEvent() return { __event = "ButtonClickEvent" } end
 UITransformAxis = { Horizontal = 0, Vertical = 1 }
 KeyboardKey = { Mouse1 = 324 }
+_PlacementPreview = { Select = function() return 1 end, Hide = function() end, Show = function() end, Clear = function() end }
 _TEST_LOGS = {}
 function log(msg) _TEST_LOGS[#_TEST_LOGS + 1] = tostring(msg) end
 function log_error(msg) _TEST_LOGS[#_TEST_LOGS + 1] = "ERROR:" .. tostring(msg) end
@@ -46,6 +47,7 @@ end
 process.stdout.write([
     prelude,
     compiledUi,
+    require('./player_skill_lowering.cjs').load('PlayerSkillCaster'),
     loadProbeFns,
     "local ok, failure = xpcall(function()\n" + rules + "\nend, debug.traceback)\nif not ok then print(tostring(failure)); os.exit(1) end",
 ].join("\n\n"));

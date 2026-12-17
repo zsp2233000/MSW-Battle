@@ -23,7 +23,7 @@ local function deleteKeys(profile, keys)
     if code ~= 0 then
         -- Some Maker versions report a partial delete for keys the fixture did not write.
         local readCode, pages = storage:BatchGetAndWait(keys)
-        assert(war:IsMissing(readCode, pages) or
+        assert(_FormationStorage:IsMissing(readCode, pages) or
             (readCode == 0 and pages.IsLastPage and #(pages:GetCurrentPageDatas() or {}) == 0),
             "delete isolated keys, batch code=" .. tostring(code))
     end

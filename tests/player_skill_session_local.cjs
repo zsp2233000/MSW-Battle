@@ -9,6 +9,7 @@
 // (player_skill_runtime_probe.lua) plays real matches.
 const { chunk } = require('./player_skill_lowering.cjs');
 
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(chunk([
   ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['SkillWireCodec'], ['PlayerSkillBarState'], ['PlayerSkillInput'], ['PlayerSkillLoadout'], ['MonsterProgression'], ['MonsterLevelStorage'], ['BattleSession'], ['TestBattleRoom', 'TestBattle'], ['MatchedBattle', 'Matchmaking'], ['BattleUnit'], ['BattleUnitMotion'], ['BattleAttackComposition'], ['BattleView'], ['FormationMapLayout', 'Formations'], ['FormationSchema', 'Formations'], ['FormationHandoff', 'Formations'],
 ], 'player_skill_session_rules.lua'));

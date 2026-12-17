@@ -33,9 +33,9 @@ test('a room with nobody who can play never starts, and a late opponent still st
   assert.match(admission, /allowAbsent ~= true then return nil end/, 'the strict admission is unchanged');
   assert.match(admission, /absent = home == nil and "home" or "away"/, 'the missing human side is reported, not guessed');
   assert.match(admission, /matched\.guard == true then[^]*away = \{ data = \{ profile = matched\.away, attempt = "" \} \}/, 'the guard stays the away side');
-  const initLoadouts = body(battle(), 'InitializeMatchedBattleWithLoadouts');
-  assert.match(initLoadouts, /if not present\[homeProfile\] and not present\[awayProfile\] then/, 'the battle needs at least one human in the room');
-  assert.match(body(battle(), 'InitializeMatchedBattle'), /self:InitializeMatchedBattleWithLoadouts\(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, nil, nil\)/, '5-arg legacy entry delegates to shared participant check');
+  const initLoadouts = body(battle(), 'InitializeMatchedBattle');
+  assert.match(initLoadouts, /if present == nil or \(not present\[homeProfile\] and not present\[awayProfile\]\) then/, 'the battle needs at least one human in the room');
+  assert.match(initLoadouts, /homeSide.profile, awaySide.profile[^]*MatchedRoomParticipants[^]*homeSide.loadout[^]*awaySide.loadout/, 'one participant check applies with and without loadouts');
   assert.match(body(text, 'StartMatch'), /not guardAway or admission\.absent == nil/, 'a guard fight still needs its one human');
 });
 

@@ -382,7 +382,8 @@ test('private formation RPCs accept no player identity or combat statistics', ()
   }
   const storage = fs.readFileSync('RootDesk/MyDesk/Formations/FormationStorage.mlua', 'utf8');
   assert.match(storage, /UpdateAsync/);
-  assert.match(storage, /GetUserDataStorage/);
+  assert.match(storage, /self:Backend\(\):Storage/);
+  assert.match(fs.readFileSync('RootDesk/MyDesk/Formations/NativeDocumentStorage.mlua', 'utf8'), /GetUserDataStorage\(owner\)/);
   assert.doesNotMatch(source, /@Sync/);
 });
 
@@ -437,10 +438,11 @@ test('#156 queue locks confirmed skills in existing ticket without altering adap
 
   assert.match(flow, /_PlayerSkillLoadout:IsBusyForUser\(/, 'match flow rejects queue while skill loadout is busy/unconfirmed');
   assert.doesNotMatch(flow, /PlayerSkillLoadoutV1/, 'match flow does not inspect skill storage keys directly');
-  assert.match(handoff, /_PlayerSkillLoadout:ReadConfirmed\(/, 'reserve captures confirmed skill loadout');
+  assert.match(loadout, /method table SealWithRuntime[^]*self:ReadConfirmed\(/);
+  assert.match(handoff, /_PlayerSkillLoadout:SealWithRuntime\([^]*transfer.skillLoadout = snapshot.bytes/, 'reserve captures confirmed skill loadout');
   assert.match(handoff, /latest\.skillLoadout = record\.transfer\.skillLoadout/, 'seal retains ticket skill loadout');
   assert.match(handoff, /method any SkillLoadout\(string ticketId\)/, 'handoff exposes decoded SkillLoadout lookup');
   assert.match(loadout, /method void RequestDrop\([^]*_MatchFlow:IsBusyForUser[^]*_FormationHandoff:IsLockedForUser/, 'server refuses RequestDrop during active queue/match');
-  assert.match(management, /method string MatchBlockState\(/, 'client reports unconfirmed skill save blocking state');
+  assert.match(read('RootDesk/MyDesk/Combat/PlayerSkillManagementState.mlua'), /method table Readiness\([^]*SKILL_LOADOUT_UNCONFIRMED/, 'client reports unconfirmed skill save blocking state');
   assert.match(management, /AllowsFormationActions\(/, 'skill management gates editing on matchmaking lock');
 });

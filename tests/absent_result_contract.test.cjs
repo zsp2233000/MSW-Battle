@@ -88,13 +88,13 @@ test('the static room delivers once per match, ends the ticket of the match firs
   assert.match(text, /handler HandleInstanceAbsentResult\(AbsentResultEvent event\)/, 'and every other world instance');
   assert.match(text, /handler HandleUserReconnectEvent\(UserReconnectEvent event\)[^]*self:Deliver\(event\.UserId\)/, 'a reconnect shows a waiting record again');
   assert.match(flow(), /self:PlaceAtLogin\(event\.UserId, "enter"\)\n\s+-- [^\n]*\n\s+_AbsentResult:Deliver\(event\.UserId\)/, 'a login shows a waiting record after its ticket was recovered and the player landed');
-  assert.match(body(text, 'Clear'), /current\.id ~= matchKey then complete\(true\)/, 'a newer match is never cleared by an older acknowledgement');
-  assert.match(body(text, 'Write'), /current\.id == record\.id then complete\(true\)/, 'writing the same match again changes nothing');
+  assert.match(body(text, 'Replace'), /local same = current ~= nil and current\.id == record\.id[^]*if not same or current\.cleared then return \{\}/, 'a newer match is never cleared by an older acknowledgement');
+  assert.match(body(text, 'Replace'), /elseif same then return \{\} end[^]*bytes = /, 'writing the same match again changes nothing');
   assert.match(body(text, 'RequestAcknowledge'), /local userId = senderUserId/, 'the server derives the player from the sender, never from the client');
 });
 
 test('a ticket whose match settled without the player ends at once, through the same return and landing as Stop Entry (ADR 0016)', () => {
-  const recover = body(flow(), 'Recover');
+  const recover = body(flow(), 'RecoverStored');
   assert.match(recover, /if self:AbsentResultEndsTicket\(userId, data\) then[^]*self:ReturnTicket\(userId, phase, "ABSENT_RESULT_SETTLED", "RETURN_SAVE_FAILED"\)/,
     'it returns and restores like any ended ticket');
   assert.match(body(flow(), 'ReturnTicket'), /BeginReturn\(userId, phase\.handoff\)[^]*self:RestoreReturning\(userId, phase\)/, 'and RestoreReturning lands by the origin rule');

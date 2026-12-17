@@ -19,11 +19,11 @@ local ok, detail = pcall(function()
     }
     local before = battle:GetDebugSnapshot()
     for _, roster in ipairs(invalid) do
-        assert(not battle:InitializeMatchedBattle(_RoomService.RoomKey, home, away, valid, roster), "invalid opponent rejected")
+        assert(not battle:InitializeMatchedBattle(_RoomService.RoomKey, { profile = home, units = valid }, { profile = away, units = roster }), "invalid opponent rejected")
         assert(battle:GetDebugSnapshot() == before, "invalid input is atomic")
     end
-    assert(not battle:InitializeMatchedBattle("wrong-room", home, away, valid, valid), "room ownership required")
-    assert(not battle:InitializeMatchedBattle(_RoomService.RoomKey, home, home, valid, valid), "distinct participants required")
+    assert(not battle:InitializeMatchedBattle("wrong-room", { profile = home, units = valid }, { profile = away, units = valid }), "room ownership required")
+    assert(not battle:InitializeMatchedBattle(_RoomService.RoomKey, { profile = home, units = valid }, { profile = home, units = valid }), "distinct participants required")
     assert(battle.PlayerAlive == 0 and battle.EnemyAlive == 0 and battle.Result == "", "no map enemies or invented result")
     local flow = map:GetFirstChildComponentByTypeName("script.MatchedBattle", true)
     assert(isvalid(flow), "map-scoped admission controller exists")

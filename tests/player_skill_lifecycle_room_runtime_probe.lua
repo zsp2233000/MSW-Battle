@@ -34,7 +34,7 @@ local function hp(battle, side)
 end
 
 local function slot(battle, profile)
-    local uses, readyAt = battle:SkillStateForProfile(profile):match("^1\t(%d+)\t([^\n]+)")
+    local uses, readyAt = battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(profile)).state:match("^1\t(%d+)\t([^\n]+)")
     return tonumber(uses), tonumber(readyAt)
 end
 
@@ -49,19 +49,24 @@ local function run()
     assert(await(function() return battle.Phase == "WAITING" or battle:IsBattleActive() end, 10), "match initialized before the first input")
     if DELAYED then
         -- Select the test catalog before the first cast, never replace the formal row or write pending hits.
-        assert(battle.HomeSkillState == "" and battle.AwaySkillState == "", "do not reload after a cast")
-        battle.PlayerSkillDataSetName = "PlayerSkillLifecycleTestData"
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillState == "" and battle.Entity:GetComponent("script.PlayerSkillCaster").AwaySkillState == "", "do not reload after a cast")
+        battle.Entity:GetComponent("script.PlayerSkillCaster").PlayerSkillDataSetName = "PlayerSkillLifecycleTestData"
+        assert(battle.Phase == "WAITING", "choose delayed dataset before battle")
+        local caster = map:GetComponent("script.PlayerSkillCaster")
+        local home, away = caster._T.loadouts[battle.HomeProfile], caster._T.loadouts[battle.AwayProfile]
         assert(battle:LoadPlayerSkills(), "load the delayed skill dataset")
+        assert(caster:BindSide("PLAYER", battle.HomeProfile, home))
+        assert(caster:BindSide("ENEMY", battle.AwayProfile, away))
     end
     if MODE == "WAR_LATE" then
         local first = assert(await(function() return find(PROFILE_A) end, 8), "on-time side is here")
         assert(battle.Phase == "WAITING", "observe the actual admission wait")
-        assert(not battle:TryCastPlayerSkillForUser(id(first), 1).accepted, "cannot cast during admission wait")
+        assert(not battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(id(first), 1, nil).accepted, "cannot cast during admission wait")
         assert(not isvalid(find(PROFILE_B)), "late player has not arrived")
         log(TAG .. "WAITING_REJECT match=" .. key)
         assert(await(function() return battle:IsBattleActive() end, 38), "sealed absentees fielded")
         assert(not isvalid(find(PROFILE_B)) and battle:ParticipantSide(PROFILE_B) ~= "", "late player's roster fights before they arrive")
-        assert(not battle:TryCastPlayerSkillForUser("", 1).accepted and battle:SkillStateForProfile(PROFILE_B) == "", "no cast for an absent player")
+        assert(not battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser("", 1, nil).accepted and battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(PROFILE_B)).state == "", "no cast for an absent player")
         log(TAG .. "STARTED_ABSENT match=" .. key)
     end
     assert(await(function() return battle:IsBattleActive() and isvalid(find(CASTER)) end, 50), "caster admitted to a running battle")
@@ -73,7 +78,7 @@ local function run()
     local peer = own == "PLAYER" and battle.AwayProfile or battle.HomeProfile
     if MODE == "GUARD" or MODE == "ABORT" or MODE == "FINISH" then
         assert(own == "PLAYER" and peer == "guard:gushan", "the official guard claim made this match")
-        assert(not battle:TryCastPlayerSkillForUser(peer, 1).accepted, "the guard is not a connected shooter")
+        assert(not battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(peer, 1, nil).accepted, "the guard is not a connected shooter")
     end
     if MODE == "FINISH" then
         -- Let native guard attacks put the one-tank lineup close to defeat before sending the 12 s cast.
@@ -83,7 +88,7 @@ local function run()
     local targetCount = #battle:GetLivingUnits(opposing)
     local ownHp, enemyHp = hp(battle, own), hp(battle, opposing)
     assert(targetCount > 0 and ownHp > 0 and enemyHp > 0, "both formations are alive")
-    assert(battle:SkillStateForProfile(CASTER) == "" and battle:SkillStateForProfile(peer) == "", "both sides start fresh")
+    assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(CASTER)).state == "" and battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(peer)).state == "", "both sides start fresh")
     if PREVIOUS_MATCH ~= "" then
         assert(MODE == "LOBBY" and not DELAYED and PREVIOUS_MATCH ~= key, "observe a different room with the shipped catalog")
         assert(PREVIOUS_DEADLINE_MS > DateTime.UtcNow.Elapsed, "start observing before the old hit would be due")
@@ -95,18 +100,18 @@ local function run()
             wait(0.05)
         until DateTime.UtcNow.Elapsed >= PREVIOUS_DEADLINE_MS + 1000
         assert(not battle:GetEventHistory():find("DAMAGE::", 1, true), "still no skill damage after the old deadline")
-        assert(battle:SkillStateForProfile(CASTER) == "" and battle:SkillStateForProfile(peer) == "", "no old state appeared in the new room")
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(CASTER)).state == "" and battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(peer)).state == "", "no old state appeared in the new room")
         assert(await(function() return battle.Phase == "RESULT" end, 140), "normal result in the fresh match")
         for _, user in ipairs(_UserService.UserEntities.Values) do _MatchFlow:ReturnForUser(id(user)) end
         log(TAG .. "PASS FRESH match=" .. key)
         return
     end
-    assert(not battle:TryCastPlayerSkillForUser("missing-141", 1).accepted, "unadmitted caller is not a participant")
+    assert(not battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser("missing-141", 1, nil).accepted, "unadmitted caller is not a participant")
     log(TAG .. "READY " .. MODE .. " match=" .. key .. " side=" .. own .. " hp=" .. ownHp .. "/" .. enemyHp)
     assert(DRIVER == "KEY" or DRIVER == "KICK", "unknown cast driver")
     if DRIVER == "KICK" then
         assert(DELAYED and CASTER == "wp2641", "only kick the disposable wp2641 test profile")
-        assert(battle:TryCastPlayerSkillForUser(casterId, 1).accepted, "virtual player's formal cast")
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(casterId, 1, nil).accepted, "virtual player's formal cast")
     end
     assert(await(function() return slot(battle, CASTER) == 1 end, 10), "slot 1 accepted once through the cast entry")
     local _, readyAt = slot(battle, CASTER)
@@ -118,7 +123,7 @@ local function run()
         local terminal = hp(battle, opposing)
         assert(terminal > enemyHp - 20 * targetCount, "the delayed skill had not hit at result")
         log(TAG .. string.format("FINISHED_BEFORE_HIT now=%.3f deadline=%.3f hp=%d", _UtilLogic.ServerElapsedSeconds, deadline, terminal))
-        assert(not battle:TryCastPlayerSkillForUser(casterId, 1).accepted, "no cast after result")
+        assert(not battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(casterId, 1, nil).accepted, "no cast after result")
         wait(deadline - _UtilLogic.ServerElapsedSeconds + 1)
         assert(battle:ResultForProfile(CASTER) == "LOSE" and hp(battle, opposing) == terminal, "the expired cast cannot change the result or survivor HP")
         _MatchFlow:ReturnForUser(casterId)
@@ -141,7 +146,7 @@ local function run()
         else
             -- Maker try_reconnect disconnects the local client, leaving the peer and the simulation alive.
             assert(await(function() return _MatchFlow:IsOffline(casterId) end, 8), "caster disconnected before the hit")
-            local reject = battle:TryCastPlayerSkillForUser(casterId, 1)
+            local reject = battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(casterId, 1, nil)
             assert(not reject.accepted and reject.reason == "NOT_PARTICIPANT", "retained offline entity cannot send a new cast")
             log(TAG .. "OFFLINE_REJECT match=" .. key)
         end
@@ -157,7 +162,7 @@ local function run()
     assert(hp(battle, opposing) == enemyHp - targetCount * 20 and hp(battle, own) == ownHp, "every opposing unit lost exactly 20, none of caster's own")
     wait(0.35)
     assert(hp(battle, opposing) == enemyHp - targetCount * 20, "no duplicate hit")
-    assert(battle:SkillStateForProfile(peer) == "", "guard or other side did not auto-cast")
+    assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(peer)).state == "", "guard or other side did not auto-cast")
     log(TAG .. "HIT_ONCE hp=" .. ownHp .. "/" .. enemyHp .. " -> " .. hp(battle, own) .. "/" .. hp(battle, opposing))
     if DELAYED then
         local rejoined = assert(await(function()
@@ -169,14 +174,14 @@ local function run()
         local now = _UtilLogic.ServerElapsedSeconds
         assert(battle.MatchKey == key and uses == 1 and after > now and math.abs(after - readyAt) < 1.0,
             "original match, one spent use and original cooldown deadline")
-        assert(battle:TryCastPlayerSkillForUser(id(rejoined), 1).reason == "SKILL_COOLDOWN", "cannot recast while cooldown runs")
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(id(rejoined), 1, nil).reason == "SKILL_COOLDOWN", "cannot recast while cooldown runs")
         log(TAG .. "REJOIN remaining=" .. tostring(after - now) .. " uses=" .. uses .. " match=" .. key)
     end
     assert(await(function() return battle.Phase == "RESULT" end, 140), "normal result")
     local result, terminalOwn, terminalOther = battle.Result, hp(battle, own), hp(battle, opposing)
     log(TAG .. "RESULT " .. result .. " match=" .. key)
     local again = assert(find(CASTER), "caster present at result")
-    assert(not battle:TryCastPlayerSkillForUser(id(again), 1).accepted, "no cast at result")
+    assert(not battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(id(again), 1, nil).accepted, "no cast at result")
     wait(2)
     assert(battle.Result == result and hp(battle, own) == terminalOwn and hp(battle, opposing) == terminalOther, "fixed result and HP")
     for _, user in ipairs(_UserService.UserEntities.Values) do _MatchFlow:ReturnForUser(id(user)) end

@@ -21,7 +21,10 @@ isvalid = function(value) return value ~= nil end
 _RoomService = { RoomKey = "room", IsInstanceRoom = function() return instance end }
 _UserService = { UserEntities = { Values = {} } }
 _HttpService = { JSONEncode = function() return "{}" end }
+_MatchRuntime:UseRuntime(nil)
 _FormationHandoff = {
+    Belongs = _FormationHandoff.Belongs,
+    ResumeTransfer = _FormationHandoff.ResumeTransfer,
     Ready = function() return true end,
     CanCancel = function() return true end,
     Close = function() closes = closes + 1; return true end,

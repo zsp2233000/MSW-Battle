@@ -32,8 +32,9 @@ local function fixture()
         ActiveFormation = function(_, userId) return { profile = userId, units = {{ monsterId = "tank" }}, slotId = 1, count = 1, revision = 1 } end,
         ExportConfirmed = function() return { coordinateSchema = 2, confirmedRaw = "", saved = "{}", editSlot = 1 } end,
         ImportConfirmed = function() return true end }
-    _MonsterLevelStorage = { Read = function(_, _, complete) complete(0, { monsters = { tank = { level = 3 } } }) end }
-    _FormationStorage = { Read = function(_, profile, key, complete) complete(0, key, h.raw[profile]) end,
+    _PlayerSkillLoadout = { IsBusyForUser = function() return false end, SealWithRuntime = function() return { bytes = ",,,", current = function() return true end } end }
+    _MonsterLevelStorage = { Read = function(_, _, complete) complete("OK", { monsters = { tank = { level = 3 } } }) end }
+    _FormationStorage = documentFixture { Read = function(_, profile, key, complete) complete(0, key, h.raw[profile]) end,
         Write = function(_, profile, _, expected, nextRaw, complete)
             assert(expected == (h.raw[profile] or ""), "CAS based on the observed bytes")
             table.insert(h.writes, copy(documents[tonumber(nextRaw)]))
@@ -43,11 +44,11 @@ local function fixture()
             complete(code)
         end }
     _FactionWarGuard = { WaitSeconds = 10, RetrySeconds = 1, Rosters = { gushan = {} }, Profile = function() return "guard:gushan" end }
-    _FactionWarAttack = { Snapshot = function() return {} end, Stamped = function(_, m) return m end }
-    _FactionWarLanding = { LoginReadySeconds = 1,
+    _FactionWarAttack = { IsResolving = function() return false end, Snapshot = function() return {} end, Stamped = function(_, m) return m end }
+    _FactionWarLanding = { IsJudging = function() return false end, LoginReadySeconds = 1,
         WaitWhile = function(_, blocked) return not blocked() end,
         Judge = function(_, userId, plan) h.land = { userId, plan } end }
-    _FactionWar = { IsTown = function() return true end }
+    _FactionWar = { TravelPending = function() return false end, IsTown = function() return true end }
     _AbsentResult = { Standing = function() return "" end }
     _TestBattleService = { ConsumeLobbyReturn = function() return false end }
     local flow = setmetatable({ _T = {} }, { __index = _MatchFlow })

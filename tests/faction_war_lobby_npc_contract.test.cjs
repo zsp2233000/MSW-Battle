@@ -55,5 +55,6 @@ test('the GM and monster dex entries follow the lobby screen, so they appear on 
 test('travel from a town stays behind the same engaged lock as from the lobby', () => {
   const travel = body(source('RootDesk/MyDesk/Formations/FormationService.mlua'), 'RequestTravel');
   assert.doesNotMatch(travel, /_FactionWar:IsTown/, 'a town player may travel to the editor');
-  assert.match(travel, /_FormationHandoff:IsLockedForUser\(senderUserId\)/, 'a queued or matched player still cannot travel');
+  assert.match(travel, /_StandbyGuard:BlockedBy\(senderUserId, "TRAVEL"/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_FormationHandoff:IsLockedForUser\(userId\)/, 'a queued or matched player still cannot travel');
 });

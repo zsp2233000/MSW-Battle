@@ -54,10 +54,12 @@ test('old POC lobby entry is removed and RequestTravel rejects testbattle and in
   const fService = read('RootDesk/MyDesk/Formations/FormationService.mlua');
   const travel = body(fService, 'RequestTravel');
   assert.match(travel, /destination ~= "formationlobby" and destination ~= "formationsim"/);
-  assert.match(travel, /_RoomService:IsInstanceRoom\(\)/);
+  assert.match(travel, /_StandbyGuard:BlockedBy\(senderUserId, "TRAVEL"/);
+  assert.match(body(read('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_RoomService:IsInstanceRoom\(\)/);
   assert.match(travel, /player\.CurrentMapName == "testbattle"/);
 
-  assert.match(body(fService, 'GetCatalog'), /\/maps\/testbattle/);
+  assert.match(body(fService, 'GetCatalog'), /self:ResolveCatalog\(false\)/);
+  assert.match(body(fService, 'ResolveCatalog'), /\/maps\/testbattle/);
   assert.match(body(read('RootDesk/MyDesk/Formations/FormationMapLayout.mlua'), 'ReferenceTiles'), /\/maps\/testbattle/);
   assert.match(body(read('RootDesk/MyDesk/Combat/BattleSession.mlua'), 'InitializeTestBattle'), /SessionGeneration/);
 });
@@ -68,31 +70,34 @@ test('TestBattleService enforces server GM identity, standby state, room isolati
   assert.doesNotMatch(src, /IsMakerPlay|IsMakerEdit|IsPublishedPlay/);
   assert.doesNotMatch(src, /_DataStorageService|_FormationStorage|_MonsterLevelStorage|_FormationHandoff:Reserve|_FormationHandoff:Commit|_MatchFlow:Queue/);
 
-  const validate = body(src, 'ValidateEnter');
-  assert.match(validate, /_GMCommandService:IsGM\(profile\)/);
+  const standby = read('RootDesk/MyDesk/Formations/StandbyGuard.mlua');
+  const validate = ['CheckGM','TravelBlock','BlockedBy'].map(name => body(standby, name)).join('\n');
+  assert.match(body(standby, 'RunGM'), /self:CheckGM[^]*perform\(lease\)/);
+  assert.match(validate, /_GMCommandService:IsGM\(profile or ""\)/);
   for (const guard of [
     '_RoomService:IsInstanceRoom\\(\\)',
     '"formationsim"',
     '"matchprobe"',
-    'self\\.TestBattleMapName',
-    'self\\.LobbyMapName',
-    '_FactionWar:IsTown\\(mapName\\)',
+    '"testbattle"',
+    '"formationlobby"',
+    '_FactionWar:IsTown\\(origin\\)',
     '_MatchFlow:IsOffline\\(userId\\)',
     '_MatchFlow:IsBusyForUser\\(userId\\)',
     '_FormationHandoff:IsLockedForUser\\(userId\\)',
-    '_FactionWarAttack:IsEngaged\\(userId\\)',
+    '_FactionWarAttack:IsResolving\\(userId\\)',
     '_FactionWarLanding:IsJudging\\(userId\\)',
-    '_FormationService:GetSession\\(userId\\)',
+    '_FormationService:StandbyBusy\\(userId',
     '_PlayerSkillLoadout:IsBusyForUser\\(userId\\)',
   ]) {
     assert.match(validate, new RegExp(guard), `ValidateEnter checks ${guard}`);
   }
 
-  const enter = body(src, 'RequestEnterTestBattle');
+  const enter = body(src, 'RequestEnterTestBattle') + body(src, 'EnterRoom');
+  assert.match(enter, /_StandbyGuard:RunGM[^]*self:EnterRoom[^]*local function recheck[^]*:CheckGM[^]*seal.current/);
   assert.match(enter, /local userId = senderUserId/);
   assert.match(enter, /_RoomService:CreateInstanceRoom\(roomKey/);
   const createPos = enter.indexOf('CreateInstanceRoom(');
-  const recheckPos = enter.indexOf('self:ValidateEnter(userId)', createPos);
+  const recheckPos = enter.indexOf('blocked = recheck()', createPos);
   const movePos = enter.indexOf('room:MoveUser(', createPos);
   assert.ok(createPos > 0 && recheckPos > createPos && movePos > recheckPos, 're-checks standby state before MoveUser');
   assert.match(body(src, 'ReadSharedVariable'), /_RoomService:GetSharedMemory/);

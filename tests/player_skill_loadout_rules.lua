@@ -26,7 +26,7 @@ local saved, reads, writes, pending = {}, 0, 0, nil
 local readError, writeError = 0, 0
 local mayCommit, lateCommit = false, nil
 log_warning = function() end
-_FormationStorage = {
+_FormationStorage = documentFixture {
     Read = function(_, profile, key, complete)
         reads = reads + 1
         local raw = saved[profile]
@@ -103,7 +103,7 @@ assert(open('alice', 1).slots == 'fixture_fifth,skill_point_stun,skill_point_kno
 writeError = 1000005
 drop('alice', 2, 'fixture_fifth', 0)
 finish()
-assert(inbox.alice.slots == nil and not inbox.alice.reload and not inbox.alice.unconfirmed and string.find(inbox.alice.message, '1000005'))
+assert(inbox.alice.slots == nil and not inbox.alice.reload and not inbox.alice.unconfirmed and string.find(inbox.alice.message, 'CREDIT'))
 writeError = 0
 assert(open('alice', 3).slots == 'fixture_fifth,skill_point_stun,skill_point_knockback,skill_point_damage', '1000005 imposes no room-wide cooldown')
 local shipped = { rows[1], rows[2], rows[3], rows[4] }
@@ -135,6 +135,7 @@ saved.B = 'bad payload'
 assert(open('bob', 5).slots == nil, 'corrupt save does not become defaults')
 
 -- Drive gestures through the client, observe rendered slots and an isolated profile on reopen.
+_MatchFlowInput = { AllowsFormationActions = function() return true end }
 local ui = _PlayerSkillManagement
 local nodes = {}
 local function node(path, x)
@@ -173,13 +174,21 @@ loadout.ReceiveDrop = function(_, seq, ok, slots, message, reload, unconfirmed)
 end
 local realRequestState = loadout.RequestState
 loadout.RequestState = function(self) return realRequestState(self) end
-loadout.ReceiveState = function(_, state) ui:ReceiveServerState(state) end
+loadout.ReceiveState = function(_, state) _PlayerSkillManagementState:ReceiveServerState(state) end
 local function gesture(from, to)
     ui:Grab(1, Vector2(from, 0))
     ui:Release(1, Vector2(to or from, 0))
 end
 local function rendered(slot) return nodes['Window/Slot' .. slot .. '/Name'].TextGUIRendererComponent.Text end
-local function ghost() return nodes.Ghost.Enable and nodes['Ghost/Name'].TextGUIRendererComponent.Text or nil end
+local function ghost()
+    if not nodes.Ghost.Enable then return nil end
+    local held = _PlayerSkillManagementState:Held()
+    local row = assert(ui._T.byId[held])
+    local icon = nodes['Ghost/Icon']
+    assert(icon.Enable and icon.SpriteGUIRendererComponent.ImageRUID == (row.icon ~= '' and row.icon or ui.DefaultIconRUID),
+        'the ghost displays the held skill icon')
+    return row.name
+end
 ui:Open()
 local names = { rendered(1), rendered(2), rendered(3), rendered(4) }
 local before = writes
@@ -200,7 +209,7 @@ writeError = 1000005
 finish()
 writeError = 0
 assert(rendered(1) == '空鍵位' and rendered(2) == names[1] and rendered(3) == names[3] and ghost() == nil)
-assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, '1000005'))
+assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, 'CREDIT'))
 assert(pending == nil and writes == before + 2, 'a failed save discards dependent moves')
 gesture(20, 30)
 ui:HandleKey({ key = KeyboardKey.Mouse1 })
@@ -251,7 +260,7 @@ local beforeReads = writes
 assert(not loadout:IsBusyForUser('alice') and not loadout:IsBusyForUser('nobody'))
 local cSlots = assert(readConfirmed('C'))
 assert(table.concat(cSlots, ',') == default and writes == beforeReads, 'missing key reads defaults without writing')
-saved.C = _SkillWireCodec:EncodeLoadout({ '', '', '', '' })
+saved.C = _PlayerSkillLoadout:EncodeLoadout({ '', '', '', '' })
 assert(table.concat(assert(readConfirmed('C')), ',') == ',,,' and writes == beforeReads, 'all-empty save reads empty without fallback')
 readError = 1000004
 assert(readConfirmed('C') == nil and confirmErr ~= '' and confirmErr ~= nil, 'failed read refuses defaults')
@@ -263,26 +272,26 @@ local retiredRead = assert(readConfirmed('C'))
 assert(table.concat(retiredRead, ',') == 'retired_skill,,skill_point_stun,' and saved.C == '1\tretired_skill\t\tskill_point_stun\t' and writes == beforeReads, 'retired skill is left untouched in storage')
 
 ui:Open()
-assert(not loadout:IsBusyForUser('alice') and ui:MatchBlockState() == '')
+assert(not loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "")
 gesture(10, 30)
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'SAVING', 'in-flight lobby save reports busy')
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_PENDING", 'in-flight lobby save reports busy')
 finish()
-assert(not loadout:IsBusyForUser('alice') and ui:MatchBlockState() == '', 'confirmed save clears busy state')
+assert(not loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "", 'confirmed save clears busy state')
 local lateName = rendered(3)
 writeError, mayCommit = 1000004, true
 gesture(30, 40)
 finish()
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'native timeout remains unconfirmed')
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED", 'native timeout remains unconfirmed')
 assert(readConfirmed('A') == nil, 'entry cannot snapshot an uncertain profile')
 writeError, mayCommit, readError = 0, false, 1000004
 ui:Load()
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'failed reload does not release the gate')
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED", 'failed reload does not release the gate')
 readError = 0
 ui:Load()
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'reading the old bytes does not rule out a late write')
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED", 'reading the old bytes does not rule out a late write')
 assert(lateCommit); lateCommit(); lateCommit = nil
 ui:Load()
-assert(not loadout:IsBusyForUser('alice') and ui:MatchBlockState() == '', 'reading the exact late commit unblocks entry')
+assert(not loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "", 'reading the exact late commit unblocks entry')
 assert(rendered(4) == lateName, 'the editor is loaded from the newly confirmed write')
 
 -- A 1000004 (mayCommit=true) whose write never commits expires after the confirm window rather than locking forever.
@@ -290,23 +299,23 @@ writeError, mayCommit = 1000004, true
 gesture(40, 20)
 finish()
 writeError, mayCommit, lateCommit = 0, false, nil
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'uncertain write blocks inside confirm window')
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED", 'uncertain write blocks inside confirm window')
 ui:Load()
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED', 'early reload stays blocked inside confirm window')
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED", 'early reload stays blocked inside confirm window')
 _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + loadout.UnconfirmedConfirmWindowSeconds + 1
 assert(not loadout:IsBusyForUser('alice'), 'expired unconfirmed guard releases server lockout cleanly')
 ui:Load()
-assert(ui:MatchBlockState() == '' and not ui._T.needsReload and not ui._T.unconfirmedSave,
+assert(_PlayerSkillManagementState:Readiness().code == "" and not _PlayerSkillManagementState:Editor().reload and not _PlayerSkillManagementState:Editor().unconfirmed,
     'reload after confirm window recovers durable bytes without permanent lockout')
 
 -- Catalog mismatch prompts Retry without setting unconfirmedSave on client.
 assert(catalog:LoadFrom(dataset(SHIPPED.columns, shipped)))
 gesture(20, 40)
-assert(lastDropReply.reload and not lastDropReply.unconfirmed and ui._T.needsReload and ui:MatchBlockState() == '',
+assert(lastDropReply.reload and not lastDropReply.unconfirmed and _PlayerSkillManagementState:Editor().reload and _PlayerSkillManagementState:Readiness().code == "",
     'catalog mismatch shows Retry without falsely blocking client queueing')
 assert(catalog:LoadFrom(dataset(SHIPPED.columns, rows)))
 ui:Load()
-assert(ui:MatchBlockState() == '' and not ui._T.needsReload, 'reloading updated catalog clears Retry cleanly')
+assert(_PlayerSkillManagementState:Readiness().code == "" and not _PlayerSkillManagementState:Editor().reload, 'reloading updated catalog clears Retry cleanly')
 
 -- Queue/battle lock disables editing UI and rejects RequestDrop on server, then re-enables clean edits on unlock.
 local matchLocked = true
@@ -321,8 +330,8 @@ ui:Open()
 assert(not ui.overlay.Enable, 'cannot open skill management while queued or in battle')
 local writesBeforeLockedDrop = writes
 senderUserId = 'alice'
-ui._T.sequence = ui._T.sequence + 1
-loadout:RequestDrop(ui._T.sequence, ui._T.expectedPredecessor, ui._T.afterRollback == true, 'skill_field_damage', 2)
+_PlayerSkillManagementState:Editor().sequence = _PlayerSkillManagementState:Editor().sequence + 1
+loadout:RequestDrop(_PlayerSkillManagementState:Editor().sequence, _PlayerSkillManagementState:Editor().predecessor, _PlayerSkillManagementState:Editor().rollback == true, 'skill_field_damage', 2)
 assert(writes == writesBeforeLockedDrop and not lastDropReply.ok and not lastDropReply.reload and not lastDropReply.unconfirmed
     and string.find(lastDropReply.message, '配對', 1, true), 'server rejects RequestDrop while queued')
 matchLocked = false
@@ -336,7 +345,7 @@ _MatchFlow.IsBusyForUser = function() return serverLocked end
 _FormationHandoff.IsLocked = function() return serverLocked end
 _FormationHandoff.IsLockedForUser = function() return serverLocked end
 gesture(20, 40)
-assert(not lastDropReply.ok and not lastDropReply.reload and ui._T.afterRollback == true)
+assert(not lastDropReply.ok and not lastDropReply.reload and _PlayerSkillManagementState:Editor().rollback == true)
 serverLocked = false
 gesture(20, 40)
 finish()
@@ -345,19 +354,19 @@ assert(rendered(4) == names[1] and rendered(2) == '空鍵位', 'locked drop reje
 -- Server MATCH_LOCKED during pipelined S1 (busy) + S2 (queued) replies cleanly to S2 and keeps client/server predecessors aligned.
 ui:CancelPlacement()
 ui:Open()
-assert(not ui._T.needsReload and ui:MatchBlockState() == '')
+assert(not _PlayerSkillManagementState:Editor().reload and _PlayerSkillManagementState:Readiness().code == "")
 gesture(40, 20) -- S1 queued & in-flight on server (moves names[1] from occupied Slot 4 to empty Slot 2)
 gesture(20, 10) -- S2 queued behind S1 (moves preview Slot 2 to empty Slot 1)
-assert(#loadout._T.sessions.alice.saves == 2 and #ui._T.saves == 2, 'S1 in-flight and S2 queued before MATCH_LOCKED')
+assert(#loadout._T.sessions.alice.saves == 2 and #_PlayerSkillManagementState:Editor().saves == 2, 'S1 in-flight and S2 queued before MATCH_LOCKED')
 serverLocked = true
 gesture(10, 30) -- S3 races ahead of client lock and hits MATCH_LOCKED on server with S2 still queued
 finish() -- S1 commits cleanly; S2 rollback reply follows immediately
-assert(ui._T.pending == nil and #(ui._T.saves or {}) == 0 and ui._T.afterRollback == true,
+assert(_PlayerSkillManagementState:Editor().preview == nil and #(_PlayerSkillManagementState:Editor().saves or {}) == 0 and _PlayerSkillManagementState:Editor().rollback == true,
     'S2 is never orphaned on MATCH_LOCKED and client releases SAVE lock cleanly after S1')
 serverLocked = false
 gesture(20, 40) -- S1 committed Slot 2 = names[1]; move Slot 2 -> empty Slot 4 succeeds without reload
 finish()
-assert(lastDropReply.ok and not ui._T.needsReload, 'unlocked edit after pipelined MATCH_LOCKED continues without reload mismatch')
+assert(lastDropReply.ok and not _PlayerSkillManagementState:Editor().reload, 'unlocked edit after pipelined MATCH_LOCKED continues without reload mismatch')
 
 -- A definite rejection off-map is processed, not dropped, and is shown when reopening.
 local previous = table.concat(assert(readConfirmed('A')), ',')
@@ -367,14 +376,14 @@ gesture(40, 20)
 ui:Close()
 a.CurrentMapName = 'formationsim'
 ui:OnUpdate(0)
-assert(ui:MatchBlockState() == 'SAVING', 'the closed editor retains the save in the formation editor')
+assert(_PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_PENDING", 'the closed editor retains the save in the formation editor')
 finish()
 writeError = 0
-assert(ui:MatchBlockState() == '', 'definite rejection releases the pending state')
+assert(_PlayerSkillManagementState:Readiness().code == "", 'definite rejection releases the pending state')
 a.CurrentMapName = 'formationlobby'
 ui:OnUpdate(0)
 ui:Open()
-assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, '儲存技能配置失敗（1000005）', 1, true), 'reopen shows the off-map rejection')
+assert(string.find(nodes['Window/Status'].TextGUIRendererComponent.Text, '無法更新技能配置（CREDIT）', 1, true), 'reopen shows the off-map rejection')
 assert(rendered(4) == names[1], 'failed reload still displays the last confirmed placement')
 ui:Load()
 assert(table.concat(assert(readConfirmed('A')), ',') == previous and rendered(4) == names[1], 'successful reload agrees with the rolled-back display')
@@ -387,12 +396,12 @@ writeError, mayCommit = 1000004, true
 ui:Open()
 finish()
 writeError, mayCommit, lateCommit = 0, false, nil
-assert(loadout:IsBusyForUser('alice') and ui:MatchBlockState() == 'UNCONFIRMED',
+assert(loadout:IsBusyForUser('alice') and _PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED",
     'retired-skill cleanup timeout in RequestOpen syncs UNCONFIRMED to client immediately')
 _UtilLogic.ServerElapsedSeconds = _UtilLogic.ServerElapsedSeconds + loadout.UnconfirmedConfirmWindowSeconds + 1
 ui:Load()
 finish()
-assert(ui:MatchBlockState() == '' and not loadout:IsBusyForUser('alice'),
+assert(_PlayerSkillManagementState:Readiness().code == "" and not loadout:IsBusyForUser('alice'),
     'expired retired-skill cleanup timeout reloads cleanly')
 
 _MatchFlowInput, _MatchFlow, _FormationHandoff = nil, nil, nil

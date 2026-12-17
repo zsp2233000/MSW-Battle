@@ -21,4 +21,5 @@ const townDocument = readFileSync(join(__dirname, '../RootDesk/MyDesk/Formations
     `function townDoc:${name}(${params.replace(/\b\w+ (\w+)/g, '$1')})`)
   .replace(/\nend\s*$/, '\n_FactionWarTownDocument = townDoc');
 const rules = readFileSync(join(__dirname, 'absent_result_rules.lua'), 'utf8');
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()\nlog = print\nlog_error = print\n${townDocument}\n${logic}\ndo\n${rules}\nend\nend, function(message) return debug.traceback(message) end)\nif not ok then io.stderr:write(failure .. "\\n") os.exit(1) end\n`);

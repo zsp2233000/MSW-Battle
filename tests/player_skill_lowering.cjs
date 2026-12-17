@@ -38,4 +38,4 @@ end, debug.traceback)
 if not ok then io.stderr:write(failure, "\\n"); os.exit(1) end\n`;
 }
 
-module.exports = { chunk };
+module.exports = { chunk, load };

@@ -10,6 +10,7 @@ const load = (name) => read(`../RootDesk/MyDesk/Matchmaking/${name}.mlua`)
   .replace(/^    (?:method \w+|handler) (\w+)\(([^)]*)\)$/gm, (_, method, params) =>
     `function _${name.split('/').at(-1)}:${method}(${params.replace(/\b\w+ (\w+)/g, '$1')})`)
   .replace(/\nend\s*$/, '\n');
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()\n${participantSideLua()}\n${load('MatchFlowState')}
 ${load('MatchRuntime')}
 ${load('MatchQueueLocal')}

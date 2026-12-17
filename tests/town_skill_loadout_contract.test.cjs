@@ -155,9 +155,9 @@ test('#157 lobby and town share PlayerSkillLoadout storage, catalog, UI, and mut
   const warUi = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');
   const warTeam = read('RootDesk/MyDesk/Formations/FactionWarTeam.mlua');
   const warMap = read('RootDesk/MyDesk/Formations/FactionWarMapUI.mlua');
-  assert.match(warUi, /_PlayerSkillManagement:IsOpen\(\)/, 'FactionWarUI hides HUD/Siege while SkillManagement is open');
-  assert.match(warTeam, /_PlayerSkillManagement:IsOpen\(\)/, 'FactionWarTeam hides TeamButton while SkillManagement is open');
-  assert.match(warMap, /_PlayerSkillManagement:IsOpen\(\)/, 'FactionWarMapUI blocks Open while SkillManagement is open');
+  assert.match(warUi, /self:SiegeActive\(map, snapshot\) and _OverlayCoordinator:HudVisible\(\)/, 'FactionWarUI hides HUD/Siege while SkillManagement is open');
+  assert.match(warTeam, /_OverlayCoordinator:CanOpen\("TEAM"\)/, 'FactionWarTeam hides TeamButton while SkillManagement is open');
+  assert.match(warMap, /_OverlayCoordinator:CanOpen\("MAP"\)/, 'FactionWarMapUI blocks Open while SkillManagement is open');
 });
 
 test('#157 faction war confirmation and attack queue enforce the same skill readiness gate without adding unrelated war rules', () => {
@@ -167,14 +167,15 @@ test('#157 faction war confirmation and attack queue enforce the same skill read
   const flow = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
   const handoff = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
 
-  assert.match(body(attack, 'AttackFor'), /_PlayerSkillLoadout:IsBusyForUser\(userId\)/, 'AttackFor blocks busy/unconfirmed skill loadout before queueing');
+  assert.match(body(attack, 'AttackFor'), /_StandbyGuard:BlockedBy\(userId, "ATTACK"[^]*_StandbyGuard:BlockedBy\(userId, "ATTACK"/);
+  assert.match(body(read('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_PlayerSkillLoadout:IsBusyForUser\(userId\)/, 'AttackFor blocks busy/unconfirmed skill loadout before queueing');
   assert.match(body(attack, 'AttackFor'), /"SKILL_LOADOUT_PENDING"/);
   assert.match(body(mapSession, 'AttackReply'), /SKILL_LOADOUT_PENDING/);
   assert.match(body(mapSession, 'Selection'), /SKILL_LOADOUT_PENDING/);
-  assert.match(body(mapUi, 'ConfirmAttack'), /SkillBlockState\(\)/);
+  assert.match(body(mapUi, 'ConfirmAttack'), /_PlayerSkillManagementState:Readiness\(\)[^]*if skills.blocked then/);
   assert.match(body(mapUi, 'RenderConfirm'), /confirm\.blocked/);
   assert.match(body(flow, 'QueueForWar'), /self:QueueTicket\(userId, \{ origin = origin, target = target \}\)/);
-  assert.match(body(handoff, 'Reserve'), /_PlayerSkillLoadout:ReadConfirmed\(/);
+  assert.match(body(handoff, 'Reserve'), /_PlayerSkillLoadout:SealWithRuntime\(/);
 });
 
 test('#157 guard battles disallow player skills for guards and preserve absent humans sealed ticket loadouts for late arrival', () => {

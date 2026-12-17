@@ -8,7 +8,7 @@ const flow = () => source('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
 const battle = () => source('RootDesk/MyDesk/Combat/BattleSession.mlua');
 
 test('#121: a side that arrives after the fight began is let in, unless it stopped the entry or the room is gone', () => {
-  const recover = body(flow(), 'Recover');
+  const recover = body(flow(), 'RecoverAdmission');
   assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), self:Runtime\(\):Now\(\)\) and not self:LateEntryOpen\(userId, phase\)/,
     'an expired entry time or a failed move must not stop the walk-in while the room lives');
   const open = body(flow(), 'LateEntryOpen');
@@ -29,7 +29,7 @@ test('#121: a move that failed is tried again a few times by itself, until Stop 
   assert.match(retry, /tries\.count >= self\.LateEntryRetries then return end/, 'a bounded number of times');
   assert.match(retry, /self\.LateEntryRetrySeconds/, 'spaced by a configured time');
   assert.match(retry, /current == nil or current\.handoff\.data == nil or current\.handoff\.data\.attempt ~= attempt or current\.entryFailed == true then return end/, 'a retry that fires after the ticket ended does nothing');
-  assert.match(body(flow(), 'Recover'), /self:RetryLateEntry\(userId, phase\)/);
+  assert.match(body(flow(), 'Recover'), /self:RetryLateEntry\(userId, nextStep\.phase\)/);
   assert.match(body(flow(), 'Depart'), /self:CancelPlayerTimers\(userId\)/, 'a departed player\'s retry is cleared');
   assert.match(body(flow(), 'OnEndPlay'), /for userId in pairs\(self\._T\.players or \{\}\) do self:CancelPlayerTimers\(userId\) end/, 'and so is every retry of a closing room');
 });

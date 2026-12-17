@@ -9,6 +9,9 @@ local STEP = "SERVER_GEOMETRY"
 local CONFIRM_X, CONFIRM_Y = 2, 0.5 -- CLIENT_CONFIRM: the point as this viewer sees it
 local tag = "[VRF][Knock140] "
 local map = _EntityService:GetEntityByPath("/maps/template")
+if STEP:sub(1, 6) == "SERVER" and isvalid(map) and not isvalid(map:GetComponent("script.PlayerSkillCaster")) then
+    map:AddComponent("script.PlayerSkillCaster")
+end
 local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
 
 if STEP == "CLIENT_SETUP" or STEP == "CLIENT_CLEANUP" then
@@ -16,6 +19,7 @@ if STEP == "CLIENT_SETUP" or STEP == "CLIENT_CLEANUP" then
         and _UserService.LocalPlayer.CurrentMap == map, "run in the template client")
     -- This authored mode flag does not sync; only the probe uses template as a matched battlefield.
     session.RequireMatchedFormations = STEP == "CLIENT_SETUP"
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
     log(tag .. STEP .. " PASS")
     return
 end
@@ -89,10 +93,13 @@ local function prepare(players, enemies, side, key)
     ownsClock, ownsScene = true, true
     assert(session:PrepareBattleForTest(players, enemies), "cannot prepare the scene")
     session.RequireMatchedFormations = true
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
     session.MatchKey = key
     if side == "HOME" then session.HomeProfile, session.AwayProfile = profile, key .. "-away"
     else session.HomeProfile, session.AwayProfile = key .. "-home", profile end
-    assert(session:LoadPlayerSkills() and session:TryStartBattle(), "cannot start the battle")
+    assert(session:LoadPlayerSkills()
+        and session._T.skillCaster:BindSide("PLAYER", session.HomeProfile, nil)
+        and session._T.skillCaster:BindSide("ENEMY", session.AwayProfile, nil) and session:TryStartBattle(), "cannot start the battle")
     session:EndManualSimulation()
     ownsClock = false
 end
@@ -104,7 +111,7 @@ local function raiseWall(cellX, cellY)
     local groundName = ground.Name
     tiles:SetTile(wall.Name, cellX, cellY)
     restoreTile = function() tiles:SetTile(groundName, cellX, cellY) end
-    assert(session:CheckSkillPoint(cellX + 0.5, cellY + 0.5) == "BLOCKED", "the raised cell is an obstacle to the field's own rule")
+    assert(session.Entity:GetComponent("script.PlayerSkillCaster"):CheckSkillPoint(cellX + 0.5, cellY + 0.5) == "BLOCKED", "the raised cell is an obstacle to the field's own rule")
 end
 -- Wait for the cast to land on every watched unit, then for the push to play out; the start and end of every named unit.
 local function land(watched, names, hint, onFrame)
@@ -209,13 +216,13 @@ local ok, detail = pcall(function()
         -- An obstacle between the centre and an enemy in the circle shields it from nothing; its own way out is free.
         prepare({ row("KAnchor", -6, -3, quiet(1000)) }, { row("KBeyond", 4.05, 0.5) }, "HOME", "knock-140-between")
         raiseWall(3, 0)
-        assert(session:CheckSkillPoint(2.9, 0.5) == "", "the centre is open ground beside the obstacle")
+        assert(session.Entity:GetComponent("script.PlayerSkillCaster"):CheckSkillPoint(2.9, 0.5) == "", "the centre is open ground beside the obstacle")
         local r = land({ "KBeyond" }, { "KBeyond" }, "press 3 and click the field at 2.9,0.5 (the cell x 3..4, y 0..1 is a wall now)")
         pushed(r, "KBeyond", 0.8, 0, 0.05, "struck through the obstacle and pushed the whole way out")
         hold({ "KBeyond" })
     elseif STEP == "SERVER_EDGE" then
         -- By the corner of the ground (the wall column x 9, the wall row y 5): the circle reaches over both walls from a legal centre; nobody goes into a wall.
-        assert(session:CheckSkillPoint(8.3, 4.3) == "", "a centre by the corner is legal")
+        assert(session.Entity:GetComponent("script.PlayerSkillCaster"):CheckSkillPoint(8.3, 4.3) == "", "a centre by the corner is legal")
         local names = { "KSide", "KTop", "KCorner" }
         prepare({ row("KAnchor", -6, -3, quiet(1000)) }, { row("KSide", 8.8, 4.3), row("KTop", 8.3, 4.8), row("KCorner", 8.7, 4.7) }, "HOME", "knock-140-edge")
         local r = land(names, names, "press 3 and click the field at 8.3,4.3")
@@ -255,6 +262,7 @@ if ownsClock then session:EndManualSimulation() end
 if ownsScene then
     session.Phase = "DEPLOYMENT" -- Leave BATTLE before removing both sides, so no draw can settle.
     session.RequireMatchedFormations = false
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
     session.MatchKey, session.HomeProfile, session.AwayProfile = saved.key, saved.home, saved.away
     session:ResetRosterState()
 end

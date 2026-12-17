@@ -136,6 +136,7 @@ local function newWarHarness()
         PB = { { monsterId = "monster_tank", x = -3.25, y = -1.25 } },
     }
     _FormationService = {
+        StandbyBusy = function() return false end,
         SaveTimeoutSeconds = 2,
         GetCatalog = function() return monsterCatalog end,
         ProfileOwnedBy = function(_, uid, profile) return users[uid] ~= nil and users[uid].PlayerComponent.ProfileCode == profile end,
@@ -154,7 +155,7 @@ local function newWarHarness()
     _FormationSchema.ValidateDocument = function(_, d) return d end
     _FormationSchema.ValidateUnits = function(_, u) return u end
     local skillStorageKey = _PlayerSkillLoadout.StorageKey
-    _FormationStorage = {
+    _FormationStorage = documentFixture {
         Read = function(_, profile, key, complete)
             if key == skillStorageKey then
                 local raw = h.skillSaves[profile]
@@ -182,14 +183,14 @@ local function newWarHarness()
     }
     _MonsterLevelStorage = {
         Read = function(_, _, complete)
-            complete(h.levelError, { monsters = { monster_tank = { level = 2 } } })
+            complete(_DocumentCodes:Status(h.levelError), { monsters = { monster_tank = { level = 2 } } })
         end,
     }
 
     _FactionWarTownDocument._T = {}
     _FactionWarTownDocument.Read = function(_, done) done(h.townBoard) end
     _FactionWar._T = {}
-    _FactionWarLanding = { LoginReadySeconds = 1, WaitWhile = function() return true end, Judge = function() end, ReadBoard = function() return h.townBoard end }
+    _FactionWarLanding = { IsJudging = function() return false end, LoginReadySeconds = 1, WaitWhile = function() return true end, Judge = function() end, ReadBoard = function() return h.townBoard end }
     _FactionWarUI = {
         AllyTownColor = Color(0.27, 0.5, 0.88, 1),
         EnemyTownColor = Color(0.84, 0.29, 0.24, 1),
@@ -208,7 +209,7 @@ local function newWarHarness()
 
     catalog:OnInitialize()
     assert(catalog:LoadFrom(dataset(SHIPPED.columns, skillRows)), catalog.ErrorMessage)
-    _PlayerSkillLoadout._T = {}
+    _PlayerSkillLoadout:OnBeginPlay()
     _FormationHandoff:OnBeginPlay()
     _MatchQueueLocal:OnBeginPlay()
     _MatchFlow:OnBeginPlay()
@@ -323,6 +324,8 @@ local function newWarHarness()
     _PlayerSkillManagement.overlay = skillNodes.Overlay
     _PlayerSkillManagement.openButton = mkNode("OpenSkillBtn")
     _PlayerSkillManagement.townButton = mkNode("TownSkillBtn")
+    _PlayerSkillManagementState:Reset()
+    _OverlayCoordinator._T.layers = {}
     _PlayerSkillManagement:OnBeginPlay()
 
     _MatchFlowInput.root = mkNode("MatchRoot")
@@ -339,7 +342,7 @@ local function newWarHarness()
     function _PlayerSkillLoadout:RequestState() senderUserId = h.localUser; return ORIG.RequestState(self) end
     _PlayerSkillLoadout.ReceiveOpen = function(_, seq, ok, slots, defs, msg, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveOpen(seq, ok, slots, defs, msg) end end
     _PlayerSkillLoadout.ReceiveDrop = function(_, seq, ok, slots, msg, reload, unconfirmed, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveDrop(seq, ok, slots, msg, reload, unconfirmed) end end
-    _PlayerSkillLoadout.ReceiveState = function(_, state, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveServerState(state) end end
+    _PlayerSkillLoadout.ReceiveState = function(_, state, uid) if uid == h.localUser then _PlayerSkillManagementState:ReceiveServerState(state) end end
 
     function _FactionWarAttack:RequestSelect() senderUserId = h.localUser; return ORIG.RequestSelect(self) end
     function _FactionWarAttack:RequestAttack(target) senderUserId = h.localUser; return ORIG.RequestAttack(self, target) end
@@ -370,7 +373,7 @@ do
     _PlayerSkillManagement:Grab(1, Vector2(10, 0))
     _PlayerSkillManagement:Release(1, Vector2(30, 0))
     _PlayerSkillManagement:Close()
-    check(_PlayerSkillManagement:MatchBlockState() == "SAVING", "saving state observed in town")
+    check(_PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_PENDING", "saving state observed in town")
 
     -- Clicking WarNpc still opens target selection normally, then picking target disables Yes / explains skill saving.
     _FactionWarAttack:RequestSelect()
@@ -399,7 +402,7 @@ do
     _FactionWarMapUI:Close()
     _PlayerSkillManagement:Open()
     _PlayerSkillManagement:Close()
-    check(_PlayerSkillManagement:MatchBlockState() == "", "reopening in town clears UNCONFIRMED state")
+    check(_PlayerSkillManagementState:Readiness().code == "", "reopening in town clears UNCONFIRMED state")
 
     -- Storage read error during war queue also fails closed.
     h.readSkillError = 1000004
@@ -416,7 +419,7 @@ end
 -- Slice 2.2: Confirmed war queue locks immutable loadout across waiting, Renew, cancel+requeue, and 10s GuardFire -> Seal -> Commit.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
     _FactionWarAttack:RequestSelect()
     _FactionWarMapUI:Pick("gushan")
     _FactionWarMapUI:ConfirmAttack()
@@ -431,7 +434,7 @@ do
     check(h.pendingSkillWrite == nil, "server rejects skill drop while queued in town")
 
     -- Direct storage edits while waiting cannot mutate ticket loadout across Renew.
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_stun" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "", "skill_point_stun" })
     local phaseA = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:ResumeRenew("alice", phaseA, phaseA.handoff.data.requestId)
     check(table.concat(_FormationHandoff:SkillLoadout(t1), ",") == "skill_point_damage,,fixture_fifth,", "war ticket retains original loadout across Renew")
@@ -447,7 +450,7 @@ do
     check(t2 ~= t1 and table.concat(_FormationHandoff:SkillLoadout(t2), ",") == "skill_field_damage,,,skill_point_stun", "re-queue captures updated loadout")
 
     -- Fire the active guard timer -> seals and enters guard room retaining PA's locked loadout.
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_knockback", "", "", "" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_knockback", "", "", "" })
     local guardTimer = _MatchFlow:PlayerFlow("alice").timers.guard.id
     guardTimer.fn()
     check(_MatchFlow:IsGuard(_MatchFlow:PlayerFlow("alice").phase) and _MatchFlow:StateForUser("alice") == "IN_ROOM",
@@ -478,16 +481,6 @@ local function mountBattleRoom(h, matchKey)
     session.SessionGeneration = 0
     session.PlayerAlive = 0
     session.EnemyAlive = 0
-    session.SkillBarDefinition = ""
-    session.SkillBarDetails = ""
-    session.HomeSkillBarDefinition = ""
-    session.HomeSkillBarDetails = ""
-    session.AwaySkillBarDefinition = ""
-    session.AwaySkillBarDetails = ""
-    session.HomeSkillLoadoutActive = false
-    session.AwaySkillLoadoutActive = false
-    session.HomeSkillState = ""
-    session.AwaySkillState = ""
     session._T.units, session._T.deaths = {}, { PLAYER = {}, ENEMY = {} }
     session._T.pendingDamage, session._T.pendingKnockbacks, session._T.eventHistory = {}, {}, {}
     session._T.initialized, session._T.dataReady, session._T.resultEntered = true, true, false
@@ -577,8 +570,8 @@ end
 -- Slice 3.1: Real-vs-Real Faction War uses locked personal loadouts for both humans and lets each cast only their slots.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
-    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "skill_point_stun" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "", "fixture_fifth", "" })
+    h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "", "skill_point_stun" })
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -599,30 +592,30 @@ do
     }, nil)
     check(session.Phase == "BATTLE", "real-vs-real war match entered BATTLE")
 
-    local barsA = _SkillWireCodec:Decode(session:SkillBarDefinitionForProfile("PA"), "", "")
-    local barsB = _SkillWireCodec:Decode(session:SkillBarDefinitionForProfile("PB"), "", "")
+    local barsA = _SkillWireCodec:Decode(session._T.skillCaster:Snapshot(session:ParticipantSide("PA")).definition, "", "")
+    local barsB = _SkillWireCodec:Decode(session._T.skillCaster:Snapshot(session:ParticipantSide("PB")).definition, "", "")
     check(barsA[1] ~= nil and barsA[2] == nil and barsA[3] ~= nil and barsA[4] == nil, "Alice sees her slots 1 and 3")
     check(barsB[1] ~= nil and barsB[2] == nil and barsB[3] == nil and barsB[4] ~= nil, "Bob sees his slots 1 and 4")
-    local hudA = projectSkillBar(session:SkillBarDefinitionForProfile("PA"), session:SkillBarDetailsForProfile("PA"), "", h.serverNow)
-    local hudB = projectSkillBar(session:SkillBarDefinitionForProfile("PB"), session:SkillBarDetailsForProfile("PB"), "", h.serverNow)
+    local hudA = projectSkillBar(session._T.skillCaster:Snapshot(session:ParticipantSide("PA")).definition, session._T.skillCaster:Snapshot(session:ParticipantSide("PA")).details, "", h.serverNow)
+    local hudB = projectSkillBar(session._T.skillCaster:Snapshot(session:ParticipantSide("PB")).definition, session._T.skillCaster:Snapshot(session:ParticipantSide("PB")).details, "", h.serverNow)
     check(hudA[1].name == "高空箭" and not hudA[2].hasSkill and hudA[3].name == "第五秘技" and not hudA[4].hasSkill, "HUD projection matches Alice slots")
     check(hudB[1].name == "第五秘技" and not hudB[2].hasSkill and not hudB[3].hasSkill and hudB[4].name == "震盪衝擊", "HUD projection matches Bob slots")
 
-    check(session:TryCastPlayerSkillForUser("alice", 2).reason == "NO_SKILL", "Alice empty slot 2 refuses NO_SKILL")
-    check(session:TryCastPlayerSkillForUser("alice", 3).accepted, "Alice casts slot 3 (fixture_fifth)")
-    check(session:TryCastPlayerSkillForUser("bob", 3).reason == "NO_SKILL", "Bob empty slot 3 refuses NO_SKILL")
-    check(session:TryCastPlayerSkillForUser("bob", 1).accepted, "Bob casts slot 1 (fixture_fifth)")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 2).reason == "NO_SKILL", "Alice empty slot 2 refuses NO_SKILL")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 3).accepted, "Alice casts slot 3 (fixture_fifth)")
+    check(session._T.skillCaster:TryCastSkillForUser("bob", 3).reason == "NO_SKILL", "Bob empty slot 3 refuses NO_SKILL")
+    check(session._T.skillCaster:TryCastSkillForUser("bob", 1).accepted, "Bob casts slot 1 (fixture_fifth)")
     h.serverNow = h.serverNow + 2
     session:StepSimulation(2.0)
-    check(session:TryCastPlayerSkillAtForUser("alice", 1, 7, 0).accepted, "Alice casts slot 1 POINT skill")
-    check(session:TryCastPlayerSkillAtForUser("bob", 4, -7, 0).accepted, "Bob casts slot 4 POINT stun")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 1, { x = 7, y = 0 }).accepted, "Alice casts slot 1 POINT skill")
+    check(session._T.skillCaster:TryCastSkillForUser("bob", 4, { x = -7, y = 0 }).accepted, "Bob casts slot 4 POINT stun")
 end
 
 -- Slice 3.2: Guard Faction War honors human loadout (custom, explicit empty, legacy) and gives guard:town NO skills.
 do
     -- Subcase A: custom human loadout + guard:gushan
     local h = newWarHarness()
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "" })
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
     local phaseA = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
@@ -636,9 +629,9 @@ do
         homeTown = "zuoying", awayTown = "gushan", guard = true,
     }, nil)
     check(session.Phase == "BATTLE", "guard war starts battle")
-    check(session:TryCastPlayerSkillForUser("alice", 1).accepted, "human casts own slot 1 against guard")
-    check(session:TryCastPlayerSkillForUser("alice", 2).reason == "NO_SKILL", "human unequipped slot refused against guard")
-    check(session:SkillBarDefinitionForProfile("guard:gushan") == "", "guard profile has empty SkillBarDefinition")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 1).accepted, "human casts own slot 1 against guard")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 2).reason == "NO_SKILL", "human unequipped slot refused against guard")
+    check(session._T.skillCaster:Snapshot(session:ParticipantSide("guard:gushan")).definition == "", "guard profile has empty SkillBarDefinition")
     for s = 1, 4 do
         check(caster:GetStatus("guard:gushan", s) == nil, "guard slot " .. s .. " has nil status")
         check(caster:CastForParticipant({ profile = "guard:gushan", side = "ENEMY" }, s, nil).reason == "NO_SKILL", "guard cannot cast slot " .. s)
@@ -646,7 +639,7 @@ do
 
     -- Subcase B: explicit all-empty human loadout + guard
     local hEmpty = newWarHarness()
-    hEmpty.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "", "", "", "" })
+    hEmpty.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "", "", "", "" })
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
     local phaseEmpty = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
@@ -658,20 +651,22 @@ do
         homeTicket = phaseEmpty.handoff.id, awayTicket = "",
         homeTown = "zuoying", awayTown = "gushan", guard = true,
     }, nil)
-    check(sessE:SkillBarDefinitionForProfile("PA") == "", "explicit empty human keeps empty skill bar in guard war")
-    check(sessE:TryCastPlayerSkillForUser("alice", 1).reason == "NO_SKILL", "explicit empty human refuses cast")
-    check(sessE:SkillBarDefinitionForProfile("guard:gushan") == "", "guard keeps empty skill bar")
+    check(sessE._T.skillCaster:Snapshot(sessE:ParticipantSide("PA")).definition == "", "explicit empty human keeps empty skill bar in guard war")
+    check(sessE._T.skillCaster:TryCastSkillForUser("alice", 1).reason == "NO_SKILL", "explicit empty human refuses cast")
+    check(sessE._T.skillCaster:Snapshot(sessE:ParticipantSide("guard:gushan")).definition == "", "guard keeps empty skill bar")
 
     -- Subcase C: legacy pre-upgrade human ticket (skillLoadout == nil) + guard -> human defaults, guard STILL empty!
     local hLegacy = newWarHarness()
-    local realLoadout = _PlayerSkillLoadout
-    _PlayerSkillLoadout = nil
     _MatchFlow:QueueForWar("alice", "zuoying", "gushan")
-    local legacyTransfer = hLegacy.transfers.PA
     local legacyPhase = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
-    _PlayerSkillLoadout = realLoadout
-    hLegacy.transfers.PA = legacyTransfer
+    -- Reopen the same sealed guard pairing from its pre-upgrade envelope.
+    local legacy = _HttpService:JSONDecode(hLegacy.transfers.PA)
+    legacy.transfer.skillLoadout = nil
+    hLegacy.transfers.PA = _HttpService:JSONEncode(legacy)
+    local reopened = _FormationHandoff:Read("PA")
+    check(reopened and reopened.id == legacyPhase.handoff.id and not _FormationHandoff:SkillLoadout(reopened.id),
+        "legacy guard admission has no saved loadout")
     local legacyKey = legacyPhase.handoff.data.matchKey
     local mapL, sessL, casterL, coordL = mountBattleRoom(hLegacy, legacyKey)
     hLegacy.users.alice.CurrentMapName, hLegacy.users.alice.CurrentMap = "matchprobe", mapL
@@ -680,17 +675,17 @@ do
         homeTicket = legacyPhase.handoff.id, awayTicket = "",
         homeTown = "zuoying", awayTown = "gushan", guard = true,
     }, nil)
-    local decodedL = _SkillWireCodec:Decode(sessL:SkillBarDefinitionForProfile("PA"), "", "")
+    local decodedL = _SkillWireCodec:Decode(sessL._T.skillCaster:Snapshot(sessL:ParticipantSide("PA")).definition, "", "")
     check(decodedL[1] ~= nil and decodedL[2] ~= nil and decodedL[3] ~= nil and decodedL[4] ~= nil, "legacy human ticket in guard war uses catalog defaults")
-    check(sessL:SkillBarDefinitionForProfile("guard:gushan") == "", "guard in legacy human war STILL has no player skills")
+    check(sessL._T.skillCaster:Snapshot(sessL:ParticipantSide("guard:gushan")).definition == "", "guard in legacy human war STILL has no player skills")
     check(casterL:CastForParticipant({ profile = "guard:gushan", side = "ENEMY" }, 1, nil).reason == "NO_SKILL", "guard cannot cast defaults even when human is legacy")
 end
 
 -- Slice 3.3: Absent human side never lets anyone cast while absent, and late arrival uses absent human's locked ticket loadout.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "" })
-    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "", "" })
+    h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_stun", "", "", "" })
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -714,23 +709,23 @@ do
     coord:HoldForAbsent(session, admission, { h.users.alice }, true)
     check(session.Phase == "BATTLE", "absent-opponent war starts after timeout")
     -- While Bob is outside matchprobe: nobody can cast Bob's skills, and Alice casts only her own slot 1.
-    check(session:TryCastPlayerSkillForUser("bob", 1).reason == "NOT_PARTICIPANT", "absent Bob cannot cast outside matchprobe")
-    check(session:TryCastPlayerSkillForUser("alice", 1).accepted, "present Alice casts her locked slot 1")
-    check(session:TryCastPlayerSkillForUser("alice", 2).reason == "NO_SKILL", "present Alice cannot cast empty slot 2")
+    check(session._T.skillCaster:TryCastSkillForUser("bob", 1).reason == "NOT_PARTICIPANT", "absent Bob cannot cast outside matchprobe")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 1).accepted, "present Alice casts her locked slot 1")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 2).reason == "NO_SKILL", "present Alice cannot cast empty slot 2")
 
     -- Bob arrives LATE in matchprobe: must receive his sealed ticket loadout (slot 1 skill_point_stun only, NOT defaults!).
     h.users.bob.CurrentMapName, h.users.bob.CurrentMap = "matchprobe", map
-    local bobBars = _SkillWireCodec:Decode(session:SkillBarDefinitionForProfile("PB"), "", "")
+    local bobBars = _SkillWireCodec:Decode(session._T.skillCaster:Snapshot(session:ParticipantSide("PB")).definition, "", "")
     check(bobBars[1] ~= nil and bobBars[2] == nil and bobBars[3] == nil and bobBars[4] == nil, "late-arriving Bob sees ONLY his locked slot 1, not default 4 skills")
-    check(session:TryCastPlayerSkillForUser("bob", 2).reason == "NO_SKILL", "late-arriving Bob cannot cast unequipped slot 2")
-    check(session:TryCastPlayerSkillAtForUser("bob", 1, -7, 0).accepted, "late-arriving Bob casts his locked slot 1")
+    check(session._T.skillCaster:TryCastSkillForUser("bob", 2).reason == "NO_SKILL", "late-arriving Bob cannot cast unequipped slot 2")
+    check(session._T.skillCaster:TryCastSkillForUser("bob", 1, { x = -7, y = 0 }).accepted, "late-arriving Bob casts his locked slot 1")
 end
 
 -- Slice 3.4: Absent human with explicit all-empty loadout arrives late -> stays all-empty instead of default 4 skills.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "", "" })
-    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "", "", "", "" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "", "" })
+    h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout({ "", "", "", "" })
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -749,17 +744,17 @@ do
         pairing = phaseA.handoff.data.match,
     }, { h.users.alice }, true)
     h.users.bob.CurrentMapName, h.users.bob.CurrentMap = "matchprobe", map
-    check(session:SkillBarDefinitionForProfile("PB") == "", "explicit all-empty absent Bob keeps empty bar on late arrival")
+    check(session._T.skillCaster:Snapshot(session:ParticipantSide("PB")).definition == "", "explicit all-empty absent Bob keeps empty bar on late arrival")
     for s = 1, 4 do
-        check(session:TryCastPlayerSkillForUser("bob", s).reason == "NO_SKILL", "explicit all-empty late arrival refuses slot " .. s)
+        check(session._T.skillCaster:TryCastSkillForUser("bob", s).reason == "NO_SKILL", "explicit all-empty late arrival refuses slot " .. s)
     end
 end
 
 -- #158: Late entry and both reconnect paths preserve the same war battle's skills and cooldowns.
 do
     local h = newWarHarness()
-    h.skillSaves.PA = _SkillWireCodec:EncodeLoadout({ "fixture_fifth", "", "skill_point_knockback", "" })
-    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "", "" })
+    h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "skill_point_knockback", "" })
+    h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_stun", "", "", "" })
     local moveFailBob = true
     local origTransfer = _MatchFlow:TransferAdapter()
     _MatchFlow:UseAdapters(_MatchQueueLocal, {
@@ -775,14 +770,14 @@ do
     local matchKey = phaseA.handoff.data.matchKey
     check(phaseB.handoff.data.state == "TRANSFER", "#158 war absent Bob stays TRANSFER in gushan")
 
-    h.skillSaves.PB = _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })
+    h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })
     local map, session, _, coord = mountBattleRoom(h, matchKey)
     h.users.alice.CurrentMapName, h.users.alice.CurrentMap = "matchprobe", map
     coord:HoldForAbsent(session, {
         key = matchKey, home = "PA", away = "PB", homeTicket = phaseA.handoff.id, awayTicket = "",
         homeTown = "zuoying", awayTown = "gushan", guard = false, absent = "away", absentProfile = "PB", pairing = phaseA.handoff.data.match,
     }, { h.users.alice }, true)
-    check(session.Phase == "BATTLE" and session:TryCastPlayerSkillForUser("bob", 1).reason == "NOT_PARTICIPANT", "#158 war absent Bob cannot cast before entering")
+    check(session.Phase == "BATTLE" and session._T.skillCaster:TryCastSkillForUser("bob", 1).reason == "NOT_PARTICIPANT", "#158 war absent Bob cannot cast before entering")
 
     -- Bob enters late via Recover -> LateEntryOpen -> Rendezvous -> Admit and gets frozen slot 1 only.
     h.now = (phaseB.entryDeadline or h.now) + 1000
@@ -792,20 +787,20 @@ do
     _MatchFlow:Recover("bob")
     h.users.bob.CurrentMapName, h.users.bob.CurrentMap = "matchprobe", map
     _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
-    check(_MatchFlow:PlayerFlow("bob").phase.handoff.data.state == "IN_ROOM" and session:TryCastPlayerSkillAtForUser("bob", 1, -7, 0).accepted
-        and session:TryCastPlayerSkillForUser("bob", 2).reason == "NO_SKILL", "#158 late war Bob casts frozen slot 1 and rejects empty slot 2")
+    check(_MatchFlow:PlayerFlow("bob").phase.handoff.data.state == "IN_ROOM" and session._T.skillCaster:TryCastSkillForUser("bob", 1, { x = -7, y = 0 }).accepted
+        and session._T.skillCaster:TryCastSkillForUser("bob", 2).reason == "NO_SKILL", "#158 late war Bob casts frozen slot 1 and rejects empty slot 2")
 
     -- Retained reconnect + relogin Rejoin continue single-clock charges & cooldowns for Alice.
     local cap, prevLog = {}, log
     log = function(m) table.insert(cap, tostring(m)) end
-    check(session:TryCastPlayerSkillForUser("alice", 1).accepted, "#158 war Alice casts slot 1")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 1).accepted, "#158 war Alice casts slot 1")
     h.serverNow = h.serverNow + 0.2; session:StepSimulation(0.2)
     _MatchFlow:Depart("alice", "Disconnect")
-    check(session:TryCastPlayerSkillForUser("alice", 3).reason == "NOT_PARTICIPANT", "#158 offline war Alice rejects cast")
-    check(session:SetPlayerLoadout("PA", { "skill_field_damage", "", "", "" }) == false, "#158 war active battle locks SetPlayerLoadout")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 3).reason == "NOT_PARTICIPANT", "#158 offline war Alice rejects cast")
+    check(session._T.skillCaster:BindSide("PLAYER", "PA", { "skill_field_damage", "", "", "" }) == false, "#158 war active battle locks SetPlayerLoadout")
     _MatchFlow:HandleUserReconnectEvent({ UserId = "alice" })
     coord:HandleResultReconnect({ UserId = "alice" })
-    check(session:TryCastPlayerSkillAtForUser("alice", 3, 0, 0).reason == "SHARED_COOLDOWN", "#158 retained war reconnect keeps shared GCD")
+    check(session._T.skillCaster:TryCastSkillForUser("alice", 3, { x = 0, y = 0 }).reason == "SHARED_COOLDOWN", "#158 retained war reconnect keeps shared GCD")
 
     local alice2 = { Id = "u1b", CurrentMapName = "zuoying", CurrentMap = map, Visible = true, PlayerComponent = { UserId = "alice2", ProfileCode = "PA" } }
     h.users.alice2 = alice2
@@ -813,14 +808,14 @@ do
     _MatchFlow:Recover("alice2")
     alice2.CurrentMapName, alice2.CurrentMap = "matchprobe", map
     _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
-    check(h.movedUsers.alice2 == matchKey and session:TryCastPlayerSkillForUser("alice2", 1).reason == "SHARED_COOLDOWN",
+    check(h.movedUsers.alice2 == matchKey and session._T.skillCaster:TryCastSkillForUser("alice2", 1).reason == "SHARED_COOLDOWN",
         "#158 war relogin Rejoin routes back and enforces remaining shared GCD")
     h.serverNow = h.serverNow + 0.9; session:StepSimulation(0.9)
-    check(session:TryCastPlayerSkillForUser("alice2", 1).reason == "SKILL_COOLDOWN",
+    check(session._T.skillCaster:TryCastSkillForUser("alice2", 1).reason == "SKILL_COOLDOWN",
         "#158 war relogin enforces remaining own CD after shared GCD clears")
-    check(session:TryCastPlayerSkillAtForUser("alice2", 3, 0, 0).accepted, "#158 war relogin slot 3 casts after shared GCD")
+    check(session._T.skillCaster:TryCastSkillForUser("alice2", 3, { x = 0, y = 0 }).accepted, "#158 war relogin slot 3 casts after shared GCD")
     h.serverNow = h.serverNow + 4.0; session:StepSimulation(4.0)
-    check(session:TryCastPlayerSkillForUser("alice2", 1).accepted, "#158 war relogin slot 1 casts after original 5s CD")
+    check(session._T.skillCaster:TryCastSkillForUser("alice2", 1).accepted, "#158 war relogin slot 1 casts after original 5s CD")
 
     local sawResume = false
     for _, line in ipairs(cap) do
