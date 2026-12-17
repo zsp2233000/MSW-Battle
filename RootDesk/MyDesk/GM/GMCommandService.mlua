@@ -1,9 +1,6 @@
 @Logic
 script GMCommandService extends Logic
 
-    property integer ErrorNotFound = 1000002
-    property integer ErrorTimeout = 1000004
-    property integer ErrorConflict = 2000000
     property integer MaxProfileLength = 64
     property integer MaxRecordIdLength = 64
     property integer MaxFormationBytes = 50000
@@ -27,11 +24,20 @@ script GMCommandService extends Logic
             complete({ status = "INVALID_PROFILE" })
             return
         end
+        -- Keep native diagnostics for unknown errors; expose actionable failures as named reasons.
+        local reply = complete
+        complete = function(response)
+            if response.code ~= nil then
+                local reason = _FormationStorage:Status(response.code)
+                if reason == "TIMEOUT" or reason == "CREDIT" then response.reason = reason end
+            end
+            reply(response)
+        end
         if command.kind == "LOAD_LEVELS" then self:Load(profile, _MonsterLevelStorage.StorageKey, complete) return end
         if command.kind == "LOAD_FORMATIONS" then self:Load(profile, _FormationService.StorageKey, complete) return end
         if command.kind == "LOAD_HANDOFF" then self:Load(profile, _FormationHandoff.StorageKey, complete) return end
         if command.kind == "LIST_AUDIT" then
-            _FormationStorage:ListAudit(profile, function(code, records)
+            _GMOperationLog:ListAudit(profile, function(code, records)
                 if code ~= 0 then complete({ status = "STORAGE_ERROR", profile = profile, code = code }) return end
                 complete({ status = "HISTORY_READY", profile = profile, records = records })
                 log("[VRF][GM] history profile=" .. profile .. " records=" .. tostring(#records))
@@ -119,7 +125,7 @@ script GMCommandService extends Logic
     method void AcquireGuards(string profile, string key, any complete, any body)
         -- A shared audit guard serializes the target's ring across all save items; then the item's own guard.
         -- finish(response, retainGuard, retainAuditGuard) releases whichever guards are not retained, then replies.
-        _FormationStorage:BeginExclusive(profile, "GMAuditV1", function(code, auditGuard)
+        _GMOperationLog:Begin(profile, function(code, auditGuard)
             if code ~= 0 then complete({ status = "BUSY", code = code, profile = profile }) return end
             _FormationStorage:BeginExclusive(profile, key, function(guardCode, guard)
                 if guardCode ~= 0 then
@@ -141,7 +147,7 @@ script GMCommandService extends Logic
     method void ReadCurrent(string profile, string key, any catalog, any complete)
         -- Distinguish absence, corruption and storage errors without repairing any of them.
         _FormationStorage:Read(profile, key, function(code, loadedKey, raw)
-            local missing = code == self.ErrorNotFound or (code == 0 and raw == nil)
+            local missing = _FormationStorage:IsMissing(code, raw)
             if not missing and code ~= 0 then complete(code, nil, nil, false) return end
             local stored = missing and "" or raw
             complete(0, stored, self:Decode(key, stored, not missing, catalog), not missing)
@@ -172,7 +178,7 @@ script GMCommandService extends Logic
             action = action, restoredFrom = plan.restoring and command.recordId or nil }
         local context = { guard = guard, profile = profile, key = guard.key, action = action, stored = stored,
             exists = exists, after = plan.after, deleting = plan.deleting, catalog = catalog, record = record, finish = finish }
-        _FormationStorage:AppendAudit(auditGuard, record, stored, plan.after, function(auditCode, audit, pending, retainAuditGuard)
+        _GMOperationLog:AppendAudit(auditGuard, record, stored, plan.after, function(auditCode, audit, pending, retainAuditGuard)
             if auditCode ~= 0 then finish({ status = "AUDIT_FAILED", code = auditCode, profile = profile }, false, retainAuditGuard) return end
             self:Persist(context, audit, pending)
         end)
@@ -216,9 +222,9 @@ script GMCommandService extends Logic
             return { failure = { status = "RECORD_UNAVAILABLE", profile = profile } }
         end
         local snapshot = {}
-        local code = _FormationStorage:ReadAuditBefore(guard, command.recordId, snapshot)
+        local code = _GMOperationLog:ReadAuditBefore(guard, command.recordId, snapshot)
         if code ~= 0 then
-            local status = code == self.ErrorNotFound and "RECORD_UNAVAILABLE" or "STORAGE_ERROR"
+            local status = code == _FormationStorage.NotFound and "RECORD_UNAVAILABLE" or "STORAGE_ERROR"
             return { failure = { status = status, code = code, profile = profile } }
         end
         return { snapshot = snapshot }
@@ -249,9 +255,9 @@ script GMCommandService extends Logic
     @ExecSpace("ServerOnly")
     method void Settle(table context, any audit, any pending, integer writeCode, any retainWriteGuard)
         -- Record the real outcome (including an unconfirmed timeout) before replying to the GM.
-        local status = writeCode == 0 and "SAVED" or (writeCode == self.ErrorConflict and "CONFLICT" or "STORAGE_ERROR")
-        context.record.outcome = writeCode == self.ErrorTimeout and "UNKNOWN" or (status == "STORAGE_ERROR" and "FAILED" or status)
-        _FormationStorage:CompleteAudit(audit, pending, context.record, function(resultCode)
+        local status = writeCode == 0 and "SAVED" or (writeCode == _FormationStorage.Conflict and "CONFLICT" or "STORAGE_ERROR")
+        context.record.outcome = writeCode == _FormationStorage.Timeout and "UNKNOWN" or (status == "STORAGE_ERROR" and "FAILED" or status)
+        _GMOperationLog:CompleteAudit(audit, pending, context.record, function(resultCode)
             log("[VRF][GM] write profile=" .. context.profile .. " action=" .. context.action .. " status=" .. status .. " auditCode=" .. tostring(resultCode))
             self:Respond(context, status, writeCode, resultCode, retainWriteGuard)
         end)

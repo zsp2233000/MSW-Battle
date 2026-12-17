@@ -125,7 +125,7 @@ script FormationService extends Logic
         end
         timeout = _TimerService:SetTimerOnce(function()
             self._T.saveTimers[timeout] = nil
-            complete(1000004, nil)
+            complete(_FormationStorage.Timeout, nil)
         end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         _MonsterLevelStorage:Read(record.profile, complete)
@@ -170,7 +170,7 @@ script FormationService extends Logic
             self._T.saveTimers[readTimeout] = nil
             local catalog = self:ResolveCatalog(true)
             local doc = nil
-            local missing = code == 1000002 or (code == 0 and raw == nil)
+            local missing = _FormationStorage:IsMissing(code, raw)
             if catalog ~= nil and missing then doc = _FormationSchema:EmptyDocument() end
             if code == 0 and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
             if doc == nil then
@@ -346,7 +346,7 @@ script FormationService extends Logic
             else
                 -- A timeout may have committed. Reload before another write rather than blind retry.
                 record.loadState = "CONFLICT"
-                local timedOut = code == 1000004
+                local timedOut = code == _FormationStorage.Timeout
                 if timedOut then
                     -- One bounded reconciliation marker suffices; the durable bytes decide whether it won.
                     record.uncertain = { expected = expected }
@@ -360,7 +360,7 @@ script FormationService extends Logic
             log("[VRF][Formations] operation=" .. kind .. " slot=" .. tostring(slotId) .. " editSlot=" .. tostring(record.editSlot) .. " activeSlot=" .. tostring(record.saved.activeSlot) .. " revision=" .. tostring(doc.revision) .. " code=" .. tostring(code))
             self:Publish(record)
         end
-        timeout = _TimerService:SetTimerOnce(function() complete(1000004) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
+        timeout = _TimerService:SetTimerOnce(function() complete(_FormationStorage.Timeout) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         local dispatch = 0
         dispatch = _TimerService:SetTimerOnce(function()

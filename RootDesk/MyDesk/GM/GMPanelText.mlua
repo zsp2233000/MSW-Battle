@@ -85,10 +85,8 @@ script GMPanelText extends Logic
     @ExecSpace("ClientOnly")
     method string Reason(any code)
         -- Name the two storage failures a GM can act on; show any other code verbatim.
-        local timeoutCode = 1000004
-        local creditCode = 1000005
-        if code == timeoutCode then return "逾時" end
-        if code == creditCode then return "Credit 不足" end
+        if code == "TIMEOUT" then return "逾時" end
+        if code == "CREDIT" then return "Credit 不足" end
         return tostring(code)
     end
 end

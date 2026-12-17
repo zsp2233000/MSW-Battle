@@ -35,7 +35,7 @@ script PlayerSkillLoadout extends Logic
     @ExecSpace("ServerOnly")
     method boolean RequiresReloadForError(integer code, any unconfirmedRaw)
         -- Timeouts, unknown native failures, and uncommitted raw writes require reloading durable bytes.
-        return code == 1000004 or code == 2000000 or unconfirmedRaw ~= nil
+        return _FormationStorage:NeedsReconciliation(code) or unconfirmedRaw ~= nil
     end
 
     @ExecSpace("ServerOnly")
@@ -135,7 +135,7 @@ script PlayerSkillLoadout extends Logic
             return
         end
         _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            local missing = code == 1000002 or (code == 0 and raw == nil)
+            local missing = _FormationStorage:IsMissing(code, raw)
             if not missing and code ~= 0 then
                 complete(nil, false, "", "讀取技能配置失敗（" .. tostring(code) .. "）")
                 return

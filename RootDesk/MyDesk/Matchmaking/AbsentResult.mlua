@@ -50,7 +50,7 @@ script AbsentResult extends Logic
     method void Read(string profile, any complete)
         -- complete(record, raw, readable): record is nil when nothing usable is stored; readable is false only when storage failed.
         _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            if _FactionWar:IsMissing(code, raw) then complete(nil, "", true) return end
+            if _FormationStorage:IsMissing(code, raw) then complete(nil, "", true) return end
             if code ~= 0 then complete(nil, "", false) return end
             complete(self:Decode(raw), raw, true)
         end)
@@ -58,50 +58,30 @@ script AbsentResult extends Logic
 
     @ExecSpace("ServerOnly")
     method void Write(string profile, table record, any complete)
-        -- A newer match replaces the stored one; writing the same match again changes nothing. A lost race is read and tried again.
-        local attempt = 0
-        local function try()
-            attempt = attempt + 1
-            self:Read(profile, function(current, raw, readable)
-                if not readable then complete(false) return end
-                if current ~= nil and current.id == record.id then complete(true) return end
-                _FormationStorage:Write(profile, self.StorageKey, raw, _HttpService:JSONEncode(record), function(code)
-                    if code == 0 then
-                        complete(true)
-                    elseif code == 2000000 and attempt < self.WriteAttempts then
-                        try()
-                    else
-                        log_error("[VRF][AbsentResult] write failed profile=" .. profile .. " match=" .. record.id .. " code=" .. tostring(code) .. " attempts=" .. tostring(attempt))
-                        complete(false)
-                    end
-                end)
-            end)
-        end
-        try()
+        self:Replace(profile, record, false, complete)
     end
 
     @ExecSpace("ServerOnly")
     method void Clear(string profile, string matchKey, any complete)
-        -- Only the record of this very match is cleared; a newer match that replaced it stays. A lost race is read and tried again, like a write.
-        local attempt = 0
-        local function try()
-            attempt = attempt + 1
-            self:Read(profile, function(current, raw, readable)
-                if not readable then complete(false) return end
-                if current == nil or current.cleared == true or current.id ~= matchKey then complete(true) return end
-                _FormationStorage:Write(profile, self.StorageKey, raw, _HttpService:JSONEncode({ v = 1, id = matchKey, cleared = true }), function(code)
-                    if code == 0 then
-                        complete(true)
-                    elseif code == 2000000 and attempt < self.WriteAttempts then
-                        try()
-                    else
-                        log_error("[VRF][AbsentResult] clear failed profile=" .. profile .. " match=" .. matchKey .. " code=" .. tostring(code) .. " attempts=" .. tostring(attempt))
-                        complete(false)
-                    end
-                end)
-            end)
-        end
-        try()
+        self:Replace(profile, { v = 1, id = matchKey, cleared = true }, true, complete)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Replace(string profile, table record, boolean clearing, any complete)
+        -- Acknowledge only the exact match. Replaying delivery must not revive a cleared record.
+        _FormationStorage:Mutate(profile, self.StorageKey, { attempts = self.WriteAttempts }, function(raw)
+            local current = raw ~= nil and self:Decode(raw) or nil
+            local same = current ~= nil and current.id == record.id
+            if clearing then
+                if not same or current.cleared then return {} end
+            elseif same then return {} end
+            return { bytes = _HttpService:JSONEncode(record) }
+        end, function(status, value, job)
+            if status ~= "OK" then
+                log_error("[VRF][AbsentResult] update failed profile=" .. profile .. " match=" .. record.id .. " status=" .. status .. " attempts=" .. tostring(job.attempts))
+            end
+            complete(status == "OK")
+        end)
     end
 
     @ExecSpace("ServerOnly")

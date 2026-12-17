@@ -25,8 +25,7 @@ script FactionWar extends Logic
     end
 
     method boolean IsMissing(any code, any raw)
-        -- A storage read that found nothing: the key is absent (1000002), or the read worked and returned no value.
-        return code == 1000002 or (code == 0 and raw == nil)
+        return _FormationStorage:IsMissing(code, raw)
     end
 
     @ExecSpace("ServerOnly")

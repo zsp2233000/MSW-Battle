@@ -1,0 +1,70 @@
+@Logic
+script MemoryDocumentStorage extends Logic
+
+    @ExecSpace("ServerOnly")
+    method table Create()
+        -- Share one adapter between simulated rooms; a new adapter starts with no documents or guards.
+        local buckets, locks = {}, {}
+        local sequence = 0
+        local backend = {}
+        backend.Storage = function(_, owner, prefix)
+            if buckets[owner] == nil then buckets[owner] = self:Bucket() end
+            return buckets[owner]
+        end
+        backend.Acquire = function(_, profile, key, name, complete)
+            if #name > 100 then complete(1000001, nil) return end
+            if locks[name] ~= nil then complete(1000007, nil) return end
+            sequence = sequence + 1
+            locks[name] = tostring(sequence)
+            complete(0, { profile = profile, key = key, memory = locks, lockName = name, etag = locks[name] })
+        end
+        backend.Release = function(_, memory, name, etag)
+            if memory[name] == etag then memory[name] = nil end
+            return true
+        end
+        return backend
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Bucket()
+        local values = {}
+        local bucket = {}
+        bucket.GetAndWait = function(_, key)
+            if values[key] == nil then return 1000002, nil end
+            return 0, values[key]
+        end
+        bucket.GetAsync = function(_, key, complete)
+            local code, raw = bucket.GetAndWait(bucket, key)
+            complete(code, key, raw)
+        end
+        bucket.SetAsync = function(_, key, raw, complete)
+            values[key] = raw
+            complete(0, key)
+        end
+        bucket.UpdateAsync = function(_, key, expected, raw, complete)
+            if values[key] ~= expected then complete(1000002, key, values[key]) return end
+            values[key] = raw
+            complete(0, key, raw)
+        end
+        bucket.DeleteAsync = function(_, key, complete)
+            values[key] = nil
+            complete(0, key)
+        end
+        bucket.TransactSetAndWait = function(_, entries)
+            local keys = {}
+            for key, raw in pairs(entries) do
+                values[key] = raw
+                table.insert(keys, key)
+            end
+            return 0, keys
+        end
+        bucket.BatchGetAndWait = function(_, keys)
+            local page = {}
+            for _, key in ipairs(keys) do
+                if values[key] ~= nil then table.insert(page, { KeyInfo = { Key = key }, Value = values[key] }) end
+            end
+            return 0, { IsLastPage = true, GetCurrentPageDatas = function() return page end }
+        end
+        return bucket
+    end
+end

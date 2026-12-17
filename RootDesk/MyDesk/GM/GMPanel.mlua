@@ -448,7 +448,7 @@ script GMPanel extends Logic
         self._T.lastCommand = kind
         self._T.target = response.profile or self._T.target
         if loading and (response.status == "READY" or response.status == "CORRUPT") then self._T.loaded = self._T.target end
-        self._T.errorCode = response.code
+        self._T.errorCode = response.reason or response.code
         if response.status == "HISTORY_READY" then self._T.records = response.records or {} end
         if response.status == "PLAYERS_READY" then self._T.players = response.players or {} end
         if response.status == "READY" or response.status == "CORRUPT" or response.status == "SAVED" then

@@ -58,7 +58,7 @@ script FormationHandoff extends Logic
         while not done and remaining > 0 and not self._T.ended do wait(0.05) remaining = remaining - 0.05 end
         if not done or self._T.ended then return nil end
         local data = nil
-        if code ~= 1000002 and not (code == 0 and raw == nil) then
+        if not _FormationStorage:IsMissing(code, raw) then
             if code ~= 0 then return nil end
             local ok, parsed = pcall(function() return _HttpService:JSONDecode(raw) end)
             if not ok or not self:ValidEnvelope(parsed, profile) then return nil end
@@ -285,7 +285,7 @@ script FormationHandoff extends Logic
             log("[VRF][Handoff] write unconfirmed; retained for explicit recovery")
             return "UNCERTAIN"
         end
-        if result == 1000004 or result == 2000000 then
+        if _FormationStorage:NeedsReconciliation(result) then
             log("[VRF][Handoff] write requires reconciliation code=" .. tostring(result))
             return "UNCERTAIN"
         end

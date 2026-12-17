@@ -26,7 +26,6 @@ script FactionWarTownDocument extends Logic
     method void OnBeginPlay()
         -- In-flight settlements and retry timers belong to the room that received the battle result.
         self._T.settling = {}
-        self._T.timers = {}
         log("[VRF][FactionWarTownDocument] ready")
     end
 
@@ -197,7 +196,7 @@ script FactionWarTownDocument extends Logic
     method void ReadTownsRaw(any complete)
         -- Keep the exact bytes for a subsequent CAS; nil bytes on a valid board mean the key is absent.
         _FormationStorage:Read(self:StorageOwner(), self.TownStorageKey, function(code, key, raw)
-            if code == 1000002 or (code == 0 and raw == nil) then
+            if _FormationStorage:IsMissing(code, raw) then
                 complete(self:InitialTowns(), nil)
             elseif code == 0 then
                 local towns = self:DecodeTowns(raw)
@@ -212,10 +211,16 @@ script FactionWarTownDocument extends Logic
     method void SwapTowns(any expected, table towns, any complete)
         -- Match the exact bytes read; the shared seam guards only creation of an absent document.
         _FormationStorage:Swap(self:StorageOwner(), self.TownStorageKey, expected or "", _HttpService:JSONEncode(towns), function(code)
-            local result = code == 0 and "OK" or ((code == 2000000 or code == 1000007) and "CONFLICT" or "FAILED")
-            log("[VRF][FactionWar] swap code=" .. tostring(code) .. " result=" .. result)
-            complete(result)
+            complete(self:SwapResult(code))
         end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string SwapResult(integer code)
+        local status = _FormationStorage:Status(code)
+        local result = status == "OK" and "OK" or ((status == "CONFLICT" or status == "BUSY") and "CONFLICT" or "FAILED")
+        log("[VRF][FactionWar] swap code=" .. tostring(code) .. " result=" .. result)
+        return result
     end
 
     @ExecSpace("ServerOnly")
@@ -357,44 +362,38 @@ script FactionWarTownDocument extends Logic
             return
         end
         if self:IsSettling(operation.matchKey) then return end
-        operation.started = DateTime.UtcNow.Elapsed
-        operation.conflicts = 0
-        operation.failures = 0
-        operation.complete = complete
         self._T.settling[operation.matchKey] = operation
-        self:Attempt(operation)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void Finish(table operation, table decision)
-        -- Clear the in-flight slot before publishing the final decision; ignore late callbacks after shutdown.
-        if self._T.settling[operation.matchKey] ~= operation then return end
-        self._T.settling[operation.matchKey] = nil
-        local outcome = decision.outcome
-        outcome.conflicts = operation.conflicts
-        operation.complete(outcome.status, decision.detail, outcome)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void Attempt(table operation)
-        -- Recompute from the latest bytes after every lost race or uncertain failure.
-        if self._T.settling[operation.matchKey] ~= operation then return end
-        self:ReadTownsRaw(function(towns, raw)
-            if self._T.settling[operation.matchKey] ~= operation then return end
-            local decision = self:ApplyEffect(towns, operation)
-            if decision.outcome.status == "FAILED" then
-                self:Retry(operation, false)
-            elseif decision.document ~= nil then
-                self:SwapTowns(raw, decision.document, function(result)
-                    if result == "OK" then self:Finish(operation, decision)
-                    else self:Retry(operation, result == "CONFLICT") end
-                end)
-            else
-                if decision.outcome.status == "EXEMPT" then
-                    log("[VRF][FactionWarAttack] exempt match=" .. operation.matchKey .. " " .. operation.home .. "=" .. tostring(self:EpochOf(towns, operation.home)) .. "/" .. tostring(operation.snapshot.home) .. " " .. operation.away .. "=" .. tostring(self:EpochOf(towns, operation.away)) .. "/" .. tostring(operation.snapshot.away))
+        local policy = {
+            swap = true, attempts = self.SettleAttempts, delay = self.SettleRetrySeconds, retryErrors = true,
+            busyConflict = true, conflictBudget = self.ConflictBudgetSeconds,
+            onWrite = function(code) self:SwapResult(code) end,
+            onConflict = function(count, elapsed)
+                log("[VRF][FactionWarAttack] settle conflict match=" .. operation.matchKey .. " conflicts=" .. tostring(count))
+                if elapsed >= self.ConflictBudgetSeconds then
+                    log("[VRF][FactionWarAttack] settle gave up match=" .. operation.matchKey .. " conflicts=" .. tostring(count) .. " waited=" .. tostring(math.floor(elapsed)) .. "s")
                 end
-                self:Finish(operation, decision)
+            end,
+            conflictDelay = function(count) return self:ConflictDelay(count, _UtilLogic:RandomDouble()) end
+        }
+        operation.job = _FormationStorage:Mutate(self:StorageOwner(), self.TownStorageKey, policy, function(raw)
+            local towns = nil
+            if raw == nil then towns = self:InitialTowns() else towns = self:DecodeTowns(raw) end
+            local decision = self:ApplyEffect(towns, operation)
+            if decision.outcome.status == "FAILED" then return { retry = true } end
+            if decision.outcome.status == "EXEMPT" then
+                log("[VRF][FactionWarAttack] exempt match=" .. operation.matchKey)
             end
+            local bytes = nil
+            if decision.document ~= nil then bytes = _HttpService:JSONEncode(decision.document) end
+            return { bytes = bytes, value = decision }
+        end, function(status, decision, job)
+            if self._T.settling[operation.matchKey] ~= operation then return end
+            self._T.settling[operation.matchKey] = nil
+            if status ~= "OK" then decision = { outcome = self:Outcome(operation, "FAILED", nil) } end
+            local outcome = decision.outcome
+            outcome.conflicts = job.conflicts
+            log("[VRF][FactionWarAttack] settle match=" .. operation.matchKey .. " status=" .. outcome.status .. " conflicts=" .. tostring(job.conflicts))
+            complete(outcome.status, decision.detail, outcome)
         end)
     end
 
@@ -405,41 +404,10 @@ script FactionWarTownDocument extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void Retry(table operation, boolean conflict)
-        -- Conflicts consume elapsed time; other failures consume attempts. Neither can overwrite newer bytes.
-        if self._T.settling[operation.matchKey] ~= operation then return end
-        local delay = self.SettleRetrySeconds
-        if conflict then
-            operation.conflicts = operation.conflicts + 1
-            log("[VRF][FactionWarAttack] settle conflict match=" .. operation.matchKey .. " conflicts=" .. tostring(operation.conflicts))
-            local waited = (DateTime.UtcNow.Elapsed - operation.started) / 1000
-            if waited >= self.ConflictBudgetSeconds then
-                log("[VRF][FactionWarAttack] settle gave up match=" .. operation.matchKey .. " conflicts=" .. tostring(operation.conflicts) .. " waited=" .. tostring(math.floor(waited)) .. "s")
-                self:Finish(operation, { outcome = self:Outcome(operation, "FAILED", nil) })
-                return
-            end
-            delay = self:ConflictDelay(operation.conflicts, _UtilLogic:RandomDouble())
-        else
-            operation.failures = operation.failures + 1
-            if operation.failures >= self.SettleAttempts then
-                self:Finish(operation, { outcome = self:Outcome(operation, "FAILED", nil) })
-                return
-            end
-        end
-        log("[VRF][FactionWarAttack] settle retry match=" .. operation.matchKey .. " conflict=" .. tostring(conflict) .. " conflicts=" .. tostring(operation.conflicts) .. " failures=" .. tostring(operation.failures) .. " delay=" .. string.format("%.2f", delay))
-        local timer = 0
-        timer = _TimerService:SetTimerOnce(function()
-            self._T.timers[timer] = nil
-            self:Attempt(operation)
-        end, delay)
-        self._T.timers[timer] = true
-    end
-
-    @ExecSpace("ServerOnly")
     method void OnEndPlay()
-        -- Drop outstanding decisions and cancel retries without issuing any shutdown writes.
+        for _, operation in pairs(self._T.settling or {}) do
+            if operation.job ~= nil then _FormationStorage:CancelMutation(operation.job) end
+        end
         self._T.settling = {}
-        for timer, _ in pairs(self._T.timers or {}) do _TimerService:ClearTimer(timer) end
-        self._T.timers = {}
     end
 end

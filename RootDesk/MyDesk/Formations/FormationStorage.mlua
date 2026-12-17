@@ -2,14 +2,42 @@
 script FormationStorage extends Logic
 
     property string GlobalPrefix = "global:"
+    property integer NotFound = 1000002
+    property integer Timeout = 1000004
+    property integer Conflict = 2000000
+    property integer Invalid = 2000001
+
+    @ExecSpace("ServerOnly")
+    method any Backend()
+        -- Offline tests can supply an isolated adapter; published worlds always use MSW.
+        if self._T.backend ~= nil and Environment:IsMakerPlay() then return self._T.backend end
+        return _NativeDocumentStorage
+    end
 
     @ExecSpace("ServerOnly")
     method any Storage(string owner)
-        -- A profile code names that player's storage; "global:<name>" names a world-wide table, which shares this boundary's compare-and-swap and guard.
-        if string.sub(owner, 1, #self.GlobalPrefix) == self.GlobalPrefix then
-            return _DataStorageService:GetGlobalDataStorage(string.sub(owner, #self.GlobalPrefix + 1))
-        end
-        return _DataStorageService:GetUserDataStorage(owner)
+        return self:Backend():Storage(owner, self.GlobalPrefix)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsMissing(any code, any raw)
+        return code == self.NotFound or (code == 0 and raw == nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string Status(any code)
+        if code == 0 then return "OK" end
+        if code == self.NotFound then return "MISSING" end
+        if code == self.Timeout then return "TIMEOUT" end
+        if code == self.Conflict then return "CONFLICT" end
+        if code == 1000007 then return "BUSY" end
+        if code == 1000005 then return "CREDIT" end
+        return "FAILED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean NeedsReconciliation(any code)
+        return code == self.Timeout or code == self.Conflict
     end
 
     @ExecSpace("ServerOnly")
@@ -22,15 +50,12 @@ script FormationStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void ReleaseGuard(any memory, string lockName, string etag)
-        -- Release only this ETag; retrying an ambiguous release cannot unlock a newer owner.
-        local result = nil
-        if Environment:IsMakerPlay() and (self._T.guardFailures or 0) > 0 then
-            self._T.guardFailures = self._T.guardFailures - 1
-        else
-            result = memory:UpdateVariableAndWait(SharedVariableKeyInfo(lockName, etag), "free")
-        end
+        -- Ownership is fenced by ETag even when a cleanup callback arrives late.
         self._T.releases = self._T.releases or {}
-        if result ~= nil and (result.Code == SharedMemoryResultCode.OK or result.Code == SharedMemoryResultCode.PreconditionFailed or result.Code == SharedMemoryResultCode.NotFound) then
+        local pending = self._T.releases[lockName]
+        local released = not _StorageFaults:Consume("guardFailures") and self:Backend():Release(memory, lockName, etag)
+        if self._T.releases[lockName] ~= pending then return end
+        if released then
             self._T.releases[lockName] = nil
         else
             self._T.releases[lockName] = { memory = memory, etag = etag }
@@ -46,51 +71,30 @@ script FormationStorage extends Logic
         if release ~= nil then self:ReleaseGuard(release.memory, lockName, release.etag) end
     end
 
+    -- Compatibility entry points for existing Maker probes.
     @ExecSpace("ServerOnly")
     method void ConfigureMakerGuardFailures(integer count)
-        -- Inject a guard cleanup failure without bypassing the production acquire/release path.
-        if Environment:IsMakerPlay() then self._T.guardFailures = math.max(0, count) end
+        _StorageFaults:ConfigureMakerGuardFailures(count)
     end
 
     @ExecSpace("ServerOnly")
     method void ConfigureMakerFaults(integer reads, integer writes, number delaySeconds)
-        -- Exercise failure and delayed completion through the storage boundary only in Maker.
-        if not Environment:IsMakerPlay() then return end
-        self._T.readFailures = math.max(0, reads)
-        self._T.writeFailures = math.max(0, writes)
-        self._T.writeDelay = math.max(0, math.min(10, delaySeconds))
+        _StorageFaults:ConfigureMakerFaults(reads, writes, delaySeconds)
     end
 
     @ExecSpace("ServerOnly")
     method void ConfigureMakerAuditFailures(integer count)
-        -- Fail only the GM audit write; ordinary save writes stay on the real path.
-        if Environment:IsMakerPlay() then self._T.auditFailures = math.max(0, count) end
+        _StorageFaults:ConfigureMakerAuditFailures(count)
     end
 
     @ExecSpace("ServerOnly")
     method void ConfigureMakerFailureCode(integer code)
-        -- Exercise the same read/write error paths for timeout and exhausted Credit.
-        if Environment:IsMakerPlay() then self._T.failureCode = code == 1000005 and code or 1000004 end
+        _StorageFaults:ConfigureMakerFailureCode(code)
     end
 
     @ExecSpace("ServerOnly")
     method void ConfigureMakerSaveResponse(string mode, number delaySeconds)
-        -- Fault only formation acknowledgements; transfer persistence continues through the real boundary.
-        if not Environment:IsMakerPlay() then return end
-        self._T.saveResponse = mode
-        self._T.saveResponseDelay = math.max(0, math.min(15, delaySeconds))
-    end
-
-    @ExecSpace("ServerOnly")
-    method table MakerWriteFault()
-        -- What the Maker fault injection holds for the next conditional write: a delay and whether it fails (consuming one failure). Nothing outside Maker.
-        local fault = { delay = 0, fail = false }
-        if Environment:IsMakerPlay() then
-            fault.delay = self._T.writeDelay or 0
-            fault.fail = (self._T.writeFailures or 0) > 0
-            if fault.fail then self._T.writeFailures = self._T.writeFailures - 1 end
-        end
-        return fault
+        _StorageFaults:ConfigureMakerSaveResponse(mode, delaySeconds)
     end
 
     @ExecSpace("ServerOnly")
@@ -109,53 +113,42 @@ script FormationStorage extends Logic
     method void Read(string owner, string key, any complete)
         -- Keep reads event driven and surface an explicit error rather than constructing empty data. owner is a profile code or "global:<name>".
         self:RetryRelease(owner, key)
-        if Environment:IsMakerPlay() and (self._T.readFailures or 0) > 0 then
-            self._T.readFailures = self._T.readFailures - 1
-            complete(self._T.failureCode or 1000004, key, nil)
+        if _StorageFaults:Consume("readFailures") then
+            complete(_StorageFaults:FailureCode(), key, nil)
             return
         end
         self:Storage(owner):GetAsync(key, function(code, loadedKey, raw)
             -- A timed-out first creation is safe to release only after its exact bytes are observed.
             local lockName = self:LockName(owner, key)
             local uncertain = self._T.uncertain and self._T.uncertain[lockName] or nil
-            local missing = code == 1000002 or (code == 0 and raw == nil)
+            local missing = self:IsMissing(code, raw)
             if uncertain ~= nil and uncertain.key == key
                 and ((uncertain.deleting and missing) or (not uncertain.deleting and code == 0 and raw == uncertain.raw)) then
-                self:ReleaseGuard(uncertain.memory, uncertain.lockName, uncertain.etag)
                 self._T.uncertain[lockName] = nil
+                self:ReleaseGuard(uncertain.memory, uncertain.lockName, uncertain.etag)
             end
             complete(code, loadedKey, raw)
         end)
     end
 
     @ExecSpace("ServerOnly")
+    method void Dispatch(string key, any perform, any complete)
+        if Environment:IsMakerPlay() then _StorageFaults:Dispatch(key, perform, complete)
+        else perform(complete) end
+    end
+
+    @ExecSpace("ServerOnly")
     method void Write(string owner, string key, string expected, string raw, any complete)
-        -- Use native callbacks; an owner's caller retains its write lock throughout any delay.
-        if Environment:IsMakerPlay() and key == _FormationService.StorageKey then
-            local mode = self._T.saveResponse or ""
-            if mode == "SILENT" then return end
-            if mode == "FAIL" then complete(1000001) return end
-            if mode == "LATE" then
-                local notify = complete
-                local responseDelay = self._T.saveResponseDelay or 0
-                complete = function(code)
-                    self:Schedule(function() notify(code) end, responseDelay)
-                end
-            end
-        end
-        local fault = self:MakerWriteFault()
-        local perform = function()
-            if fault.fail then complete(self._T.failureCode or 1000004) return end
-            -- Native delete has no compare-and-swap. Existing and first writers share its guard.
+        self:Dispatch(key, function(reply)
+            -- All documents subject to GM deletion share the same guard, even on updates.
             self:BeginExclusive(owner, key, function(code, guard)
-                if code ~= 0 then complete(code) return end
+                if code ~= 0 then reply(code) return end
                 self:StoreGuarded(guard, expected ~= "", expected, raw, function(writeCode, retainGuard)
                     if not retainGuard then self:EndExclusive(guard) end
-                    complete(writeCode, retainGuard)
+                    reply(writeCode, retainGuard)
                 end)
             end)
-        end
-        if fault.delay > 0 then self:Schedule(perform, fault.delay) else perform() end
+        end, complete)
     end
 
     @ExecSpace("ServerOnly")
@@ -170,45 +163,19 @@ script FormationStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void Swap(string owner, string key, string expected, string raw, any complete)
-        -- Compare-and-swap for a table nobody deletes or force-writes (the war town document): the native conditional update alone arbitrates an existing document,
-        -- so no guard can be left behind to block every later writer in the world; only the very first creation (expected "") shares Write's guard.
-        -- The optional second callback value is true when the write might still commit; 2000000 is a definite conflict.
+        -- Only for documents that are never deleted or force-written (ADR 0013).
         if expected == "" then self:Write(owner, key, expected, raw, complete) return end
-        local fault = self:MakerWriteFault()
-        local perform = function()
-            if fault.fail then complete(self._T.failureCode or 1000004) return end
+        self:Dispatch(key, function(reply)
             self:Storage(owner):UpdateAsync(key, expected, raw, function(code, savedKey, value)
-                if code == 1000004 then complete(code, true) return end
-                complete(code == 1000002 and 2000000 or code)
+                reply(code == self.NotFound and self.Conflict or code, code == self.Timeout)
             end)
-        end
-        if fault.delay > 0 then self:Schedule(perform, fault.delay) else perform() end
+        end, complete)
     end
 
     @ExecSpace("ServerOnly")
     method void BeginExclusive(string profile, string key, any complete)
-        -- Use a cross-instance guard for a save item or a target's operation-record ring.
         self:RetryRelease(profile, key)
-        local lockName = self:LockName(profile, key)
-        local audit = self._T.uncertainAudit and self._T.uncertainAudit[lockName] or nil
-        if audit ~= nil then
-            local code, current = _DataStorageService:GetGlobalDataStorage("GMAuditV1"):GetAndWait(profile)
-            if code == 0 and current == audit.cursor then
-                self:EndExclusive(audit.guard)
-                self._T.uncertainAudit[lockName] = nil
-            end
-        end
-        local memoryCode, memory = _WorldInstanceService:GetSharedMemory("BattleFormationWrites")
-        if memoryCode ~= SharedMemoryResultCode.OK or #lockName > 100 then complete(1000001, nil) return end
-        local acquired = memory:CreateVariableAndWait(lockName, "writing")
-        if acquired.Code == SharedMemoryResultCode.AlreadyExists then
-            local current = memory:GetVariableAndWait(lockName)
-            if current.Code == SharedMemoryResultCode.OK and current.Info.Value == "free" then
-                acquired = memory:UpdateVariableAndWait(SharedVariableKeyInfo(lockName, current.Info.ETag), "writing")
-            end
-        end
-        if acquired.Code ~= SharedMemoryResultCode.OK then complete(1000007, nil) return end
-        complete(0, { profile = profile, key = key, memory = memory, lockName = lockName, etag = acquired.Info.ETag })
+        self:Backend():Acquire(profile, key, self:LockName(profile, key), complete)
     end
 
     @ExecSpace("ServerOnly")
@@ -219,9 +186,8 @@ script FormationStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void WriteGuarded(table guard, boolean exists, string expected, string raw, any complete)
-        if Environment:IsMakerPlay() and (self._T.writeFailures or 0) > 0 then
-            self._T.writeFailures = self._T.writeFailures - 1
-            complete(self._T.failureCode or 1000004, false)
+        if _StorageFaults:Consume("writeFailures") then
+            complete(_StorageFaults:FailureCode(), false)
             return
         end
         self:StoreGuarded(guard, exists, expected, raw, complete)
@@ -232,9 +198,9 @@ script FormationStorage extends Logic
         if exists then
             local storage = self:Storage(guard.profile)
             storage:UpdateAsync(guard.key, expected, raw, function(code, savedKey, value)
-                local retainGuard = code == 1000004
+                local retainGuard = code == self.Timeout
                 if retainGuard then self:KeepUncertain(guard, raw, false) end
-                complete(code == 1000002 and 2000000 or code, retainGuard)
+                complete(code == self.NotFound and self.Conflict or code, retainGuard)
             end)
             return
         end
@@ -246,8 +212,8 @@ script FormationStorage extends Logic
         -- First creation has no native CAS, so recheck absence with the guard held.
         local storage = self:Storage(guard.profile)
         storage:GetAsync(guard.key, function(readCode, loadedKey, current)
-            if not (readCode == 1000002 or (readCode == 0 and current == nil)) then
-                complete(readCode == 0 and 2000000 or readCode, false)
+            if not self:IsMissing(readCode, current) then
+                complete(readCode == 0 and self.Conflict or readCode, false)
                 return
             end
             storage:SetAsync(guard.key, raw, function(code, savedKey)
@@ -261,18 +227,17 @@ script FormationStorage extends Logic
     @ExecSpace("ServerOnly")
     method void DeleteGuarded(table guard, string expected, any complete)
         -- All writers share this guard because storage has no conditional delete.
-        if Environment:IsMakerPlay() and (self._T.writeFailures or 0) > 0 then
-            self._T.writeFailures = self._T.writeFailures - 1
-            complete(self._T.failureCode or 1000004, false)
+        if _StorageFaults:Consume("writeFailures") then
+            complete(_StorageFaults:FailureCode(), false)
             return
         end
         local storage = self:Storage(guard.profile)
         storage:GetAsync(guard.key, function(code, loadedKey, current)
-            if code == 1000002 or (code == 0 and current ~= expected) then complete(2000000, false) return end
+            if code == self.NotFound or (code == 0 and current ~= expected) then complete(self.Conflict, false) return end
             if code ~= 0 then complete(code, false) return end
             storage:DeleteAsync(guard.key, function(deleteCode, deletedKey)
-                if deleteCode == 1000004 then self:KeepUncertain(guard, "", true) end
-                complete(deleteCode, deleteCode == 1000004)
+                if deleteCode == self.Timeout then self:KeepUncertain(guard, "", true) end
+                complete(deleteCode, deleteCode == self.Timeout)
             end)
         end)
     end
@@ -287,128 +252,85 @@ script FormationStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method integer AuditSlot(string id)
-        -- Only accept canonical ring IDs before constructing a storage key.
-        local slot = tonumber(string.match(id, "^([1-9]%d?):[%x%-]+$"))
-        if slot == nil or slot > 20 then return nil end
-        return slot
+    method void CancelMutation(table job)
+        job.closed = true
+        if job.timer ~= nil then _TimerService:ClearTimer(job.timer) job.timer = nil end
+        if self._T.jobs ~= nil then self._T.jobs[job] = nil end
     end
 
     @ExecSpace("ServerOnly")
-    method table DecodeAudit(string raw, string profile, integer slot)
-        -- Treat damaged or mismatched metadata as unreadable.
-        if raw == nil then return nil end
-        local ok, record = pcall(function() return _HttpService:JSONDecode(raw) end)
-        if not ok or type(record) ~= "table" or type(record.id) ~= "string" or self:AuditSlot(record.id) ~= slot
-            or record.target ~= profile or type(record.key) ~= "string" or type(record.gm) ~= "string"
-            or type(record.timeMs) ~= "number" or type(record.outcome) ~= "string" or type(record.beforeExists) ~= "boolean" then return nil end
-        return record
-    end
-
-    @ExecSpace("ServerOnly")
-    method void ListAudit(string profile, any complete)
-        -- Fetch metadata in one batch, using the cursor to preserve ring order across wraparound.
-        local storage = _DataStorageService:GetGlobalDataStorage("GMAuditV1")
-        local code, cursor = storage:GetAndWait(profile)
-        if code == 1000002 or (code == 0 and cursor == nil) then complete(0, {}) return end
-        if code ~= 0 then complete(code, nil) return end
-        local newest = self:AuditSlot(cursor)
-        if newest == nil then complete(2000001, nil) return end
-        local keys, metadata, records = {}, {}, {}
-        for offset = 0, 19 do
-            table.insert(keys, profile .. "_" .. tostring((newest - 1 - offset) % 20 + 1))
+    method table Mutate(string owner, string key, table policy, any decide, any complete)
+        -- decide(bytes or nil) returns { bytes?, value?, retry?, failed? }. No bytes means no write.
+        -- Only opt into timeout retries for decisions idempotent across a possible late commit.
+        local job = { attempts = 0, conflicts = 0, failures = 0 }
+        self._T.jobs = self._T.jobs or {}
+        self._T.jobs[job] = true
+        if policy.conflictBudget then job.started = DateTime.UtcNow.Elapsed end
+        local attempt = nil
+        local function finish(status, value)
+            self:CancelMutation(job)
+            complete(status, value, job)
         end
-        local batchCode, pages = storage:BatchGetAndWait(keys)
-        if batchCode ~= 0 then complete(batchCode, nil) return end
-        while true do
-            for _, item in ipairs(pages:GetCurrentPageDatas() or {}) do metadata[item.KeyInfo.Key] = item.Value end
-            if pages.IsLastPage then break end
-            local pageCode = pages:LoadNextPageAndWait()
-            if pageCode ~= 0 then complete(pageCode, nil) return end
-            pages:MoveToNextPageAndWait()
-        end
-        local checkCode, current = storage:GetAndWait(profile)
-        if checkCode ~= 0 then complete(checkCode, nil) return end
-        if current ~= cursor then complete(2000000, nil) return end
-        for index, key in ipairs(keys) do
-            if metadata[key] ~= nil then
-                local record = self:DecodeAudit(metadata[key], profile, (newest - index) % 20 + 1)
-                if record == nil or (index == 1 and record.id ~= cursor) then complete(2000001, nil) return end
-                table.insert(records, record)
-            elseif index == 1 then
-                complete(2000001, nil)
-                return
+        attempt = function()
+            if job.closed then return end
+            job.attempts = job.attempts + 1
+            local active = true
+            local function resolve(status, value)
+                if not active or job.closed then return end
+                active = false
+                if job.timer ~= nil then _TimerService:ClearTimer(job.timer) job.timer = nil end
+                if status == "OK" or status == "INVALID" then finish(status, value) return end
+                local delay = policy.delay or 0
+                local conflict = status == "CONFLICT" or (policy.busyConflict and status == "BUSY")
+                if conflict and policy.conflictBudget then
+                    job.conflicts = job.conflicts + 1
+                    local elapsed = (DateTime.UtcNow.Elapsed - job.started) / 1000
+                    if policy.onConflict then policy.onConflict(job.conflicts, elapsed) end
+                    if elapsed >= policy.conflictBudget then
+                        finish(status, nil)
+                        return
+                    end
+                    delay = policy.conflictDelay(job.conflicts)
+                else
+                    job.failures = job.failures + 1
+                    if (not conflict and not policy.retryErrors) or job.failures >= policy.attempts then
+                        finish(status, nil)
+                        return
+                    end
+                end
+                if delay <= 0 then attempt() return end
+                job.timer = _TimerService:SetTimerOnce(function()
+                    job.timer = nil
+                    attempt()
+                end, delay)
             end
+            if policy.timeout then
+                job.timer = _TimerService:SetTimerOnce(function() resolve("TIMEOUT", nil) end, policy.timeout)
+            end
+            self:Read(owner, key, function(code, loadedKey, raw)
+                if not active or job.closed then return end
+                if self:IsMissing(code, raw) then raw = nil
+                elseif code ~= 0 then resolve(self:Status(code), nil) return end
+                local decision = decide(raw)
+                if decision.failed then resolve("INVALID", nil) return end
+                if decision.retry then resolve("FAILED", nil) return end
+                if decision.bytes == nil then resolve("OK", decision.value) return end
+                local function written(result)
+                    if not active or job.closed then return end
+                    if policy.onWrite then policy.onWrite(result) end
+                    resolve(self:Status(result), decision.value)
+                end
+                if policy.swap then self:Swap(owner, key, raw or "", decision.bytes, written)
+                else self:Write(owner, key, raw or "", decision.bytes, written) end
+            end)
         end
-        complete(0, records)
-    end
-
-    @ExecSpace("ServerOnly")
-    method integer ReadAuditBefore(table guard, string recordId, table snapshot)
-        -- The caller holds the target's audit and save guards during restore.
-        local slot = self:AuditSlot(recordId)
-        if slot == nil then return 1000002 end
-        local storage = _DataStorageService:GetGlobalDataStorage("GMAuditV1")
-        local key = guard.profile .. "_" .. tostring(slot)
-        local code, raw = storage:GetAndWait(key)
-        if code ~= 0 then return code end
-        local record = self:DecodeAudit(raw, guard.profile, slot)
-        if record == nil or record.id ~= recordId or record.key ~= guard.key then return 1000002 end
-        snapshot.exists = record.beforeExists
-        snapshot.raw = ""
-        if not snapshot.exists then return 0 end
-        local beforeCode, before = storage:GetAndWait(key .. "_before")
-        if beforeCode ~= 0 then return beforeCode end
-        if before == nil then return 1000002 end
-        snapshot.raw = before
-        return 0
-    end
-
-    @ExecSpace("ServerOnly")
-    method void AppendAudit(table guard, table record, string before, string after, any complete)
-        -- Atomically replace the oldest slot and its two byte-exact snapshots.
-        if Environment:IsMakerPlay() and (self._T.auditFailures or 0) > 0 then
-            self._T.auditFailures = self._T.auditFailures - 1
-            complete(1000004, nil, nil, false)
-            return
-        end
-        local profile = guard.profile
-        local storage = _DataStorageService:GetGlobalDataStorage("GMAuditV1")
-        local code, cursor = storage:GetAndWait(profile)
-        local slot = 0
-        if code == 0 and cursor ~= nil then
-            slot = self:AuditSlot(cursor)
-            if slot == nil then complete(2000001, nil, nil, false) return end
-        elseif code ~= 0 and code ~= 1000002 then
-            complete(code, nil, nil, false)
-            return
-        end
-        slot = slot % 20 + 1
-        cursor = tostring(slot) .. ":" .. _UtilLogic:NewGuid()
-        local audit = profile .. "_" .. tostring(slot)
-        record.id = cursor
-        local pending = _HttpService:JSONEncode(record)
-        local result, succeededKeys = storage:TransactSetAndWait({
-            [profile] = cursor, [audit] = pending, [audit .. "_before"] = before, [audit .. "_after"] = after
-        })
-        if result == 1000004 then
-            -- Keep ownership while a timed-out append can still replace this slot.
-            self._T.uncertainAudit = self._T.uncertainAudit or {}
-            self._T.uncertainAudit[guard.lockName] = { guard = guard, cursor = cursor }
-        end
-        complete(result, audit, pending, result == 1000004)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void CompleteAudit(string auditKey, string pending, table record, any complete)
-        -- The pending record ID fences late outcome writes after the slot is reused.
-        _DataStorageService:GetGlobalDataStorage("GMAuditV1"):UpdateAsync(auditKey, pending, _HttpService:JSONEncode(record),
-            function(code, key, value) complete(code) end)
+        attempt()
+        return job
     end
 
     @ExecSpace("ServerOnly")
     method void OnEndPlay()
-        -- Release every delayed storage-boundary callback when this room shuts down.
+        for job, _ in pairs(self._T.jobs or {}) do self:CancelMutation(job) end
         for timer, _ in pairs(self._T.timers or {}) do _TimerService:ClearTimer(timer) end
     end
 end
