@@ -14,7 +14,6 @@ script FormationLobby extends Logic
         self._T.editWhenSelected = 0
         self._T.showUnits = false
         self._T.townPanel = false
-        self._T.controllerWas = true
         self._T.savingNoticeText = ""
         for _, path in ipairs({ "Lobby", "Editor", "EditorControls", "Editor/Catalog/Template", "SavingNotice", "Status", "EditorControls/Status" }) do
             self:SetEnabled(path, false)
@@ -57,6 +56,7 @@ script FormationLobby extends Logic
         -- Leaving the town, even into the editor, ends the town panel and gives the player their controls back.
         if self._T.townPanel and not inTown then self:CloseTownPanel() end
         if player.CurrentMapName == "matchprobe" or player.CurrentMapName == "testbattle" or (inTown and not self._T.townPanel) then
+            _OverlayCoordinator:Close("FORMATION")
             self.root:SetEnable(false)
             return
         end
@@ -125,12 +125,8 @@ script FormationLobby extends Logic
         -- The town NPC shows the lobby screen over the town; the player stops walking until it closes.
         local player = _UserService.LocalPlayer
         if not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) or self._T.townPanel then return end
+        if not _OverlayCoordinator:Open("TOWN_LOBBY") then return end
         self._T.townPanel = true
-        local controller = player.PlayerControllerComponent
-        self._T.controllerWas = not isvalid(controller) or controller.Enable
-        if isvalid(controller) then controller.Enable = false end
-        local movement = player.MovementComponent
-        if isvalid(movement) then movement:Stop() end
         -- Force the map-entry refresh so the panel starts from the confirmed saved teams.
         self._T.mapName = ""
         log("[VRF][TownLobby] opened in " .. player.CurrentMapName)
@@ -141,9 +137,7 @@ script FormationLobby extends Logic
         -- Return the walking controls and hide the screen; the saved teams are untouched.
         if not self._T.townPanel then return end
         self._T.townPanel = false
-        local player = _UserService.LocalPlayer
-        local controller = isvalid(player) and player.PlayerControllerComponent or nil
-        if isvalid(controller) then controller.Enable = self._T.controllerWas end
+        _OverlayCoordinator:Close("TOWN_LOBBY")
         self._T.mapName = ""
         self:Render()
         log("[VRF][TownLobby] closed")
@@ -302,6 +296,7 @@ script FormationLobby extends Logic
         local mapName = self._T.mapName
         local inLobby = self:OnLobbyScreen()
         local inEditor = mapName == "formationsim"
+        _OverlayCoordinator:SetLayer("FORMATION", (inLobby or inEditor) and (view.confirmKind ~= "" or view.saving == true))
         self:SetEnabled("ExitConfirm", view.confirmKind ~= "")
         self:RenderSavingNotice(view)
         self:SetEnabled("Lobby", inLobby)
@@ -414,6 +409,8 @@ script FormationLobby extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
+        _OverlayCoordinator:Close("TOWN_LOBBY")
+        _OverlayCoordinator:Close("FORMATION")
         -- Release authored button subscriptions at world session shutdown.
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end

@@ -20,23 +20,13 @@ script FactionWarMapSession extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string Interact(string kind, boolean localPlayer, number now, number timeout)
-        if not localPlayer then return "" end
+    method boolean BeginSelection(number now, number timeout)
+        local s = self._T.state
         self:Tick(now)
-        local s = self._T.state
-        if self:BlocksInteraction() then return "" end
-        if kind == "SELECT" then
-            -- An explicit press supersedes the old map's relist bookkeeping.
-            s.relists = 0
-            s.deadline = now + timeout
-        end
-        return kind
-    end
-
-    @ExecSpace("ClientOnly")
-    method boolean BlocksInteraction()
-        local s = self._T.state
-        return s.open or s.message == true or s.deadline ~= nil
+        if s.open or s.message or s.deadline ~= nil then return false end
+        s.relists = 0
+        s.deadline = now + timeout
+        return true
     end
 
     @ExecSpace("ClientOnly")

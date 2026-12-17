@@ -9,18 +9,6 @@ script PlayerSkillManagement extends Logic
     property string ClickSoundRUID = "972843e759204d3e9ad84e7d3fa94f83"
     property string DefaultIconRUID = "1705e3c5b2c146ac9a699f96fb067408"
     property number SoundVolume = 1.0
-    property table ModalOverlayPaths = {
-        "/ui/WorldMapGroup/Overlay",
-        "/ui/WorldMapGroup/Confirm",
-        "/ui/WorldMapGroup/Message",
-        "/ui/FactionWarGroup/TeamPreview",
-        "/ui/FactionWarGroup/FactionChoice",
-        "/ui/AbsentResultGroup/Popup",
-        "/ui/GMPanelGroup/Panel",
-        "/ui/MonsterDexGroup/Book",
-        "/ui/FormationGroup/SavingNotice",
-        "/ui/FormationGroup/ExitConfirm",
-    }
 
     @ExecSpace("ClientOnly")
     method boolean IsOpen()
@@ -36,41 +24,6 @@ script PlayerSkillManagement extends Logic
             return _PlayerSkillLoadout:SupportsMap(mapName)
         end
         return false
-    end
-
-    @ExecSpace("ClientOnly")
-    method boolean IsModalBlocked()
-        -- Hide town entry and close cleanly while a full-screen town dialog or lobby overlay owns the screen.
-        if _FormationLobby ~= nil and _FormationLobby.IsTownPanelOpen ~= nil and _FormationLobby:IsTownPanelOpen() then return true end
-        if _EntityService == nil then return false end
-        for _, path in ipairs(self.ModalOverlayPaths) do
-            local node = _EntityService:GetEntityByPath(path)
-            if isvalid(node) and node.Enable then return true end
-        end
-        return false
-    end
-
-    @ExecSpace("ClientOnly")
-    method void LockTownControl(Entity player)
-        -- Pause town movement keys while the modal skill editor is open without altering lobby identity behavior.
-        if self._T.ctrlSaved ~= nil or not isvalid(player) then return end
-        local controller = player.PlayerControllerComponent
-        local was = not isvalid(controller) or controller.Enable
-        self._T.ctrlSaved = { player = player, enabled = was }
-        if isvalid(controller) then controller.Enable = false end
-        local movement = player.MovementComponent
-        if isvalid(movement) then movement:Stop() end
-    end
-
-    @ExecSpace("ClientOnly")
-    method void RestoreTownControl()
-        -- Restore the movement state captured when the town editor opened.
-        local saved = self._T.ctrlSaved
-        if saved == nil then return end
-        self._T.ctrlSaved = nil
-        if not isvalid(saved.player) then return end
-        local controller = saved.player.PlayerControllerComponent
-        if isvalid(controller) then controller.Enable = saved.enabled end
     end
 
     @ExecSpace("ClientOnly")
@@ -181,7 +134,7 @@ script PlayerSkillManagement extends Logic
     method void OnEndPlay()
         -- Release all input handlers, even when Play ends on the open page.
         self:ClearSlotDim()
-        self:RestoreTownControl()
+        _OverlayCoordinator:Close("SKILLS")
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.source) then binding.source:DisconnectEvent(binding.eventType, binding.key) end
         end
@@ -223,13 +176,11 @@ script PlayerSkillManagement extends Logic
             if wasOpen then
                 self:Close()
                 self:AbandonLoadIfUnsupported(supported)
-            else
-                self:RestoreTownControl()
             end
             if supported and _PlayerSkillLoadout ~= nil then _PlayerSkillLoadout:RequestState() end
         end
         self._T.inLobby = inLobby
-        local modalBlocked = self:IsModalBlocked()
+        local modalBlocked = not _OverlayCoordinator:CanOpen("SKILLS")
         local canEdit = supported and not modalBlocked and (_MatchFlowInput == nil or _MatchFlowInput:AllowsFormationActions())
         local openBtn = self:UiEntity(self.openButton)
         local townBtn = self:UiEntity(self.townButton)
@@ -252,13 +203,10 @@ script PlayerSkillManagement extends Logic
         -- Reopening during a save keeps the same pending operation and snapshot.
         local player = _UserService.LocalPlayer
         if not isvalid(self.overlay) or not isvalid(player) or not self:SupportsMap(player.CurrentMapName) then return end
-        if self:IsModalBlocked() then return end
         if _MatchFlowInput ~= nil and not _MatchFlowInput:AllowsFormationActions() then return end
-        if self._T.open then return end
+        if self._T.open or not _OverlayCoordinator:Open("SKILLS") then return end
         self._T.open = true
         self.overlay:SetEnable(true)
-        local lobbyMap = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout.LobbyMap or "formationlobby"
-        if player.CurrentMapName ~= lobbyMap then self:LockTownControl(player) end
         log("[VRF][SkillManagement] open map=" .. player.CurrentMapName)
         if self._T.pending == nil then self:Load() else self:Render() end
     end
@@ -268,7 +216,7 @@ script PlayerSkillManagement extends Logic
         -- Closing cancels only placement; all completed edits still go through the save queue.
         self:CancelPlacement()
         self._T.open = false
-        self:RestoreTownControl()
+        _OverlayCoordinator:Close("SKILLS")
         if isvalid(self.overlay) then self.overlay:SetEnable(false) end
     end
 
@@ -526,7 +474,7 @@ script PlayerSkillManagement extends Logic
     @ExecSpace("ClientOnly")
     method void HandleKey(KeyDownEvent event)
         -- Escape cancels a held skill first; right-click never closes the page.
-        if not self._T.open then return end
+        if not self._T.open or not _OverlayCoordinator:CanOpen("SKILLS") then return end
         if event.key == KeyboardKey.Mouse1 then self:CancelPlacement() end
         if event.key == KeyboardKey.Escape then
             if self._T.drag ~= nil or self._T.held ~= nil then self:CancelPlacement() else self:Close() end
@@ -536,7 +484,7 @@ script PlayerSkillManagement extends Logic
     @ExecSpace("ClientOnly")
     method void HandleScroll(MouseScrollEvent event)
         -- Wheel only moves the library under the pointer.
-        if not self._T.open or event.ScrollDelta == 0 then return end
+        if not self._T.open or event.ScrollDelta == 0 or not _OverlayCoordinator:CanOpen("SKILLS") then return end
         if self:Contains(self:Ui("Window/Library"), _InputService:GetCursorPosition()) then
             self:Scroll(event.ScrollDelta > 0 and -1 or 1)
         end

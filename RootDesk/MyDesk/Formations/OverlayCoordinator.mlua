@@ -1,0 +1,144 @@
+@Logic
+script OverlayCoordinator extends Logic
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Layers are declared by their owners, never inferred from another screen's UI path.
+        self._T.layers = self._T.layers or {}
+        self._T.claims = self._T.claims or {}
+        self._T.players = self._T.players or {}
+        log("[VRF][Overlay] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean IsOpen(string name)
+        return self._T.layers ~= nil and self._T.layers[name] == true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean CanOpen(string name)
+        -- Peer panels are exclusive. The town lobby hosts its own GM and dex buttons.
+        if name == "RESULT" then return true end
+        if self:IsOpen("RESULT") then return false end
+        for active, _ in pairs(self._T.layers or {}) do
+            if active ~= name then
+                local child = active == "TOWN_LOBBY" and (name == "GM" or name == "DEX")
+                local message = active == "MESSAGE" and name == "MAP" and self:IsOpen("MAP")
+                if not child and not message then return false end
+            end
+        end
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Open(string name)
+        if not self:CanOpen(name) then return false end
+        self:SetLayer(name, true)
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Close(string name)
+        self:SetLayer(name, false)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetLayer(string name, boolean shown)
+        -- Mandatory replies and confirmations can cover an existing layer without discarding it.
+        if self:IsOpen(name) == shown then return end
+        self._T.layers = self._T.layers or {}
+        self._T.layers[name] = shown or nil
+        if shown then self:Hold(name, _UserService.LocalPlayer, true, false)
+        else self:Release(name) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean HudVisible()
+        return self._T.layers == nil or next(self._T.layers) == nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean AllowsWorldInput(Entity actor)
+        return isvalid(actor) and actor == _UserService.LocalPlayer and self:HudVisible()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Hold(any owner, Entity player, boolean control, boolean hide)
+        -- Each owner contributes at most one claim. Visibility and input have independent baselines.
+        self._T.claims = self._T.claims or {}
+        self._T.players = self._T.players or {}
+        local previous = self._T.claims[owner]
+        if previous ~= nil and previous.player == player and previous.control == control and previous.hide == hide and isvalid(player) then return end
+        self:Release(owner)
+        if not isvalid(player) then return end
+        local state = self._T.players[player]
+        if state == nil then
+            state = { control = 0, hide = 0 }
+            self._T.players[player] = state
+        end
+        self._T.claims[owner] = { player = player, control = control, hide = hide }
+        if control then
+            state.control = state.control + 1
+            if state.control == 1 and isvalid(player.MovementComponent) then player.MovementComponent:Stop() end
+        end
+        if hide then state.hide = state.hide + 1 end
+        self:Apply(player, state)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Release(any owner)
+        local claim = self._T.claims and self._T.claims[owner] or nil
+        if claim == nil then return end
+        self._T.claims[owner] = nil
+        local player = claim.player
+        local state = self._T.players[player]
+        if claim.control then state.control = state.control - 1 end
+        if claim.hide then state.hide = state.hide - 1 end
+        self:Apply(player, state)
+        if state.control == 0 and state.hide == 0 then self._T.players[player] = nil end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Apply(Entity player, table state)
+        if not isvalid(player) then return end
+        local controller = player.PlayerControllerComponent
+        if state.control > 0 and isvalid(controller) then
+            if state.enabled == nil then state.enabled = controller.Enable end
+            if controller.Enable then controller.Enable = false end
+        elseif state.enabled ~= nil and isvalid(controller) then
+            controller.Enable = state.enabled
+            state.enabled = nil
+        end
+        if state.hide > 0 then
+            if state.visible == nil then state.visible = player.Visible end
+            if player.Visible then player:SetVisible(false, false, false) end
+        elseif state.visible ~= nil then
+            player:SetVisible(state.visible, false, false)
+            state.visible = nil
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) then player = nil end
+        if player ~= self._T.localPlayer then
+            self._T.localPlayer = player
+            for name, _ in pairs(self._T.layers) do self:Hold(name, player, true, false) end
+        end
+        -- Acquire the destination before releasing the source when changing maps.
+        local map = isvalid(player) and player.CurrentMapName or ""
+        if map == "formationlobby" then self:Hold("LOBBY_MAP", player, true, true) end
+        if map == "formationsim" then self:Hold("EDITOR_MAP", player, true, false) end
+        if map ~= "formationlobby" then self:Release("LOBBY_MAP") end
+        if map ~= "formationsim" then self:Release("EDITOR_MAP") end
+        for entity, state in pairs(self._T.players) do self:Apply(entity, state) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        for owner, _ in pairs(self._T.claims or {}) do self:Release(owner) end
+        self._T.layers = {}
+        self._T.localPlayer = nil
+    end
+end

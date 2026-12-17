@@ -92,10 +92,10 @@ script GMPanel extends Logic
             self:Close()
             if userId ~= "" then self:RequestIdentity() end
         end
-        local allowed = entry ~= "" and self._T.authorized and _MatchFlowInput:AllowsFormationActions()
+        local allowed = entry ~= "" and self._T.authorized and _OverlayCoordinator:CanOpen("GM") and _MatchFlowInput:AllowsFormationActions()
         if self._T.open and (not allowed or self._T.openedFrom ~= entry) then self:Close() end
         if isvalid(self.lobbyButton) and isvalid(self.townButton) then
-            self.lobbyButton.Entity:SetEnable(entry == "LOBBY" and self._T.authorized and not self._T.open)
+            self.lobbyButton.Entity:SetEnable(entry == "LOBBY" and allowed and not self._T.open)
             self.lobbyButton.Enable = allowed
             self.townButton.Entity:SetEnable(entry == "TOWN" and allowed and not self._T.open)
         end
@@ -178,8 +178,7 @@ script GMPanel extends Logic
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return "" end
         if _FactionWarTownDocument:IsTown(player.CurrentMapName) then
             -- FormationLobby stops updating its cached map while its root is hidden in town.
-            if _FormationLobby:IsTownPanelOpen() then return "LOBBY" end
-            if _FactionWarTeam:IsOpen() or _FactionWarMapUI:BlocksInteraction() then return "" end
+            if _OverlayCoordinator:IsOpen("TOWN_LOBBY") then return "LOBBY" end
             return "TOWN"
         end
         if _FormationLobby:OnLobbyScreen() and isvalid(_FormationLobby.root) and _FormationLobby.root.EnabledInHierarchy then return "LOBBY" end
@@ -188,13 +187,13 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean CanOpen()
-        return self._T.authorized and self:EntryContext(_UserService.LocalPlayer) ~= "" and _MatchFlowInput:AllowsFormationActions()
+        return self._T.authorized and _OverlayCoordinator:CanOpen("GM") and self:EntryContext(_UserService.LocalPlayer) ~= "" and _MatchFlowInput:AllowsFormationActions()
     end
 
     @ExecSpace("ClientOnly")
     method void Open()
         -- Open the panel and load the displayed target through the normal RPC path.
-        if not self:CanOpen() or self._T.open then return end
+        if not self:CanOpen() or self._T.open or not _OverlayCoordinator:Open("GM") then return end
         self._T.open = true
         self._T.openedFrom = self:EntryContext(_UserService.LocalPlayer)
         if not self._T.warpStartedAt then self.warpText.Text = "選擇自己的目的地" end
@@ -204,6 +203,7 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void Close()
+        _OverlayCoordinator:Close("GM")
         -- Closing discards the selection, not a warp already sent to the server.
         self._T.warpDestination = nil
         self._T.open = false
