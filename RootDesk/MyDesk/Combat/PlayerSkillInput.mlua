@@ -150,16 +150,20 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method any ReadBattle(any session)
-        -- Adapt the local participant's replicated properties to the skill-bar rules.
-        if session == nil then return nil end
-        local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
-        local view = session:GetMapEntity():GetComponent("script.BattleView")
+        if not isvalid(session) then return nil end
+        local map = session.Entity
+        ---@type PlayerSkillCaster
+        local caster = map:GetComponent("script.PlayerSkillCaster")
+        if not isvalid(caster) then return nil end
+        local snapshot = caster:Snapshot(session:SkillSideForPlayer(_UserService.LocalPlayer))
+        if snapshot == nil then return nil end
+        ---@type BattleView
+        local view = map:GetComponent("script.BattleView")
         local sign = isvalid(view) and view:GetViewerSign() or 1
-        return { session = session, matchKey = session:SkillRequestKey(),
-            toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end,
-            definition = session:SkillBarDefinitionForProfile(profile),
-            details = session:SkillBarDetailsForProfile(profile) or "",
-            state = session:SkillStateForProfile(profile) }
+        snapshot.session = caster
+        snapshot.matchKey = caster:SkillRequestKey()
+        snapshot.toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end
+        return snapshot
     end
 
     @ExecSpace("ClientOnly")
@@ -562,11 +566,14 @@ script PlayerSkillInput extends Logic
         local rejection = result.rejection
         if rejection ~= nil then self:TriggerRejectFeedback(rejection.slot, rejection.reason) end
         local request = result.request
-        if request == nil then return end
+        if request == nil or not isvalid(session) then return end
+        ---@type PlayerSkillCaster
+        local caster = session.Entity:GetComponent("script.PlayerSkillCaster")
+        if not isvalid(caster) then return end
         if request.serial ~= nil then
-            session:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
+            caster:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
         else
-            session:RequestCastPlayerSkill(request.slot, session.SessionGeneration)
+            caster:RequestCastPlayerSkill(request.slot, session.SessionGeneration)
         end
     end
 

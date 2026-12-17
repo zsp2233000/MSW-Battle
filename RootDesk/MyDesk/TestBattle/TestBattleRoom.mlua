@@ -56,8 +56,10 @@ script TestBattleRoom extends Component
         if battle.SessionGeneration == 0 and not battle:InitializeTestBattle() then return false end
         local options = battle:GetDeploymentOptions()
         if options == nil then return false end
-        if self._T.session.skillLoadout ~= nil then
-            battle:SetPlayerLoadout(self._T.session.ownerProfile, self._T.session.skillLoadout)
+        ---@type PlayerSkillCaster
+        local caster = self.Entity:GetComponent("script.PlayerSkillCaster")
+        if not isvalid(caster) or not caster:BindSide("PLAYER", self._T.session.ownerProfile, self._T.session.skillLoadout) then
+            return false
         end
         local catalog = {}
         for _, option in ipairs(options) do
