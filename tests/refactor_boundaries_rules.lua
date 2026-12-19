@@ -15,7 +15,7 @@ local function read()
     end)
     return value
 end
-storage:ConfigureMakerGuardFailures(1)
+_StorageFaults:ConfigureMakerGuardFailures(1)
 assert(save('', 'first') == 'OK')
 local lock = storage:LockName('P', 'doc')
 assert(storage._T.releases[lock] and read() == 'first' and not storage._T.releases[lock])

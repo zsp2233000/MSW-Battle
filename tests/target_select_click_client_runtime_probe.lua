@@ -113,7 +113,8 @@ local ok, failure = pcall(function()
     elseif STEP == "SELECT_ZOOM" then
         if _FactionWarMapSession:View().open then ui:Close() end
         -- What the NPC's InteractionEvent handler sends: the real RPC and the real answer.
-        ui:Interact(_UserService.LocalPlayer, "SELECT", "")
+        assert(_OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer), "town input is available")
+        _FactionWarMapSession:RequestSelection()
         assert(await(function() return _FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
         assert(_FactionWarMapSession:View().zoom == ui.SelectZoom and ui:Ui(ui.ViewPath .. "/Content").UITransformComponent.UIScale.x == ui.SelectZoom, "the selection opens at " .. tostring(ui.SelectZoom) .. "x: zoom=" .. tostring(_FactionWarMapSession:View().zoom))
         local centre = viewPoint(ORIGIN)

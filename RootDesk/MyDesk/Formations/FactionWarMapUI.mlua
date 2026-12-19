@@ -30,7 +30,6 @@ script FactionWarMapUI extends Logic
     property number ArrowBaseY = 60
     property table ArrowBob = { 9, 6, 3, 0 }
     -- Seconds the NPC waits for the server's answer to a press before it accepts another press (the server drops a press it cannot answer).
-    property number AskTimeout = 5
 
     @ExecSpace("ClientOnly")
     method Entity Ui(string path)
@@ -51,9 +50,9 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Release service, viewport and button handlers.
-        _OverlayCoordinator:Close("MAP")
-        _OverlayCoordinator:Close("MAP_REQUEST")
-        _OverlayCoordinator:Close("MESSAGE")
+        _OverlayCoordinator:Close(_OverlayCoordinator.MapLayer)
+        _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
+        _OverlayCoordinator:Close(_OverlayCoordinator.MessageLayer)
         if self._T.key ~= nil then _InputService:DisconnectEvent(KeyDownEvent, self._T.key) end
         if self._T.wheel ~= nil then _InputService:DisconnectEvent(MouseScrollEvent, self._T.wheel) end
         local input = self._T.mapInput
@@ -113,7 +112,7 @@ script FactionWarMapUI extends Logic
     method void HandleWheel(MouseScrollEvent event)
         -- Zoom at the cursor, but only while the cursor is inside the viewport.
         local state = _FactionWarMapSession:View()
-        if not state.open or state.selected ~= nil or state.message or event.ScrollDelta == 0 or not _OverlayCoordinator:CanOpen("MAP") then return end
+        if not state.open or state.selected ~= nil or state.message or event.ScrollDelta == 0 or not _OverlayCoordinator:CanOpen(_OverlayCoordinator.MapLayer) then return end
         local view = self:Ui(self.ViewPath)
         if not isvalid(view) then return end
         local screenPoint = _InputService:GetCursorPosition()
@@ -330,15 +329,6 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void Interact(Entity actor, string kind, string target)
-        -- Reject remote interaction events before routing the local intent through ADR 0015.
-        if not isvalid(actor) or actor ~= _UserService.LocalPlayer or self:BlocksInteraction() then return end
-        if kind == "SELECT" then self:RequestSelection()
-        elseif kind == "LOBBY" then _FormationLobby:OpenTownPanel()
-        elseif kind == "GATE" then _FactionWar:RequestGate(target) end
-    end
-
-    @ExecSpace("ClientOnly")
     method boolean BlocksInteraction()
         -- ADR 0015: map, pending selection and notices all reserve town interaction.
         return not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer)
@@ -348,7 +338,7 @@ script FactionWarMapUI extends Logic
     method boolean CanOpen()
         -- The map belongs to the towns; the lobby screen drawn over a town hides it too.
         local player = _UserService.LocalPlayer
-        return isvalid(player) and _FactionWar:IsTown(player.CurrentMapName) and _OverlayCoordinator:CanOpen("MAP")
+        return isvalid(player) and _FactionWar:IsTown(player.CurrentMapName) and _OverlayCoordinator:CanOpen(_OverlayCoordinator.MapLayer)
     end
 
     @ExecSpace("ClientOnly")
@@ -413,7 +403,7 @@ script FactionWarMapUI extends Logic
     method void ExpireAsk()
         -- Return control when the pending selection request expires.
         if _FactionWarMapSession:Tick(DateTime.UtcNow.Elapsed) then
-            _OverlayCoordinator:Close("MAP_REQUEST")
+            _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
             log("[VRF][FactionWarMap] ui select answer timed out")
         end
     end
@@ -421,7 +411,7 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void HandleKey(KeyDownEvent event)
         -- M opens the map in a town and closes it anywhere.
-        if event == nil or event.key ~= KeyboardKey.M or not _OverlayCoordinator:CanOpen("MAP") then return end
+        if event == nil or event.key ~= KeyboardKey.M or not _OverlayCoordinator:CanOpen(_OverlayCoordinator.MapLayer) then return end
         -- The confirmation window and the message window own the screen until they are answered.
         local view = _FactionWarMapSession:View()
         if view.selected ~= nil or view.message then return end
@@ -453,7 +443,7 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void Reveal()
         -- Open the map in the given mode, using the same palette for the legend and towns.
-        _OverlayCoordinator:SetLayer("MAP", true)
+        _OverlayCoordinator:SetLayer(_OverlayCoordinator.MapLayer, true)
         local legend = "Overlay/Window/Side/Legend/"
         local ally, enemy = self:Ui(legend .. "Ally"), self:Ui(legend .. "Enemy")
         if isvalid(ally) then ally.SpriteGUIRendererComponent.Color = _FactionWarUI.AllyTownColor end
@@ -485,17 +475,6 @@ script FactionWarMapUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void RequestSelection()
-        -- Reserve the interaction until a reply or timeout; the server still validates the actor.
-        if not self:CanOpen() or not _OverlayCoordinator:Open("MAP_REQUEST") then return end
-        if not _FactionWarMapSession:BeginSelection(DateTime.UtcNow.Elapsed, self.AskTimeout * 1000) then
-            _OverlayCoordinator:Close("MAP_REQUEST")
-            return
-        end
-        _FactionWarAttack:RequestSelect()
-    end
-
-    @ExecSpace("ClientOnly")
     method void RenderSelection()
         -- Keep the target confirmation in sync with the shared skill save gate.
         local view = _FactionWarMapSession:Selection(_PlayerSkillManagementState:Readiness())
@@ -507,7 +486,7 @@ script FactionWarMapUI extends Logic
     @ExecSpace("ClientOnly")
     method void HideMap()
         -- Release map input independently of any notice still on screen.
-        _OverlayCoordinator:Close("MAP")
+        _OverlayCoordinator:Close(_OverlayCoordinator.MapLayer)
         local overlay = self:Ui("Overlay")
         if isvalid(overlay) then overlay:SetEnable(false) end
         self:RenderSelection()
@@ -521,7 +500,7 @@ script FactionWarMapUI extends Logic
         log("[VRF][FactionWarMap] ui select status=" .. status .. " town=" .. town .. " targets=" .. tostring(#targets))
         local player = _UserService.LocalPlayer
         local sameTown = isvalid(player) and player.CurrentMapName == town
-        _OverlayCoordinator:Close("MAP_REQUEST")
+        _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
         local decision = _FactionWarMapSession:SelectReply(status, header, targets, board, sameTown, sameTown and self:CanOpen(), DateTime.UtcNow.Elapsed)
         if decision.kind == "UNWATCH" then
             _FactionWarMap:RequestClose()
@@ -560,7 +539,7 @@ script FactionWarMapUI extends Logic
         if text == "" then return end
         local window = self:Ui("Message")
         if not isvalid(window) then return end
-        _OverlayCoordinator:SetLayer("MESSAGE", true)
+        _OverlayCoordinator:SetLayer(_OverlayCoordinator.MessageLayer, true)
         _FactionWarMapSession:Message(true)
         self:SetText("Message/Window/Text", text)
         window:SetEnable(true)
@@ -571,7 +550,7 @@ script FactionWarMapUI extends Logic
     method void DismissMessage()
         -- 確定: close the message window; the NPCs answer again.
         if not _FactionWarMapSession:Message(false) then return end
-        _OverlayCoordinator:Close("MESSAGE")
+        _OverlayCoordinator:Close(_OverlayCoordinator.MessageLayer)
         local window = self:Ui("Message")
         if isvalid(window) then window:SetEnable(false) end
         log("[VRF][FactionWarMap] ui message dismissed")

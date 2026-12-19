@@ -174,6 +174,24 @@ script PlayerSkillCaster extends Component
         return bar
     end
 
+    @ExecSpace("ClientOnly")
+    method any InputSnapshot(Entity player)
+        -- Return a participant's bar with its request identity and local field projection.
+        if not isvalid(self.Entity) then return nil end
+        local session = self.Entity:GetComponent("script.BattleSession")
+        if not isvalid(session) then return nil end
+        local snapshot = self:Snapshot(session:SkillSideForPlayer(player))
+        if snapshot == nil then return nil end
+        local key = self:SkillRequestKey()
+        if key == "" then return nil end
+        local view = self.Entity:GetComponent("script.BattleView")
+        local sign = isvalid(view) and view:GetViewerSign() or 1
+        snapshot.caster = self
+        snapshot.matchKey = key
+        snapshot.toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end
+        return snapshot
+    end
+
     method any Snapshot(string side)
         -- Expose only the requested side's replicated bar.
         if side == "PLAYER" then

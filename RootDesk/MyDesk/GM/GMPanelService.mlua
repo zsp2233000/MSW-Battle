@@ -25,12 +25,12 @@ script GMPanelService extends Logic
     @ExecSpace("ServerOnly")
     method string WarpSelf(string userId, any destination)
         -- Only the RPC sender can travel. The profile selected in the save editor is irrelevant.
-        local result = _StandbyGuard:RunGM(userId, "GM_WARP", function(lease)
+        local result = _StandbyGuard:RunGM(userId, _StandbyGuard.GMWarpAction, function(lease)
             if type(destination) ~= "string" or not _FactionWar:IsTown(destination) then return "WARP_INVALID" end
             return _FactionWar:VisitTown(lease.player, userId, destination)
         end)
-        if result.blocked == "NOT_GM" then return "FORBIDDEN" end
-        if result.blocked == "UNAVAILABLE" then return "WARP_FAILED" end
+        if result.blocked == _StandbyGuard.NotGMBlock then return "FORBIDDEN" end
+        if result.blocked == _StandbyGuard.UnavailableBlock then return "WARP_FAILED" end
         if result.blocked then return "WARP_BUSY" end
         local status = result.outcome
         log("[VRF][GM] warp town=" .. tostring(destination) .. " status=" .. status)

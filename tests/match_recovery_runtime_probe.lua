@@ -26,22 +26,22 @@ local ok, detail = pcall(function()
     assert(await(function() return session.saved.activeSlot == 1 and not session.pending end), 'fixture active')
 
     _FormationService.SaveTimeoutSeconds = 1
-    if MODE == 'RESERVE' then _FormationStorage:ConfigureMakerFaults(0, 0, 2.5) end
+    if MODE == 'RESERVE' then _StorageFaults:ConfigureMakerFaults(0, 0, 2.5) end
     _MatchFlow:QueueForUser(userId)
     assert(_MatchFlow:IsFormationLocked(userId), 'reservation keeps editing locked')
     if MODE == 'CANCEL' then
-        _FormationStorage:ConfigureMakerFaults(0, 0, 2.5)
+        _StorageFaults:ConfigureMakerFaults(0, 0, 2.5)
         _MatchFlow:CancelForUser(userId)
         assert(_MatchFlow:IsFormationLocked(userId), 'unconfirmed cancellation keeps editing locked')
     end
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     wait(3)
     -- Retry exactly the visible cancel command; no status/relogin/read is allowed to repair the cache first.
     _MatchFlow:CancelForUser(userId)
     assert(not _MatchFlow:IsFormationLocked(userId), 'cancellation retry unlocks after the late durable write')
     assert(session.saved.slots['1'].revision == 1 and session.saved.activeSlot == 1, 'saved formation unchanged')
 end)
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 _FormationService.SaveTimeoutSeconds = previousTimeout
 if userId ~= nil and _MatchFlow:IsFormationLocked(userId) then _MatchFlow:Recover(userId) end
 _FormationService.StorageKey, _FormationHandoff.StorageKey = previousKey, previousTransfer

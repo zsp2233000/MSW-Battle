@@ -451,7 +451,7 @@ script FormationService extends Logic
         local player = _UserService:GetUserEntityByUserId(senderUserId)
         if not isvalid(player) then return end
         local record = self:GetSession(senderUserId)
-        if _StandbyGuard:BlockedBy(senderUserId, "TRAVEL", nil) ~= "" then
+        if _StandbyGuard:BlockedBy(senderUserId, _StandbyGuard.TravelAction, nil) ~= "" then
             if record ~= nil then self:Publish(record) end
             return
         end

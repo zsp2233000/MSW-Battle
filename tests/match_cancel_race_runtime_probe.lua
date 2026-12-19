@@ -47,7 +47,7 @@ local ok, detail = pcall(function()
         local rejected = false
         _TimerService:SetTimerOnce(function()
             if not await(function() return _MatchFlow:StateForUser(firstId) == 'SAVING' end) then return end
-            _FormationStorage:ConfigureMakerFaults(0, 0, 1)
+            _StorageFaults:ConfigureMakerFaults(0, 0, 1)
             local ticket = _MatchFlow:PlayerFlow(firstId).phase
             _MatchFlow:CancelForUser(firstId)
             rejected = _MatchFlow:PlayerFlow(firstId).phase == ticket and _MatchFlow:IsFormationLocked(firstId)
@@ -76,7 +76,7 @@ end)
 _MatchFlow.SaveDelaySeconds = previousDelay
 _MatchFaults:ConfigureCancel(0, 0)
 _MatchFaults:ConfigureWithdraw(false)
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 -- ENTRY keeps movement faults armed until the client exercises the visible Stop Entry control.
 if MODE ~= 'ENTRY' then _MatchFaults:ConfigureTransfer(0, 0) end
 if not ok then log('[VRF][Cancel52Race] FAIL ' .. MODE .. ' ' .. tostring(detail)) end

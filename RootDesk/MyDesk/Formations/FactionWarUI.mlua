@@ -85,7 +85,7 @@ script FactionWarUI extends Logic
         local visible = _FactionWar:IsTown(map) and _OverlayCoordinator:HudVisible()
         if hud.Enable ~= visible then hud:SetEnable(visible) end
         local close = self:Ui("LobbyClose")
-        local showClose = _OverlayCoordinator:IsOpen("TOWN_LOBBY") and _OverlayCoordinator:CanOpen("TOWN_LOBBY")
+        local showClose = _OverlayCoordinator:IsOpen(_OverlayCoordinator.TownLobbyLayer) and _OverlayCoordinator:CanOpen(_OverlayCoordinator.TownLobbyLayer)
         if isvalid(close) and close.Enable ~= showClose then close:SetEnable(showClose) end
     end
 
@@ -120,8 +120,8 @@ script FactionWarUI extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Release faction input and detach UI subscriptions at shutdown.
-        _OverlayCoordinator:Close("FACTION")
-        _OverlayCoordinator:Close("TEAM")
+        _OverlayCoordinator:Close(_OverlayCoordinator.FactionLayer)
+        _OverlayCoordinator:Close(_OverlayCoordinator.TeamLayer)
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.key) end
         end
@@ -130,7 +130,7 @@ script FactionWarUI extends Logic
     @ExecSpace("ClientOnly")
     method void CloseChoice()
         -- Dismiss the faction picker without retaining its input claim.
-        _OverlayCoordinator:Close("FACTION")
+        _OverlayCoordinator:Close(_OverlayCoordinator.FactionLayer)
         local choice = self:Ui("FactionChoice")
         if isvalid(choice) then choice:SetEnable(false) end
     end
@@ -141,7 +141,7 @@ script FactionWarUI extends Logic
         local player = _UserService.LocalPlayer
         local choice = self:Ui("FactionChoice")
         if not isvalid(player) or player.CurrentMapName ~= "formationlobby" or not isvalid(choice) or self._T.pending then return end
-        if not _OverlayCoordinator:Open("FACTION") then return end
+        if not _OverlayCoordinator:Open(_OverlayCoordinator.FactionLayer) then return end
         choice:SetEnable(true)
         self._T.canChoose = false
         self:Request("")
@@ -150,7 +150,7 @@ script FactionWarUI extends Logic
     @ExecSpace("ClientOnly")
     method void Request(string faction)
         -- Submit one entry request for the selected faction.
-        if self._T.pending or (faction ~= "" and not self._T.canChoose) or not _OverlayCoordinator:CanOpen("FACTION") then return end
+        if self._T.pending or (faction ~= "" and not self._T.canChoose) or not _OverlayCoordinator:CanOpen(_OverlayCoordinator.FactionLayer) then return end
         self._T.pending = true
         self:ShowEntryControls(faction == "" and "正在讀取國戰資料…" or "正在加入陣營…", self._T.canChoose)
         _FactionWar:RequestEntry(faction)

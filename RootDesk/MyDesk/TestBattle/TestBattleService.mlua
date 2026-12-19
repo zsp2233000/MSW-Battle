@@ -109,7 +109,7 @@ script TestBattleService extends Logic
         -- Validate caller GM identity and standby state, allocate an isolated room, and move the GM inside.
         local userId = senderUserId
         if userId == nil or userId == "" then return end
-        local result = _StandbyGuard:RunGM(userId, "TEST_BATTLE", function(lease)
+        local result = _StandbyGuard:RunGM(userId, _StandbyGuard.TestBattleAction, function(lease)
             return self:EnterRoom(userId, lease)
         end)
         local status = result.blocked or result.outcome

@@ -1,6 +1,25 @@
 @Logic
 script StandbyGuard extends Logic
 
+    property string EntryAction = "ENTRY"
+    property string AttackAction = "ATTACK"
+    property string GateAction = "GATE"
+    property string TravelAction = "TRAVEL"
+    property string QueueAction = "QUEUE"
+    property string GMWarpAction = "GM_WARP"
+    property string TestBattleAction = "TEST_BATTLE"
+    property string BusyBlock = "BUSY"
+    property string WarBusyBlock = "WAR_BUSY"
+    property string LandingBusyBlock = "LANDING_BUSY"
+    property string InBattleBlock = "IN_BATTLE"
+    property string UnavailableBlock = "UNAVAILABLE"
+    property string MatchBusyBlock = "MATCH_BUSY"
+    property string FormationBusyBlock = "FORMATION_BUSY"
+    property string SkillBusyBlock = "SKILL_BUSY"
+    property string NotGMBlock = "NOT_GM"
+    property string InEditorBlock = "IN_EDITOR"
+    property string InvalidMapBlock = "INVALID_MAP"
+
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
         -- Start a room-local registry of exclusive travel leases.
@@ -17,10 +36,10 @@ script StandbyGuard extends Logic
     @ExecSpace("ServerOnly")
     method string TravelBlock(string userId, string action, any lease)
         -- Queue admission also checks travel, but must still be able to recover an existing ticket.
-        if self._T.leases[userId] ~= lease then return "BUSY" end
-        if _FactionWarAttack:IsResolving(userId) then return "WAR_BUSY" end
-        if action ~= "ENTRY" and _FactionWar:TravelPending(userId) then return "WAR_BUSY" end
-        if _FactionWarLanding:IsJudging(userId) then return "LANDING_BUSY" end
+        if self._T.leases[userId] ~= lease then return self.BusyBlock end
+        if _FactionWarAttack:IsResolving(userId) then return self.WarBusyBlock end
+        if action ~= self.EntryAction and _FactionWar:TravelPending(userId) then return self.WarBusyBlock end
+        if _FactionWarLanding:IsJudging(userId) then return self.LandingBusyBlock end
         return ""
     end
 
@@ -29,11 +48,11 @@ script StandbyGuard extends Logic
         -- Rechecks may ignore their own reservation, never another request's.
         local travel = self:TravelBlock(userId, action, lease)
         if travel ~= "" then return travel end
-        if _RoomService:IsInstanceRoom() then return "IN_BATTLE" end
-        if _MatchFlow:IsOffline(userId) then return "UNAVAILABLE" end
-        if _MatchFlow:IsBusyForUser(userId) or _FormationHandoff:IsLockedForUser(userId) then return "MATCH_BUSY" end
-        if _FormationService:StandbyBusy(userId, action == "ENTRY") then return "FORMATION_BUSY" end
-        if _PlayerSkillLoadout:IsBusyForUser(userId) then return "SKILL_BUSY" end
+        if _RoomService:IsInstanceRoom() then return self.InBattleBlock end
+        if _MatchFlow:IsOffline(userId) then return self.UnavailableBlock end
+        if _MatchFlow:IsBusyForUser(userId) or _FormationHandoff:IsLockedForUser(userId) then return self.MatchBusyBlock end
+        if _FormationService:StandbyBusy(userId, action == self.EntryAction) then return self.FormationBusyBlock end
+        if _PlayerSkillLoadout:IsBusyForUser(userId) then return self.SkillBusyBlock end
         return ""
     end
 
@@ -41,14 +60,14 @@ script StandbyGuard extends Logic
     method string CheckGM(string userId, table lease)
         -- Revalidate identity, origin and standby state after any yielding operation.
         local player = _UserService:GetUserEntityByUserId(userId)
-        if not isvalid(player) or not isvalid(player.PlayerComponent) then return "NOT_GM" end
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return self.NotGMBlock end
         local profile = player.PlayerComponent.ProfileCode
-        if not _GMCommandService:IsGM(profile or "") then return "NOT_GM" end
+        if not _GMCommandService:IsGM(profile or "") then return self.NotGMBlock end
         local origin = player.CurrentMapName
-        if lease.player ~= nil and (lease.player ~= player or lease.profile ~= profile or lease.originMap ~= origin) then return "BUSY" end
-        if origin == "formationsim" then return "IN_EDITOR" end
-        if origin == "matchprobe" or origin == "testbattle" or _RoomService:IsInstanceRoom() then return "IN_BATTLE" end
-        if origin ~= "formationlobby" and not _FactionWar:IsTown(origin) then return "INVALID_MAP" end
+        if lease.player ~= nil and (lease.player ~= player or lease.profile ~= profile or lease.originMap ~= origin) then return self.BusyBlock end
+        if origin == "formationsim" then return self.InEditorBlock end
+        if origin == "matchprobe" or origin == "testbattle" or _RoomService:IsInstanceRoom() then return self.InBattleBlock end
+        if origin ~= "formationlobby" and not _FactionWar:IsTown(origin) then return self.InvalidMapBlock end
         lease.player, lease.profile, lease.originMap = player, profile, origin
         return self:BlockedBy(userId, lease.action, lease)
     end
@@ -56,7 +75,7 @@ script StandbyGuard extends Logic
     @ExecSpace("ServerOnly")
     method table RunGM(string userId, string action, any perform)
         -- A stale completion cannot release a replacement login's reservation.
-        if self:HasLease(userId) then return { blocked = "BUSY" } end
+        if self:HasLease(userId) then return { blocked = self.BusyBlock } end
         local lease = { action = action }
         self._T.leases[userId] = lease
         local ok, result = pcall(function()
@@ -67,7 +86,7 @@ script StandbyGuard extends Logic
         if self._T.leases[userId] == lease then self._T.leases[userId] = nil end
         if not ok then
             log_error("[VRF][Standby] " .. action .. " failed: " .. tostring(result))
-            return { blocked = "UNAVAILABLE" }
+            return { blocked = self.UnavailableBlock }
         end
         return result
     end

@@ -119,8 +119,9 @@ local ok, failure = pcall(function()
         local player = _UserService.LocalPlayer
         assert(player.CurrentMapName == ORIGIN, "the client stands in " .. ORIGIN)
         assert(not ui:Ui("Overlay").Enable, "the map starts closed")
-        -- What the NPC's InteractionEvent handler sends: the real RPC and the real answer.
-        _FactionWarAttack:RequestSelect()
+        -- Run the same guarded command as the NPC; read the real server reply.
+        assert(_OverlayCoordinator:AllowsWorldInput(player), "the NPC may accept local input")
+        _FactionWarMapSession:RequestSelection()
         assert(await(function() return _FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
         assert(ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is open and no confirmation yet")
         assert(text("Overlay/Window/Side/Header") == "選擇進攻目標", "the selection hint")

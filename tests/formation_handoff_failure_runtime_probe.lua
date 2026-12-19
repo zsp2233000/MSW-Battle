@@ -29,11 +29,11 @@ local ok, detail = pcall(function()
     assert(_FormationHandoff:Restore(userId, ticket.id) and session.writeEpoch == epoch, 'a second restore of the same ticket is acknowledged without applying it again')
     assert(_FormationHandoff:Restore(userId, ticket.id), 'restore retry acknowledged while return is still open')
     _FormationService.SaveTimeoutSeconds = 1
-    _FormationStorage:ConfigureMakerFaults(0, 0, 2.5)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 2.5)
     assert(not _FormationHandoff:Close(userId, ticket, 'RETURNED'), 'timed-out cleanup stays unconfirmed')
     assert(_FormationHandoff:IsLockedForUser(userId), 'unconfirmed cleanup keeps the lock')
     assert(not _FormationHandoff:Reconcile(userId, ticket), 'old bytes do not finish cleanup')
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     _FormationService.SaveTimeoutSeconds = previousTimeout
     wait(3)
     assert(_FormationHandoff:Reconcile(userId, ticket) or _FormationHandoff:Close(userId, ticket, 'RETURNED'), 'late cleanup is reconciled before retry')
@@ -44,9 +44,9 @@ local ok, detail = pcall(function()
 
     local old = reserve()
     _FormationService.SaveTimeoutSeconds = 1
-    _FormationStorage:ConfigureMakerFaults(0, 0, 2.5)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 2.5)
     assert(not _FormationHandoff:FailQueue(userId, old), 'handoff acknowledgement wait is bounded')
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     _FormationService.SaveTimeoutSeconds = previousTimeout
     local current = _FormationHandoff:Read(profile)
     assert(current ~= nil and _FormationHandoff:Close(userId, current, 'CANCELLED'), 'cancel the uncertain older operation')
@@ -62,6 +62,6 @@ local ok, detail = pcall(function()
     log('[VRF][HandoffFailures] PASS bounded transfer wait; late old write and stale unlock fenced')
 end)
 _FormationService.SaveTimeoutSeconds = previousTimeout
-_FormationStorage:ConfigureMakerSaveResponse('', 0)
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerSaveResponse(_FormationService.StorageKey, '', 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 if not ok then log('[VRF][HandoffFailures] FAIL '..tostring(detail)) end

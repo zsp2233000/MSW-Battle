@@ -201,7 +201,8 @@ end
 local ui = _FactionWarMapUI
 _UserService.LocalPlayer = { CurrentMapName = origin }
 DateTime = { UtcNow = { Elapsed = 0 } }
-ui.AskTimeout = 5
+session.AskTimeout = 5
+_FactionWar.IsTown = function(_, town) return town == origin end
 local command
 _FactionWarAttack.RequestSelect = function() command = "SELECT" end
 _FactionWar.RequestGate = function() command = "GATE" end
@@ -213,7 +214,9 @@ local function allowed(kind, now, remote)
     _OverlayCoordinator:SetLayer("MESSAGE", state.message)
     DateTime.UtcNow.Elapsed = now or 0
     command = ""
-    ui:Interact(remote and {} or _UserService.LocalPlayer, kind, target)
+    local npc = ({ SELECT = _FactionWarNpc, LOBBY = _FactionWarLobbyNpc, GATE = _FactionWarGate })[kind]
+    npc.Entity = { Name = "Gate_" .. target }
+    npc:HandleInteractionEvent({ InteractionEntity = remote and {} or _UserService.LocalPlayer })
     return command
 end
 local function blocked(label, now)

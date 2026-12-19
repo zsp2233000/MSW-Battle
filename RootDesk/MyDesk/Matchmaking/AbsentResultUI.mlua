@@ -77,7 +77,7 @@ script AbsentResultUI extends Logic
             local frame = window.UITransformComponent
             frame.RectSize = Vector2(frame.RectSize.x, view.war and self.WarWindowHeight or self.LobbyWindowHeight)
         end
-        _OverlayCoordinator:Open("RESULT")
+        _OverlayCoordinator:Open(_OverlayCoordinator.ResultLayer)
         popup:SetEnable(true)
         log("[VRF][AbsentResultUI] shown match=" .. record.id .. " title=" .. view.title .. " result=" .. view.resultText .. " rows=" .. tostring(#view.rows))
     end
@@ -88,7 +88,7 @@ script AbsentResultUI extends Logic
         local record = self._T.record
         if record == nil then return end
         self._T.record = nil
-        _OverlayCoordinator:Close("RESULT")
+        _OverlayCoordinator:Close(_OverlayCoordinator.ResultLayer)
         local popup = self:Ui("Popup")
         if isvalid(popup) then popup:SetEnable(false) end
         log("[VRF][AbsentResultUI] confirmed match=" .. record.id)
@@ -98,7 +98,7 @@ script AbsentResultUI extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Release the result layer and its subscriptions on shutdown.
-        _OverlayCoordinator:Close("RESULT")
+        _OverlayCoordinator:Close(_OverlayCoordinator.ResultLayer)
         if isvalid(self._T.confirm) and self._T.confirmKey ~= nil then self._T.confirm:DisconnectEvent(ButtonClickEvent, self._T.confirmKey) end
     end
 end

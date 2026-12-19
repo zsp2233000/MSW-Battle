@@ -14,7 +14,7 @@ local ok, detail = pcall(function()
             assert(battle.Phase == "BATTLE", "arm before natural result")
             _MonsterLevelStorage.StorageKey = LEVEL_KEY
             _MonsterLevelStorage.TimeoutSeconds = MODE == "ARM" and 1 or 5
-            _FormationStorage:ConfigureMakerFaults(0, MODE == "FAIL" and 20 or 0, 4)
+            _StorageFaults:ConfigureMakerFaults(0, MODE == "FAIL" and 20 or 0, 4)
             log("[VRF][ResultExperienceFixture] ARMED " .. MODE)
             return
         end
@@ -41,7 +41,7 @@ local ok, detail = pcall(function()
                 log("[VRF][ResultExperienceFixture] CONFIRMED_RETRY_PASS")
             end
         end
-        _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+        _StorageFaults:ConfigureMakerFaults(0, 0, 0)
         for _, user in ipairs(_UserService.UserEntities.Values) do _MatchFlow:ReturnForUser(user.PlayerComponent.UserId) end
         log("[VRF][ResultExperienceFixture] RETURN_DISPATCHED")
         return

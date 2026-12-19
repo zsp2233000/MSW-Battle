@@ -156,8 +156,8 @@ test('#157 lobby and town share PlayerSkillLoadout storage, catalog, UI, and mut
   const warTeam = read('RootDesk/MyDesk/Formations/FactionWarTeam.mlua');
   const warMap = read('RootDesk/MyDesk/Formations/FactionWarMapUI.mlua');
   assert.match(warUi, /self:SiegeActive\(map, snapshot\) and _OverlayCoordinator:HudVisible\(\)/, 'FactionWarUI hides HUD/Siege while SkillManagement is open');
-  assert.match(warTeam, /_OverlayCoordinator:CanOpen\("TEAM"\)/, 'FactionWarTeam hides TeamButton while SkillManagement is open');
-  assert.match(warMap, /_OverlayCoordinator:CanOpen\("MAP"\)/, 'FactionWarMapUI blocks Open while SkillManagement is open');
+  assert.match(warTeam, /_OverlayCoordinator:CanOpen\(_OverlayCoordinator\.TeamLayer\)/, 'FactionWarTeam hides TeamButton while SkillManagement is open');
+  assert.match(warMap, /_OverlayCoordinator:CanOpen\(_OverlayCoordinator\.MapLayer\)/, 'FactionWarMapUI blocks Open while SkillManagement is open');
 });
 
 test('#157 faction war confirmation and attack queue enforce the same skill readiness gate without adding unrelated war rules', () => {
@@ -167,7 +167,7 @@ test('#157 faction war confirmation and attack queue enforce the same skill read
   const flow = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
   const handoff = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
 
-  assert.match(body(attack, 'AttackFor'), /_StandbyGuard:BlockedBy\(userId, "ATTACK"[^]*_StandbyGuard:BlockedBy\(userId, "ATTACK"/);
+  assert.match(body(attack, 'AttackFor'), /_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.AttackAction[^]*_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.AttackAction/);
   assert.match(body(read('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_PlayerSkillLoadout:IsBusyForUser\(userId\)/, 'AttackFor blocks busy/unconfirmed skill loadout before queueing');
   assert.match(body(attack, 'AttackFor'), /"SKILL_LOADOUT_PENDING"/);
   assert.match(body(mapSession, 'AttackReply'), /SKILL_LOADOUT_PENDING/);

@@ -85,6 +85,8 @@ test('S7: shared rules are written once', () => {
   // One Maker fault-injection block for the two compare-and-swap writers; the storage boundary's keys are owners, not profiles.
   const guard = storage();
   const faults = source('RootDesk/MyDesk/Formations/StorageFaults.mlua');
+  assert.doesNotMatch(guard, /ConfigureMaker|WriteMakerGlobalFixture|_FormationService/, 'storage must not expose Maker controls or depend on its callers');
+  assert.match(body(faults, 'WriteMakerGlobalFixture'), /Environment:IsMakerPlay\(\)[^]*string\.sub\(owner[^]*backend:Storage\(owner, prefix\):SetAsync/, 'only Maker can seed a global key through the selected adapter');
   assert.match(body(faults, 'Dispatch'), /self:MakerWriteFault\(\)/);
   assert.match(body(faults, 'Wrap'), /operation == "WRITE"[^]*self:Dispatch/);
   for (const name of ['Write', 'Swap']) {

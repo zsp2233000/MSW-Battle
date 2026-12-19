@@ -80,36 +80,6 @@ script FormationStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void ConfigureMakerGuardFailures(integer count)
-        -- Let legacy probes defer a guard release through the decorated adapter.
-        _StorageFaults:ConfigureMakerGuardFailures(count)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void ConfigureMakerFaults(integer reads, integer writes, number delaySeconds)
-        -- Configure the read and write faults used by existing Maker scenarios.
-        _StorageFaults:ConfigureMakerFaults(reads, writes, delaySeconds)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void ConfigureMakerAuditFailures(integer count)
-        -- Target audit appends without affecting ordinary saves.
-        _StorageFaults:ConfigureMakerAuditFailures(count)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void ConfigureMakerFailureCode(integer code)
-        -- Select the injected native failure for legacy storage probes.
-        _StorageFaults:ConfigureMakerFailureCode(code)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void ConfigureMakerSaveResponse(string mode, number delaySeconds)
-        -- Scope simulated late acknowledgements to the configured formation key.
-        _StorageFaults:ConfigureMakerSaveResponse(_FormationService.StorageKey, mode, delaySeconds)
-    end
-
-    @ExecSpace("ServerOnly")
     method void Read(string owner, string key, any complete)
         -- Domain callers use the named status; the first three fields preserve the Maker probe ABI.
         self:RetryRelease(owner, key)
@@ -142,16 +112,6 @@ script FormationStorage extends Logic
                 end)
             end)
         end, complete)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void WriteMakerGlobalFixture(string owner, string key, string raw, any complete)
-        -- Only Maker probes can replace global fixture data unconditionally; production uses conditional writes.
-        if not Environment:IsMakerPlay() or string.sub(owner, 1, #self.GlobalPrefix) ~= self.GlobalPrefix then
-            complete(false)
-            return
-        end
-        self:Storage(owner):SetAsync(key, raw, function(code) complete(code == 0) end)
     end
 
     @ExecSpace("ServerOnly")

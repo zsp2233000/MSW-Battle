@@ -54,7 +54,7 @@ test('old POC lobby entry is removed and RequestTravel rejects testbattle and in
   const fService = read('RootDesk/MyDesk/Formations/FormationService.mlua');
   const travel = body(fService, 'RequestTravel');
   assert.match(travel, /destination ~= "formationlobby" and destination ~= "formationsim"/);
-  assert.match(travel, /_StandbyGuard:BlockedBy\(senderUserId, "TRAVEL"/);
+  assert.match(travel, /_StandbyGuard:BlockedBy\(senderUserId, _StandbyGuard\.TravelAction/);
   assert.match(body(read('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_RoomService:IsInstanceRoom\(\)/);
   assert.match(travel, /player\.CurrentMapName == "testbattle"/);
 

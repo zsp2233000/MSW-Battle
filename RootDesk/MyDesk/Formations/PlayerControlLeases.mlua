@@ -2,6 +2,14 @@
 script PlayerControlLeases extends Logic
 
     @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Keep claims from owners that initialized first.
+        self._T.claims = self._T.claims or {}
+        self._T.players = self._T.players or {}
+        log("[VRF][ControlLeases] ready")
+    end
+
+    @ExecSpace("ClientOnly")
     method void Hold(any owner, Entity player, boolean control, boolean hide)
         -- Each owner contributes at most one claim. Visibility and input have independent baselines.
         self._T.claims = self._T.claims or {}
@@ -22,6 +30,7 @@ script PlayerControlLeases extends Logic
         end
         if hide then state.hide = state.hide + 1 end
         self:Apply(player, state)
+        log("[VRF][ControlLeases] hold owner=" .. tostring(owner) .. " control=" .. state.control .. " hide=" .. state.hide)
     end
 
     @ExecSpace("ClientOnly")
@@ -35,6 +44,7 @@ script PlayerControlLeases extends Logic
         if claim.control then state.control = state.control - 1 end
         if claim.hide then state.hide = state.hide - 1 end
         self:Apply(player, state)
+        log("[VRF][ControlLeases] release owner=" .. tostring(owner) .. " control=" .. state.control .. " hide=" .. state.hide)
         if state.control == 0 and state.hide == 0 then self._T.players[player] = nil end
     end
 

@@ -61,7 +61,7 @@ script FactionWar extends Logic
     method boolean CanEnterFromLobby(Entity player, string userId)
         -- Gate lobby entry on travel and standby restrictions.
         return self:StillIn(player, userId, "formationlobby") and self._T.inTransit[userId] == nil
-            and _StandbyGuard:BlockedBy(userId, "ENTRY", nil) == ""
+            and _StandbyGuard:BlockedBy(userId, _StandbyGuard.EntryAction, nil) == ""
     end
 
     @ExecSpace("ServerOnly")
@@ -235,7 +235,7 @@ script FactionWar extends Logic
         local origin = player.CurrentMapName
         local gate = self:FindGate(origin, destination)
         if not self:NearGate(player, gate) then return end
-        if _StandbyGuard:BlockedBy(userId, "GATE", nil) ~= "" then
+        if _StandbyGuard:BlockedBy(userId, _StandbyGuard.GateAction, nil) ~= "" then
             self:ReceiveTownNotice(origin, "請先完成目前的對局或配對操作，再離開城鎮。", userId)
             return
         end
@@ -243,7 +243,7 @@ script FactionWar extends Logic
         self:ReadFaction(player.PlayerComponent.ProfileCode, function(faction)
             _FactionWarTownDocument:Read(function(towns)
                 if not self:Finish(userId, player) or not self:StillIn(player, userId, origin) or not self:NearGate(player, gate) then return end
-                if _StandbyGuard:BlockedBy(userId, "GATE", nil) ~= "" then return end
+                if _StandbyGuard:BlockedBy(userId, _StandbyGuard.GateAction, nil) ~= "" then return end
                 if towns == nil or faction == nil then
                     self:ReceiveTownNotice(origin, "暫時無法讀取國戰資料，請再試一次。", userId)
                 elseif not _FactionWarTownDocument:CanPass(faction, origin, destination, towns) then

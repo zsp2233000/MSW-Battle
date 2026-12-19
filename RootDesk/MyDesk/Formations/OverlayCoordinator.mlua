@@ -1,6 +1,18 @@
 @Logic
 script OverlayCoordinator extends Logic
 
+    property string MapLayer = "MAP"
+    property string MapRequestLayer = "MAP_REQUEST"
+    property string MessageLayer = "MESSAGE"
+    property string SkillsLayer = "SKILLS"
+    property string DexLayer = "DEX"
+    property string GMLayer = "GM"
+    property string TeamLayer = "TEAM"
+    property string FactionLayer = "FACTION"
+    property string TownLobbyLayer = "TOWN_LOBBY"
+    property string FormationLayer = "FORMATION"
+    property string ResultLayer = "RESULT"
+
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
         -- Layers are declared by their owners, never inferred from another screen's UI path.
@@ -17,12 +29,12 @@ script OverlayCoordinator extends Logic
     @ExecSpace("ClientOnly")
     method boolean CanOpen(string name)
         -- Peer panels are exclusive. The town lobby hosts its own GM and dex buttons.
-        if name == "RESULT" then return true end
-        if self:IsOpen("RESULT") then return false end
+        if name == self.ResultLayer then return true end
+        if self:IsOpen(self.ResultLayer) then return false end
         for active, _ in pairs(self._T.layers or {}) do
             if active ~= name then
-                local child = active == "TOWN_LOBBY" and (name == "GM" or name == "DEX")
-                local message = active == "MESSAGE" and name == "MAP" and self:IsOpen("MAP")
+                local child = active == self.TownLobbyLayer and (name == self.GMLayer or name == self.DexLayer)
+                local message = active == self.MessageLayer and name == self.MapLayer and self:IsOpen(self.MapLayer)
                 if not child and not message then return false end
             end
         end

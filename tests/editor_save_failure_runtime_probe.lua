@@ -1,8 +1,8 @@
 -- Client, fresh Play with an isolated FormationService.StorageKey (see editor_save_flow_runtime_probe.lua).
 -- Edit MODE/PHASE on the next line, and set the matching storage acknowledgement fault in server_main first:
---   FAIL   : _FormationStorage:ConfigureMakerSaveResponse('FAIL', 0)     explicit failure
---   SILENT : _FormationStorage:ConfigureMakerSaveResponse('SILENT', 0)   never answers, so the 5 s watchdog fires
---   LATE   : _FormationStorage:ConfigureMakerSaveResponse('LATE', 9)     commits, but answers after the watchdog
+--   FAIL   : _StorageFaults:ConfigureMakerSaveResponse(_FormationService.StorageKey, 'FAIL', 0)     explicit failure
+--   SILENT : _StorageFaults:ConfigureMakerSaveResponse(_FormationService.StorageKey, 'SILENT', 0)   never answers, so the 5 s watchdog fires
+--   LATE   : _StorageFaults:ConfigureMakerSaveResponse(_FormationService.StorageKey, 'LATE', 9)     commits, but answers after the watchdog
 -- PHASE 1 injects the fault. Reset the fault with ConfigureMakerSaveResponse('', 0) before PHASE 2 (manual save)
 -- or PHASE 3 (SILENT: confirm, discard and return without saving again).
 local MODE, PHASE = 'FAIL', 1

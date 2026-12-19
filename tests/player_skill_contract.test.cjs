@@ -232,7 +232,8 @@ test('personal loadouts wire per-side replicated bars and read-only TestBattle e
   assert.doesNotMatch(session + source(SESSION), /SkillLoadoutActive|@Sync property string SkillBar/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean BindSide/);
   assert.match(body(session,'Prepare'), /HomeSkillBarDefinition[^]*AwaySkillBarDefinition/);
-  assert.match(body(source(INPUT),'ReadBattle'), /caster:Snapshot\(session:SkillSideForPlayer/);
+  assert.match(body(source(INPUT),'ReadBattle'), /caster:InputSnapshot\(_UserService.LocalPlayer\)/);
+  assert.match(body(source(CASTER),'InputSnapshot'), /self:Snapshot\(session:SkillSideForPlayer\(player\)\)/);
   assert.match(body(session,'Snapshot'), /HomeSkillBarDefinition[^]*HomeSkillBarDetails[^]*AwaySkillBarDefinition[^]*AwaySkillBarDetails/);
   const loadout = source('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
   const readStorage = body(loadout, 'ReadStorageSlots');

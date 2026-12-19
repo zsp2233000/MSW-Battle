@@ -214,36 +214,17 @@ local function newHarness()
     end
 
     -- Minimal UI stubs for PlayerSkillManagement and MatchFlowInput.
-    local nodes = {}
-    local function node(path, x)
-        nodes[path] = {
-            Name = path, Enable = true,
-            UITransformComponent = { x = x or -100, RectSize = Vector2(2, 2), Pivot = Vector2(0.5, 0.5) },
-            TextGUIRendererComponent = { Text = "" },
-            SpriteGUIRendererComponent = {},
-            ButtonComponent = { Enable = true },
-            SetEnable = function(self, v) self.Enable = v end,
+    local function node()
+        return { Enable = true, ButtonComponent = { Enable = true }, TextGUIRendererComponent = {},
+            SetEnable = function(self, value) self.Enable = value end,
             ConnectEvent = function() return 1 end,
             DisconnectEvent = function() end,
-            GetChildByName = function() return nil end,
-        }
-        return nodes[path]
+            GetChildByName = function() return nil end }
     end
-    for i = 1, 4 do
-        node("Window/Slot" .. i, i * 10)
-        node("Window/Slot" .. i .. "/Name")
-        node("Window/Library/Row" .. i, 100 + i * 10)
-    end
-    node("Overlay", 0); node("Ghost"); node("Ghost/Icon"); node("Ghost/Name"); node("Window/Status")
-    _EntityService = { GetEntityByPath = function(_, path) return nodes[path:match("/Overlay/(.*)")] end }
-    _UILogic = { ScreenToLocalUIPosition = function(_, p, frame) return Vector2(p.x - frame.x, p.y) end }
-    _InputService = { GetCursorPosition = function() return Vector2(0, 0) end, ConnectEvent = function() return 1 end, DisconnectEvent = function() end }
-    local vecMt = { __add = function(a, b) return Vector2(a.x + b.x, a.y + b.y) end }
-    Vector2 = function(x, y) return setmetatable({ x = x, y = y }, vecMt) end
-    KeyboardKey = { Escape = 27, Mouse1 = 324, Alpha1 = 49, Alpha2 = 50, Alpha3 = 51, Alpha4 = 52, Keypad1 = 257, Keypad2 = 258, Keypad3 = 259, Keypad4 = 260 }
-    DataRef = function(r) return r end
-    _PlayerSkillManagement.overlay = nodes.Overlay
-    h.openButton = node("OpenSkillBtn")
+    _EntityService = { GetEntityByPath = function() return nil end }
+    _InputService = node()
+    _PlayerSkillManagement.overlay = node()
+    h.openButton = node()
     _PlayerSkillManagement.openButton = h.openButton
     _PlayerSkillManagement._T = {}
     _PlayerSkillManagementState:Reset()
@@ -251,10 +232,12 @@ local function newHarness()
     _PlayerSkillManagement:OnBeginPlay()
     function _PlayerSkillLoadout:RequestOpen(seq)
         senderUserId = h.localUser
+        h.editorPredecessor = seq
         return realRequestOpen(self, seq)
     end
     function _PlayerSkillLoadout:RequestDrop(seq, pred, afterRollback, skillId, dest)
         senderUserId = h.localUser
+        h.editorPredecessor = seq
         return realRequestDrop(self, seq, pred, afterRollback, skillId, dest)
     end
     local realRequestQueue = _MatchFlow.RequestQueue
@@ -286,6 +269,11 @@ local function newHarness()
     _MatchFlowInput.action = node("MatchAction")
     _MatchFlowInput:OnBeginPlay()
     _MatchFlowInput._T.panel = node("Match")
+    function h.placeSkill(id, slot)
+        local edit = assert(_PlayerSkillManagementState:Place(id, slot))
+        _PlayerSkillLoadout:RequestDrop(edit.sequence, edit.predecessor, edit.afterRollback, edit.skillId, edit.destination)
+    end
+
     function h.finishSkillWrite()
         local cb = assert(h.pendingSkillWrite, "expected pending skill write")
         h.pendingSkillWrite = nil
@@ -299,8 +287,7 @@ end
 do
     local h = newHarness()
     _PlayerSkillManagement:Open()
-    _PlayerSkillManagement:Grab(1, Vector2(10, 0))
-    _PlayerSkillManagement:Release(1, Vector2(20, 0))
+    h.placeSkill("skill_field_damage", 2)
     local savingView = _MatchFlowInput:View()
     check(not savingView.enabled and savingView.label == "處理中…" and savingView.text ~= "",
         "UI disables queue and explains waiting while skill save is in flight")
@@ -332,8 +319,7 @@ end
 do
     local h = newHarness()
     _PlayerSkillManagement:Open()
-    _PlayerSkillManagement:Grab(1, Vector2(10, 0))
-    _PlayerSkillManagement:Release(1, Vector2(20, 0))
+    h.placeSkill("skill_field_damage", 2)
     check(h.pendingSkillWrite ~= nil, "the original connection submitted an asynchronous write")
     local lobbyMap = h.users.alice.CurrentMap
     _PlayerSkillLoadout:HandleUserLeave({ UserId = "alice" })
@@ -435,14 +421,13 @@ do
     check(h.openButton.ButtonComponent.Enable and _PlayerSkillManagement:IsOpen(), "skill management starts editable in idle lobby")
 
     _MatchFlow:QueueForUser("alice")
+    local queuedDrop = assert(_PlayerSkillManagementState:Place("skill_point_damage", 1))
     _PlayerSkillManagement:OnUpdate(0.016)
     check(not h.openButton.ButtonComponent.Enable and not _PlayerSkillManagement:IsOpen(),
         "queueing closes skill overlay and disables entry button")
     _PlayerSkillManagement:Open()
     check(not _PlayerSkillManagement:IsOpen(), "skill management refuses to open while queued")
-    local seqBeforeLocked = _PlayerSkillManagementState:Editor().sequence + 1
-    _PlayerSkillManagementState:Editor().sequence = seqBeforeLocked
-    _PlayerSkillLoadout:RequestDrop(seqBeforeLocked, _PlayerSkillManagementState:Editor().predecessor, _PlayerSkillManagementState:Editor().rollback == true, "skill_point_damage", 1)
+    _PlayerSkillLoadout:RequestDrop(queuedDrop.sequence, queuedDrop.predecessor, queuedDrop.afterRollback, queuedDrop.skillId, queuedDrop.destination)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\tskill_field_damage\t"),
         "server rejects direct RequestDrop while player is queued")
 
@@ -452,8 +437,7 @@ do
     check(h.openButton.ButtonComponent.Enable, "cancelling matchmaking re-enables skill editing")
     _PlayerSkillManagement:Open()
     check(_PlayerSkillManagement:IsOpen(), "player can reopen skill management after cancel")
-    _PlayerSkillManagement:Grab(1, Vector2(10, 0))
-    _PlayerSkillManagement:Release(1, Vector2(20, 0))
+    h.placeSkill("skill_field_damage", 2)
     h.finishSkillWrite()
     check(string.find(h.skillSaves.PA, "^1\t\tskill_field_damage\t"), "post-cancel skill drop succeeds cleanly without forced reload")
 
@@ -461,7 +445,8 @@ do
     h.users.alice.CurrentMapName = "matchprobe"
     _PlayerSkillManagement:OnUpdate(0.016)
     check(not h.openButton.Enable and not _PlayerSkillManagement:IsOpen(), "entering match room hides skill button and closes overlay")
-    _PlayerSkillLoadout:RequestDrop(seqBeforeLocked + 10, _PlayerSkillManagementState:Editor().predecessor, _PlayerSkillManagementState:Editor().rollback == true, "skill_field_damage", 1)
+    local confirmed = assert(h.editorPredecessor)
+    _PlayerSkillLoadout:RequestDrop(confirmed + 100, confirmed, false, "skill_field_damage", 1)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\t\tskill_field_damage\t"),
         "server rejects skill edit while in battle")
 end

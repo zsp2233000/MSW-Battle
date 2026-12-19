@@ -57,6 +57,6 @@ test('the team preview shows the ticket\'s frozen team while queued, the saved a
   assert.doesNotMatch(text, /SaveForUser|ActivateForUser|RequestSave|RequestActivate|RequestEdit/, 'the preview has no way to change or replace a team');
   assert.match(body(townUi(), 'OnUpdate'), /_FactionWarTeam:Sync\(name\)/, 'the town script keeps the button in step with the map');
   assert.match(townUi(), /self:Bind\("TeamButton", function\(\) _FactionWarTeam:Open\(\) end\)/);
-  assert.match(body(text, 'Sync'), /_FactionWar:IsTown\(map\) and _OverlayCoordinator:CanOpen\("TEAM"\)/, 'never in the game lobby');
+  assert.match(body(text, 'Sync'), /_FactionWar:IsTown\(map\) and _OverlayCoordinator:CanOpen\(_OverlayCoordinator\.TeamLayer\)/, 'never in the game lobby');
   assert.match(read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua'), /method string TicketIdForUser/, 'the coordinator names the ticket without exposing its payload');
 });

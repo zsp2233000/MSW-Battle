@@ -215,6 +215,42 @@ do
     check(caster:SkillRequestKey() == "", "no request key after teardown")
 end
 
+-- Each local input frame combines the viewer's side, round and projection without a production BattleSession.
+do
+    local world, caster = battlefield(shippedCatalog())
+    world.MatchKey = "match-light"
+    local component = world.entity.GetComponent
+    function world.entity:GetComponent(name)
+        if name == "script.BattleSession" then return world end
+        return component(self, name)
+    end
+    function world:SkillSideForPlayer(player) return player.side end
+    function world:SkillSideForUser(id)
+        if id == "home" then return { profile = "home", side = "PLAYER" } end
+        if id == "away" then return { profile = "away", side = "ENEMY" } end
+    end
+    local view = component(world.entity, "script.BattleView")
+    function view:GetViewerSign() return -1 end
+    function view:ProjectX(x, sign) return x * sign end
+    world:add("home", "PLAYER", 400)
+    world:add("away", "ENEMY", 400)
+    local home = { side = "PLAYER" }
+    local away = { side = "ENEMY" }
+    local frame = assert(caster:InputSnapshot(home))
+    check(frame.matchKey == "match-light" and frame.caster == caster and frame.toFieldX(3) == -3, "one snapshot identifies and projects the local battle")
+    check(frame.definition ~= "" and frame.details ~= "", "binding publishes the slot facts")
+    check(frame.state == "" and caster:InputSnapshot(away).state == "", "no state before a cast")
+    check(caster:InputSnapshot({ side = "" }) == nil, "strangers do not see either bar")
+    check(caster:TryCastSkillForUser("home", 1).accepted, "home casts")
+    local published = caster:InputSnapshot(home).state
+    check(published:sub(1, 3) == "1\t1" and caster:InputSnapshot(away).state == "", "only home shows the spent use")
+    check(not caster:TryCastSkillForUser("home", 1).accepted and caster:InputSnapshot(home).state == published, "refusal does not republish or spend")
+    check(caster:TryCastSkillForUser("away", 1).accepted and caster:InputSnapshot(away).state:sub(1, 3) == "1\t1", "away spends on its own bar")
+    check(frame.state == "", "an earlier snapshot remains a detached value")
+    caster:Reset()
+    check(caster:InputSnapshot(home).state == "" and caster:InputSnapshot(away).state == "", "reset empties both sides")
+end
+
 -- The shipped table's first skill alone, for the bar texts that are checked line by line (the other slots have their own checks).
 local function slotOneCatalog()
     local catalog = instance(_PlayerSkillCatalog)

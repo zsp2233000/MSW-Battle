@@ -28,9 +28,8 @@ local ok, detail = pcall(function()
                 and input:View().action == "QUEUE" and input:View().enabled == true
         end, 100), "idle confirmed lobby ready")
         local state = _PlayerSkillManagementState
-        local saved = state:Editor()
+        assert(not state:IsOpen(), "close the editor before this probe")
         local ran, err = pcall(function()
-            state:Reset()
             local request = state:Open()
             assert(state:Readiness().blocked and not input:View().enabled, "LOADING blocks queue")
             local defaults = { table.unpack(_PlayerSkillLoadout.Defaults) }
@@ -43,7 +42,9 @@ local ok, detail = pcall(function()
             assert(state:ReceiveOpen(state:Load(), true, defaults, ""))
             assert(not state:Readiness().blocked and input:View().enabled, "confirmed ReceiveOpen unblocks queue")
         end)
-        state._T.edit = saved
+        -- The next real open requests the server's authoritative slots with a fresh sequence.
+        state:Close(true)
+        if not ran then state:ReceiveServerState("") end
         assert(ran, err)
         log("[VRF][MatchedSkillLoadoutProbe] LOBBY_UI_PASS")
         return

@@ -64,7 +64,7 @@ test('queue tickets carry the origin and target town through every layer', () =>
 });
 
 test('leaving the town is blocked while engaged and the result settles the towns once', () => {
-  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWar.mlua'), 'RequestGate'), /_StandbyGuard:BlockedBy\(userId, "GATE"/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWar.mlua'), 'RequestGate'), /_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.GateAction/);
   assert.match(body(source('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_MatchFlow:IsBusyForUser[^]*_FormationHandoff:IsLockedForUser/);
   assert.match(source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), /_FactionWarAttack:Settle\(/);
   for (const adapter of ['MatchTransfer', 'MatchFaults']) {

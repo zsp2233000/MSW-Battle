@@ -304,12 +304,6 @@ script MatchFlow extends Logic
         _MatchFlowInput:Observe(snapshot)
     end
 
-    @ExecSpace("ServerOnly")
-    method boolean Belongs(table data, table matched)
-        -- Compatibility for Maker probes. The ticket owns the membership rule.
-        return _FormationHandoff:Belongs(data, matched)
-    end
-
     @ExecSpace("Server")
     method void RequestQueue(string commandId)
         -- Freeze the valid saved active formation; the test never supplies client-authored opponents or stats.
@@ -358,7 +352,7 @@ script MatchFlow extends Logic
         if player == nil then return end
         if not self:QueueAdapter():Configured(self.LeaderboardId) then self:Report(userId, { code = "MATCHMAKING_NOT_CONFIGURED" }) return end
         if self:Runtime():IsInstanceRoom() or playerFlow.busy or playerFlow.phase ~= nil then return end
-        if _StandbyGuard:TravelBlock(userId, "QUEUE", nil) ~= "" then
+        if _StandbyGuard:TravelBlock(userId, _StandbyGuard.QueueAction, nil) ~= "" then
             self:Report(userId, { code = "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" })
             return
         end

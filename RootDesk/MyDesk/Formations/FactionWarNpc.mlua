@@ -4,7 +4,8 @@ script FactionWarNpc extends Component
     @ExecSpace("ClientOnly")
     @EventSender("Self")
     handler HandleInteractionEvent(InteractionEvent event)
-        -- Do not send another selection request while a town overlay owns input.
-        _FactionWarMapUI:Interact(event.InteractionEntity, "SELECT", "")
+        -- Only the unobstructed local player may interact.
+        if not _OverlayCoordinator:AllowsWorldInput(event.InteractionEntity) then return end
+        _FactionWarMapSession:RequestSelection()
     end
 end

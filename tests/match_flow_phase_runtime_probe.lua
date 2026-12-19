@@ -37,9 +37,9 @@ local ok, failure = pcall(function()
     assert(handoff:Reserve(userId, ticket, { attempt = id, requestId = _UtilLogic:NewGuid(), source = _WorldInstanceService.WorldInstanceId, adapter = "local" }))
     assert(handoff:BeginSave(userId, ticket, nil) and handoff:Seal(userId, ticket, nil))
     local pairing = { key = "phase-probe-" .. id, home = player.PlayerComponent.ProfileCode, away = "phase-probe-peer" }
-    _FormationStorage:ConfigureMakerFaults(0, 1, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 1, 0)
     assert(not handoff:Commit(userId, ticket, pairing, 900) and not handoff:CanCancel(ticket), "uncertain commit still owns the pairing")
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     assert(handoff:Commit(userId, ticket, pairing, 900) and ticket.data.state == "TRANSFER", "commit automatically reconciles its exact pending bytes")
     assert(handoff:MarkWarp(userId, ticket) and not handoff:MarkWarp(userId, ticket), "only one marker can authorize warp")
     assert(handoff:Admit(userId, ticket) and handoff:WithdrawAdmission(userId, ticket), "admission and failed move transition")
@@ -48,7 +48,7 @@ local ok, failure = pcall(function()
     log("[VRF][MatchPhaseProbe] HANDOFF PASS commit retry, one-shot warp, admission and terminal close")
 end)
 if not ok then
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     if ticket ~= nil and ticket.data ~= nil then
         if handoff:CanCancel(ticket) then handoff:Close(userId, ticket, "CANCELLED")
         elseif handoff:BeginReturn(userId, ticket) then handoff:Close(userId, ticket, "RETURNED") end

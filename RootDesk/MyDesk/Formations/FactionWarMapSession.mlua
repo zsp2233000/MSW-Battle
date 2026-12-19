@@ -1,6 +1,22 @@
 @Logic
 script FactionWarMapSession extends Logic
 
+    property number AskTimeout = 5
+
+    @ExecSpace("ClientOnly")
+    method void RequestSelection()
+        -- Reserve town input until a reply or timeout; the server validates the request.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) then return end
+        if not _OverlayCoordinator:Open(_OverlayCoordinator.MapRequestLayer) then return end
+        if self._T.state == nil then self:Reset() end
+        if not self:BeginSelection(DateTime.UtcNow.Elapsed, self.AskTimeout * 1000) then
+            _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
+            return
+        end
+        _FactionWarAttack:RequestSelect()
+    end
+
     @ExecSpace("ClientOnly")
     method void Reset()
         self._T.state = { open = false, mode = "view", origin = "", targets = {}, pending = false,
