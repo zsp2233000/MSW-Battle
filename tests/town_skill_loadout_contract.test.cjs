@@ -149,7 +149,11 @@ test('#157 lobby and town share PlayerSkillLoadout storage, catalog, UI, and mut
   assert.match(body(mgmt, 'OnBeginPlay'), /self:BindButton\(townBtn,\s*function\(\)\s*self:Open\(\)\s*end\)/);
   assert.match(body(mgmt, 'OnUpdate'), /SupportsMap/);
   assert.match(body(mgmt, 'Open'), /SupportsMap/);
-  assert.match(mgmt, /method boolean IsOpen\(\)/);
+  assert.match(mgmt, /_PlayerSkillManagementState:IsOpen\(\)/);
+  assert.doesNotMatch(mgmt, /method boolean IsOpen\(\)/);
+  const probe = read('tests/town_skill_loadout_runtime_probe.lua');
+  assert.match(probe, /local editor = _PlayerSkillManagementState[^]*editor:ReceiveServerState\(state\)[^]*editor:ReceiveServerState\(""\)/);
+  assert.doesNotMatch(probe, /_T\.serverState/);
 
   // Town HUD overlays & WorldMap/Team preview mutually hide/block when SkillManagement is open.
   const warUi = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');

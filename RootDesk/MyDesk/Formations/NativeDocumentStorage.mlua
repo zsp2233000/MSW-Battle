@@ -1,6 +1,8 @@
 @Logic
 script NativeDocumentStorage extends Logic
 
+    property string GlobalPrefix = "global:"
+
     @ExecSpace("ServerOnly")
     method void Dispatch(string operation, string key, any perform, any complete)
         -- Only the Maker decorator can defer or suppress a native request.

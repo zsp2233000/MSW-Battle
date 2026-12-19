@@ -1,6 +1,7 @@
 @Logic
 script FactionWarMapSession extends Logic
 
+    -- Let an unanswered NPC request expire without holding town input indefinitely.
     property number AskTimeout = 5
 
     @ExecSpace("ClientOnly")

@@ -55,32 +55,53 @@ script BattleSession extends Component
         self._T.dataReady = false
         self:ResetRosterState()
         self:DisableDefaultPlayer()
-        if self:LoadMonsterData() then
-            local policy = self:ModePolicy()
-            if policy.matched then
-                if self:LoadPlayerSkills() then
-                    self.MatchKey = ""
-                    self.HomeProfile = ""
-                    self.AwayProfile = ""
-                    self.Phase = "WAITING"
-                    log("[VRF][MatchedBattle] waiting for authorized formations")
-                end
-            elseif policy.legacy then
-                local deployment = self:GetDeployment()
-                if isvalid(deployment) then deployment:OpenDeployment(self) end
-            end
-        end
+        if self:LoadMonsterData() then self:ModePolicy().open(self) end
         self._T.initialized = true
         self._T.rebuilding = false
     end
 
+    @ExecSpace("ServerOnly")
+    method void OpenMatchedAdmission()
+        -- Validate skill data before accepting any sealed roster.
+        if not self:LoadPlayerSkills() then return end
+        self.MatchKey, self.HomeProfile, self.AwayProfile = "", "", ""
+        self.Phase = "WAITING"
+        log("[VRF][MatchedBattle] waiting for authorized formations")
+    end
+
     method table ModePolicy()
-        -- Authored mode is fixed for this map instance. Phase and ownership stay live.
+        -- Select the startup and authorization policies once. Room ownership and phase remain live.
         if self._T.policy == nil then
+            local function none() return "" end
+            local function matchSide(session, player)
+                if not session:CanView(player) then return "" end
+                return session:ParticipantSide(player.PlayerComponent.ProfileCode)
+            end
             local policies = {
-                MATCHED = { name = "MATCHED", matched = true, projected = true },
-                TEST = { name = "TEST", test = true, projectCombat = true, deployment = true },
-                LEGACY = { name = "LEGACY", legacy = true, deployment = true },
+                MATCHED = { name = "MATCHED", matched = true, projected = true,
+                    open = function(session) session:OpenMatchedAdmission() end,
+                    viewer = matchSide, skillPlayer = matchSide,
+                    skillProfile = function(session, profile) return session:ParticipantSide(profile) end },
+                TEST = { name = "TEST", test = true, projectCombat = true, deployment = true,
+                    open = function() end,
+                    viewer = function(session, player)
+                        local room = session:GetTestBattleRoom()
+                        return isvalid(room) and room:AllowsOwnerView(player) and "PLAYER" or ""
+                    end,
+                    skillPlayer = function(session, player)
+                        local room = session:GetTestBattleRoom()
+                        return isvalid(room) and room:AllowsOwnerSkillAccess(player) and "PLAYER" or ""
+                    end,
+                    skillProfile = function(session, profile)
+                        local room = session:GetTestBattleRoom()
+                        return isvalid(room) and profile ~= "" and profile == room.OwnerProfile and "PLAYER" or ""
+                    end },
+                LEGACY = { name = "LEGACY", legacy = true, deployment = true,
+                    open = function(session)
+                        local deployment = session:GetDeployment()
+                        if isvalid(deployment) then deployment:OpenDeployment(session) end
+                    end,
+                    viewer = function() return "PLAYER" end, skillPlayer = none, skillProfile = none },
             }
             local name = self.RequireMatchedFormations and "MATCHED"
                 or (isvalid(self.Entity:GetComponent("script.TestBattleRoom")) and "TEST" or "LEGACY")
@@ -100,14 +121,15 @@ script BattleSession extends Component
         return policy.projected == true or (policy.projectCombat == true and (self:IsBattleActive() or self.Phase == "RESULT"))
     end
 
+    method boolean CanView(Entity player)
+        -- Viewers and matched skill users must still belong to this live map.
+        return isvalid(player) and player.CurrentMap == self:GetMapEntity() and isvalid(player.PlayerComponent)
+    end
+
     method string ViewerSide(Entity player)
-        -- Resolve the viewer from live map membership and the sealed sides.
-        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
-        local policy = self:ModePolicy()
-        if policy.matched then return self:ParticipantSide(player.PlayerComponent.ProfileCode) end
-        if policy.legacy then return "PLAYER" end
-        local room = self:GetTestBattleRoom()
-        return isvalid(room) and room:AllowsOwnerView(player) and "PLAYER" or ""
+        -- Delegate side selection after validating live map membership.
+        if not self:CanView(player) then return "" end
+        return self:ModePolicy().viewer(self, player)
     end
 
     method any GetDeployment()
@@ -408,25 +430,13 @@ script BattleSession extends Component
     end
 
     method string SkillSideForProfile(string profile)
-        -- Route snapshots and effects to the caster's side without assigning a match participant.
-        local policy = self:ModePolicy()
-        if policy.matched then return self:ParticipantSide(profile) end
-        if policy.test then
-            local room = self:GetTestBattleRoom()
-            if isvalid(room) and profile ~= "" and profile == room.OwnerProfile then return "PLAYER" end
-        end
-        return ""
+        -- Resolve the profile without assigning a legacy viewer any skills.
+        return self:ModePolicy().skillProfile(self, profile)
     end
 
     method string SkillSideForPlayer(Entity player)
-        -- Server authorization and the HUD both scope skill access to this map's eligible player.
-        local policy = self:ModePolicy()
-        if policy.matched then return self:ViewerSide(player) end
-        if policy.test then
-            local room = self:GetTestBattleRoom()
-            if isvalid(room) and room:AllowsOwnerSkillAccess(player) then return "PLAYER" end
-        end
-        return ""
+        -- Apply the selected map's skill authorization policy.
+        return self:ModePolicy().skillPlayer(self, player)
     end
 
     @ExecSpace("ServerOnly")
@@ -587,7 +597,8 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void SetMatchHooks(func isUserOffline, func resultListener)
+    method void SetMatchHooks(any isUserOffline, any resultListener)
+        -- Keep room-local presence and settlement hooks out of synchronized state.
         self._T.isMatchUserOffline = isUserOffline
         self._T.resultListener = resultListener
     end

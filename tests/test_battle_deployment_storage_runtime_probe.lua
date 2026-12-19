@@ -29,7 +29,7 @@ local ok, detail = pcall(function()
         _FormationService.StorageKey, _MonsterLevelStorage.StorageKey, _FormationHandoff.StorageKey, _AbsentResult.StorageKey,
     }) do
         local code, _, raw = await(function(done) _FormationStorage:Read(profile, key, done) end)
-        assert(code == 0 or code == 1000002, 'read failed for ' .. key .. ': ' .. tostring(code))
+        assert(code == 'OK' or code == 'MISSING', 'read failed for ' .. key .. ': ' .. tostring(code))
         snapshot[key] = raw or false
     end
     local board, raw = await(function(done) _FactionWarTownDocument:ReadTownsRaw(done) end)

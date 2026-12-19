@@ -9,23 +9,29 @@ script PlayerSkillManagementState extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void EnsureState()
+        -- Initialize on first use without exposing the mutable editor to callers.
+        if self._T.edit == nil then self:Reset() end
+    end
+
+    @ExecSpace("ClientOnly")
     method void OnBeginPlay()
         -- Preserve any earlier server notification instead of resetting it.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         log("[VRF][SkillEditorState] ready")
     end
 
     @ExecSpace("ClientOnly")
     method boolean IsOpen()
         -- Report whether the editor currently owns its layer.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         return self._T.edit.open
     end
 
     @ExecSpace("ClientOnly")
     method integer Open()
         -- Reopening during a read or a save resumes the same pipeline.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if s.open then return 0 end
         s.open = true
@@ -35,7 +41,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method void Close(boolean abandonRead)
         -- Close the editor without discarding outstanding writes.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         s.open, s.held = false, nil
         -- Leaving all editable maps fences an outstanding read, never a submitted save.
@@ -48,7 +54,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method integer Load()
         -- Issue one read sequence only when no earlier operation is pending.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if not s.open or s.loading or #s.saves > 0 then return 0 end
         s.sequence = s.sequence + 1
@@ -59,7 +65,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method boolean ReceiveOpen(integer sequence, boolean ok, table slots, string message)
         -- Ignore obsolete reads and retain failures from a previous visit.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if not s.loading or s.sequence ~= sequence then return false end
         s.loading, s.predecessor, s.rollback = false, sequence, false
@@ -79,7 +85,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method table View()
         -- Project the optimistic slots without exposing the pending queue.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         local slots = s.preview or s.slots
         return {
@@ -93,14 +99,14 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method any Held()
         -- Return the current cursor skill, if any.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         return self._T.edit.held
     end
 
     @ExecSpace("ClientOnly")
     method boolean Pick(string skillId)
         -- Take a skill only when the cursor is free and the bar is editable.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if not s.open or s.reload or not s.slots or skillId == "" or s.held ~= nil then return false end
         s.held = skillId
@@ -110,14 +116,14 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method void CancelPlacement()
         -- Clear the cursor without undoing completed edits.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         self._T.edit.held = nil
     end
 
     @ExecSpace("ClientOnly")
     method boolean Escape(boolean dragging)
         -- First escape drops the cursor item; only an empty cursor dismisses the page.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if dragging or s.held ~= nil then self:CancelPlacement() return false end
         return s.open
@@ -126,7 +132,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method any Place(string skillId, integer destination)
         -- Chain displaced skills and enqueue one optimistic edit.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if not s.open or s.reload or not s.slots or (s.held ~= nil and s.held ~= skillId) then return nil end
         local slots = s.preview or s.slots
@@ -147,7 +153,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method string ReceiveDrop(integer sequence, boolean ok, table slots, string message, boolean needsReload, boolean unconfirmed)
         -- Buffer out-of-order replies; only a contiguous acknowledged prefix changes the baseline.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         for _, edit in ipairs(s.saves) do
             if edit.sequence == sequence and edit.reply == nil then
@@ -183,7 +189,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method void ReceiveServerState(string state)
         -- Merge authoritative save state without overriding outstanding edits.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         s.server = state
         if state == "" and #s.saves == 0 then s.unconfirmed = false end
@@ -200,7 +206,7 @@ script PlayerSkillManagementState extends Logic
     @ExecSpace("ClientOnly")
     method table Readiness()
         -- Distinguish pending work from a save that requires explicit confirmation.
-        if self._T.edit == nil then self:Reset() end
+        self:EnsureState()
         local s = self._T.edit
         if s.loading or #s.saves > 0 or s.server == "SAVING" then
             return { blocked = true, code = "SKILL_LOADOUT_PENDING", label = "處理中…",

@@ -52,15 +52,15 @@ local function run()
     elseif STEP == "CONFIRM" then
         local yes = ui("WorldMapGroup/Confirm/Window/Yes")
         assert(yes.EnabledInHierarchy and yes.ButtonComponent.Enable, "first select an eligible destination with confirmed skills")
-        local management = _PlayerSkillManagement
-        local previous = management._T.serverState
+        local editor = _PlayerSkillManagementState
+        assert(not editor:Readiness().blocked, "run the probe with an idle, confirmed editor")
         local checked, reason = pcall(function()
             for _, state in ipairs({ "SAVING", "UNCONFIRMED" }) do
-                management:ReceiveServerState(state)
+                editor:ReceiveServerState(state)
                 assert(await(function() return not yes.ButtonComponent.Enable end), state .. " blocks confirm")
             end
         end)
-        management:ReceiveServerState(previous)
+        editor:ReceiveServerState("")
         assert(checked, reason)
         assert(await(function() return yes.ButtonComponent.Enable end), "confirmed config can queue")
     elseif STEP == "REAL_ROOM" or STEP == "GUARD_ROOM" then

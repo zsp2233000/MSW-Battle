@@ -1,7 +1,7 @@
 -- Exercise actual policies with an isolated byte store and a deterministic clock.
 Environment = { IsMakerPlay = function() return true end }
 local storage = _FormationStorage
-storage:UseBackend(_MemoryDocumentStorage:Create())
+_StorageFaults:UseBackend(_MemoryDocumentStorage:Create())
 local function save(expected, bytes)
     local result
     storage:Save('P', 'doc', expected, bytes, false, function(status) result = status end)
@@ -9,8 +9,8 @@ local function save(expected, bytes)
 end
 local function read()
     local value
-    storage:Read('P', 'doc', function(code, key, raw, status)
-        assert(code == 0 and key == 'doc' and status == 'OK')
+    storage:Read('P', 'doc', function(status, key, raw)
+        assert(key == 'doc' and status == 'OK')
         value = raw
     end)
     return value
@@ -60,7 +60,45 @@ local epoch = record.epoch
 late()
 assert(record.epoch == epoch and ticket.data.state == 'CANCELLED')
 _MatchRuntime:UseRuntime(nil)
-storage:UseBackend(nil)
+_StorageFaults:ConfigureMakerSaveResponse(handoff.StorageKey, '', 0)
+
+-- Persist a disposable sealed ticket through the real document adapter.
+local envelopes = {}
+function _HttpService:JSONEncode(value)
+    table.insert(envelopes, value)
+    return tostring(#envelopes)
+end
+function _HttpService:JSONDecode(value) return envelopes[tonumber(value)] end
+_FormationService.ProfileOwnedBy = function(_, user, profile) return user == 'owner' and profile == 'Q' end
+local sealed = { schema = 1, profile = 'Q', attempt = 'B', state = 'TRANSFER', started = 10, expires = 20,
+    source = 'LOBBY', matchKey = 'M', transfer = { coordinateSchema = 2, saved = '{}', fixed = '[]', confirmedRaw = '{}', editSlot = 1 } }
+storage:Write('Q', handoff.StorageKey, '', _HttpService:JSONEncode(sealed), function(status) assert(status == 'OK') end)
+local entry = assert(handoff:Read('Q'))
+local dispatches = 0
+local function warp(profile)
+    assert(profile == 'Q' and handoff:Read('Q').data.warpIssued == true)
+    dispatches = dispatches + 1
+    return 42
+end
+local dispatched = handoff:DispatchWarp('owner', entry, warp)
+assert(dispatched.issued and dispatched.serviceCode == 42)
+local repeated = handoff:DispatchWarp('owner', entry, warp)
+assert(not repeated.issued and repeated.previous and dispatches == 1)
+local function eligible() return true end
+_StorageFaults:ConfigureMakerFaults(0, 1, 0)
+assert(handoff:EnterMatch('owner', entry, eligible, function() error('unconfirmed entry must not move') end) == 'ADMISSION_SAVE_FAILED')
+assert(handoff:EnterMatch('owner', entry, eligible, function()
+    assert(entry.data.state == 'IN_ROOM', 'move begins only after durable admission')
+    return false
+end) == 'ROOM_MOVE_FAILED')
+assert(handoff:Read('Q').data.state == 'TRANSFER', 'confirmed failed movement rolls back to transfer')
+assert(handoff:EnterMatch('owner', entry, eligible, function() return true end) == 'ROOM_MOVE_OK')
+local returned = handoff:ReturnToLobby('owner', entry, function()
+    assert(entry.data.state == 'RETURNING')
+    return false
+end)
+assert(returned.stored and not returned.moved and handoff:Read('Q').data.state == 'RETURNING')
+_StorageFaults:UseBackend(nil)
 
 -- Nested input owners must restore the original controller, never a guessed default.
 local player = { PlayerControllerComponent = { Enable = true } }

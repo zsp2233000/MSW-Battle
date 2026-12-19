@@ -27,9 +27,9 @@ end
 local function progressOf(profile)
     local result, done = nil, false
     _MonsterLevelStorage:Read(profile, function(code, document)
-        result, done = code == 0 and document or {}, true
+        result, done = code == "OK" and document or nil, true
     end)
-    await(function() return done end, 100)
+    assert(await(function() return done end, 100) and result ~= nil, "monster levels read")
     local progress = result ~= nil and result.monsters ~= nil and result.monsters["monster_tank"] or nil
     return { level = progress ~= nil and progress.level or 1, experience = progress ~= nil and progress.experience or 0, settled = #(result ~= nil and result.settled or {}) }
 end
@@ -72,10 +72,10 @@ local ok, reason = pcall(function()
         for user, value in pairs({ [a] = "A", [b] = "B" }) do
             -- A stored faction (a real client has one) is replaced against its current value; a failed write must not pass silently.
             local profile, saved, current = user.PlayerComponent.ProfileCode, false, nil
-            _FormationStorage:Read(profile, _FactionWar.FactionKey, function(code, _, raw) current = (code == 0 and raw ~= nil) and raw or "" end)
+            _FormationStorage:Read(profile, _FactionWar.FactionKey, function(code, _, raw) current = (code == "OK" and raw ~= nil) and raw or "" end)
             assert(await(function() return current ~= nil end, 100), "the faction is read")
             if current ~= value then
-                _FormationStorage:Write(profile, _FactionWar.FactionKey, current, value, function(code) saved = code == 0 end)
+                _FormationStorage:Write(profile, _FactionWar.FactionKey, current, value, function(code) saved = code == "OK" end)
                 assert(await(function() return saved end, 100), "the faction is written")
             end
         end

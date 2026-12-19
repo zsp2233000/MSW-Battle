@@ -224,7 +224,6 @@ do
         if name == "script.BattleSession" then return world end
         return component(self, name)
     end
-    function world:SkillSideForPlayer(player) return player.side end
     function world:SkillSideForUser(id)
         if id == "home" then return { profile = "home", side = "PLAYER" } end
         if id == "away" then return { profile = "away", side = "ENEMY" } end
@@ -234,13 +233,12 @@ do
     function view:ProjectX(x, sign) return x * sign end
     world:add("home", "PLAYER", 400)
     world:add("away", "ENEMY", 400)
-    local home = { side = "PLAYER" }
-    local away = { side = "ENEMY" }
+    local home, away = "PLAYER", "ENEMY"
     local frame = assert(caster:InputSnapshot(home))
     check(frame.matchKey == "match-light" and frame.caster == caster and frame.toFieldX(3) == -3, "one snapshot identifies and projects the local battle")
     check(frame.definition ~= "" and frame.details ~= "", "binding publishes the slot facts")
     check(frame.state == "" and caster:InputSnapshot(away).state == "", "no state before a cast")
-    check(caster:InputSnapshot({ side = "" }) == nil, "strangers do not see either bar")
+    check(caster:InputSnapshot("") == nil, "strangers do not see either bar")
     check(caster:TryCastSkillForUser("home", 1).accepted, "home casts")
     local published = caster:InputSnapshot(home).state
     check(published:sub(1, 3) == "1\t1" and caster:InputSnapshot(away).state == "", "only home shows the spent use")

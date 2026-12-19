@@ -45,7 +45,7 @@ end
 local function creditedOnce(profile, key)
     local document, code, done = nil, nil, false
     _MonsterLevelStorage:Read(profile, function(c, d) code, document, done = c, d, true end)
-    assert(await(function() return done end, 100) and code == 0, "monster levels read " .. profile)
+    assert(await(function() return done end, 100) and code == "OK", "monster levels read " .. profile)
     local count = 0
     for _, matchId in ipairs(document.settled or {}) do if matchId == key then count = count + 1 end end
     return count
@@ -80,7 +80,7 @@ local ok, reason = pcall(function()
         setup(b, {{ monsterId = "monster_tank", x = -3.25, y = -1.25 }})
         for user, value in pairs({ [a] = "A", [b] = "B" }) do
             local saved = false
-            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == 0 end)
+            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == "OK" end)
             await(function() return saved end, 100)
         end
         local towns = _FactionWarTownDocument:InitialTowns()

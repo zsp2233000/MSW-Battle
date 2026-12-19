@@ -289,7 +289,7 @@ local ok, reason = pcall(function()
     local function experience()
         local code, document, done = nil, nil, false
         _MonsterLevelStorage:Read(profile, function(c, d) code, document, done = c, d, true end)
-        assert(await(function() return done end) and code == 0, "levels read")
+        assert(await(function() return done end) and code == "OK", "levels read")
         return document.monsters.monster_tank.level * 1000 + document.monsters.monster_tank.experience
     end
     local creditFirst = credit()

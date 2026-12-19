@@ -28,9 +28,9 @@ local function progressOf(profile)
     -- B's tank level and experience, and how many settled matches the profile's level document lists.
     local result, done = nil, false
     _MonsterLevelStorage:Read(profile, function(code, document)
-        result, done = code == 0 and document or {}, true
+        result, done = code == "OK" and document or nil, true
     end)
-    await(function() return done end, 100)
+    assert(await(function() return done end, 100) and result ~= nil, "monster levels read")
     local progress = result ~= nil and result.monsters ~= nil and result.monsters["monster_tank"] or nil
     return { level = progress ~= nil and progress.level or 1, experience = progress ~= nil and progress.experience or 0, settled = #(result ~= nil and result.settled or {}) }
 end
@@ -68,7 +68,7 @@ local ok, reason = pcall(function()
             assert(await(function() return written end, 100), "the town table is reset")
             for user, value in pairs({ [a] = "A", [b] = "B" }) do
                 local saved = false
-                _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == 0 end)
+                _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == "OK" end)
                 await(function() return saved end, 100)
             end
             assert(_FactionWar:Move(a, "zuoying") and _FactionWar:Move(b, "gushan"), "moves dispatched")

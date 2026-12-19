@@ -88,7 +88,7 @@ script FormationHandoff extends Logic
         local epoch = previous ~= nil and previous.epoch or 0
         local pending = previous ~= nil and previous.pending or nil
         local done, code, raw = false, "FAILED", nil
-        _FormationStorage:Read(profile, self.StorageKey, function(_, key, value, result)
+        _FormationStorage:Read(profile, self.StorageKey, function(result, key, value)
             code, raw, done = result, value, true
         end)
         if not self:Await(function() return done end, nil) then return nil end
@@ -571,6 +571,48 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method string EnterMatch(string userId, table ticket, any eligible, any move)
+        -- Persist entry before moving; never roll a changed login or attempt back.
+        if not self:Admit(userId, ticket) then return "ADMISSION_SAVE_FAILED" end
+        if not eligible(true) then return "STALE" end
+        local moved = move()
+        if not eligible(false) then return "STALE" end
+        if not moved then self:WithdrawAdmission(userId, ticket) end
+        return moved and "ROOM_MOVE_OK" or "ROOM_MOVE_FAILED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method table DispatchWarp(string userId, table ticket, any warp)
+        -- A confirmed marker grants only one native dispatch, even when its outcome is uncertain.
+        if not self:MarkWarp(userId, ticket) then
+            return { issued = false, previous = ticket.data ~= nil and ticket.data.warpIssued == true }
+        end
+        return { issued = true, serviceCode = warp(ticket.data.profile) }
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean CancelEntry(string userId, table ticket)
+        -- Preserve the sealed payload until cancellation is durably acknowledged.
+        return self:Close(userId, ticket, "CANCELLED")
+    end
+
+    @ExecSpace("ServerOnly")
+    method any FinishReturn(string userId, table ticket)
+        -- Restore the sealed formation before closing and exposing the landing intent.
+        if not self:Restore(userId, ticket.id) then return nil end
+        local landing = { kind = "RESTORE", origin = ticket.data.origin or "", matchKey = ticket.data.matchKey or "" }
+        if not self:Close(userId, ticket, "RETURNED") then return nil end
+        return landing
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ReturnToLobby(string userId, table ticket, any move)
+        -- A failed move leaves a confirmed RETURNING ticket available for retry.
+        if not self:BeginReturn(userId, ticket) then return { stored = false } end
+        return { stored = true, moved = move ~= nil and move() or false }
+    end
+
+    @ExecSpace("ServerOnly")
     method boolean Admit(string forUserId, table ticket)
         -- Record room entry only. Movement remains the caller's separate native operation.
         return self:Transition(forUserId, ticket, "IN_ROOM", nil)
@@ -626,10 +668,10 @@ script FormationHandoff extends Logic
         -- player's ticket, so Stop Entry or an expired ticket afterwards cannot take it away. complete(units) gets nil when it cannot be fielded.
         local catalog = _FormationService:GetCatalog()
         if self._T.ended or catalog == nil or type(matched) ~= "table" or type(matched.key) ~= "string" then complete(nil, nil) return end
-        _FormationStorage:Read(profile, self.StorageKey, function(_, key, raw, code)
+        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
             if self._T.ended then return end
             local units, skillLoadout, reason = nil, nil, "READ_FAILED"
-            if code == "OK" and raw ~= nil then
+            if status == "OK" and raw ~= nil then
                 local ok, data = pcall(function() return _HttpService:JSONDecode(raw) end)
                 if not ok or not self:ValidEnvelope(data, profile) or type(data.transfer) ~= "table" then
                     reason = "NO_ROSTER"

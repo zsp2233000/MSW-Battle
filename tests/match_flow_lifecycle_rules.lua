@@ -58,7 +58,7 @@ local function fixture()
     root:OnBeginPlay()
     flow:OnBeginPlay()
     function flow:ReceiveState(snapshot, userId) table.insert(h.events, { snapshot, userId }) end
-    flow:UseRuntime({
+    _MatchRuntime:UseRuntime({
         RoomKey = function() return "__main__" end, IsInstanceRoom = function() return false end,
         WorldId = function() return "source" end, User = function(_, id) return users[id] end,
         Users = function() return { users.a, users.b } end,

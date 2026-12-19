@@ -97,7 +97,7 @@ test('a ticket whose match settled without the player ends at once, through the 
   const recover = body(flow(), 'RecoverStored');
   assert.match(recover, /if self:AbsentResultEndsTicket\(userId, data\) then[^]*self:ReturnTicket\(userId, phase, "ABSENT_RESULT_SETTLED", "RETURN_SAVE_FAILED"\)/,
     'it returns and restores like any ended ticket');
-  assert.match(body(flow(), 'ReturnTicket'), /BeginReturn\(userId, phase\.handoff\)[^]*self:RestoreReturning\(userId, phase\)/, 'and RestoreReturning lands by the origin rule');
+  assert.match(body(flow(), 'ReturnTicket'), /local receipt = _FormationHandoff:ReturnToLobby\(userId, phase\.handoff, nil\)[^]*if receipt.stored then[^]*self:RestoreReturning\(userId, phase\)/, 'only a confirmed receipt allows restoration by the origin rule');
   const settled = body(flow(), 'AbsentResultEndsTicket');
   assert.match(settled, /data\.state ~= "TRANSFER" and data\.state ~= "COMMITTING" and data\.state ~= "IN_ROOM" then return false end/, 'only a match the player never finished');
   assert.match(settled, /AbsentCheckSeconds \* 1000 then return false end/, 'a waiting ticket does not read the record on every recovery');

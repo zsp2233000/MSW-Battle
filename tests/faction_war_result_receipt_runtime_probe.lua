@@ -49,7 +49,7 @@ local function prepare(user, faction, units)
     assert(await(function() return read end) and (previous == "" or previous == faction), "fixture account must be unaligned or in the chosen faction")
     if previous == "" then
         local written
-        _FormationStorage:Write(profile, _FactionWar.FactionKey, "", faction, function(code) written = code == 0 end)
+        _FormationStorage:Write(profile, _FactionWar.FactionKey, "", faction, function(code) written = code == "OK" end)
         assert(await(function() return written end), "faction stored")
     end
 end

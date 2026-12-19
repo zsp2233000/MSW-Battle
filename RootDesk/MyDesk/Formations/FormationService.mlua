@@ -171,16 +171,16 @@ script FormationService extends Logic
             self:Publish(record)
         end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[readTimeout] = true
-        _FormationStorage:Read(record.profile, self.StorageKey, function(_, key, raw, code)
+        _FormationStorage:Read(record.profile, self.StorageKey, function(status, key, raw)
             if self._T.sessions[record.userId] ~= record then return end
             if record.loadEpoch ~= epoch then return end
             _TimerService:ClearTimer(readTimeout)
             self._T.saveTimers[readTimeout] = nil
             local catalog = self:ResolveCatalog(true)
             local doc = nil
-            local missing = code == "MISSING"
+            local missing = status == "MISSING"
             if catalog ~= nil and missing then doc = _FormationSchema:EmptyDocument() end
-            if code == "OK" and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
+            if status == "OK" and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
             if doc == nil then
                 record.loadState = "ERROR"
                 record.message = "讀取失敗，原資料未變更；請重新讀取"
@@ -330,7 +330,7 @@ script FormationService extends Logic
         self:Publish(record)
         local completed = false
         local timeout = 0
-        local complete = function(code, retained, diagnostic)
+        local complete = function(code, retained)
             if completed then
                 -- Accept a late durable acknowledgement only while this source still owns this exact write.
                 if code ~= "OK" or record.uncertain == nil or record.writeEpoch ~= epoch
@@ -363,12 +363,12 @@ script FormationService extends Logic
                     log("[Formation] write failed code=" .. tostring(code))
                     record.message = description .. "失敗，已儲存的隊伍與出戰選擇沒有變更；請重新讀取後再試"
                 end
-                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = timedOut and "UNCONFIRMED" or "FAILED", code = diagnostic or _DocumentCodes:Diagnostic(code) }
+                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = timedOut and "UNCONFIRMED" or "FAILED", code = _DocumentCodes:Diagnostic(code) }
             end
             log("[VRF][Formations] operation=" .. kind .. " slot=" .. tostring(slotId) .. " editSlot=" .. tostring(record.editSlot) .. " activeSlot=" .. tostring(record.saved.activeSlot) .. " revision=" .. tostring(doc.revision) .. " code=" .. tostring(code))
             self:Publish(record)
         end
-        timeout = _TimerService:SetTimerOnce(function() complete("TIMEOUT", false, nil) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
+        timeout = _TimerService:SetTimerOnce(function() complete("TIMEOUT", false) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         local dispatch = 0
         dispatch = _TimerService:SetTimerOnce(function()

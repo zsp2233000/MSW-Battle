@@ -48,15 +48,17 @@ test('the last town is one small per-profile key written through the storage bou
   // The faction and the last town are the same kind of small per-profile value, so one reader serves both.
   assert.ok(methods(text).includes('ReadProfileKey') && !methods(text).includes('IsMissing'), 'one reader of a per-profile key and one rule for "nothing stored yet"');
   const storage = source('RootDesk/MyDesk/Formations/FormationStorage.mlua');
-  assert.match(body(storage, 'Read'), /self:IsMissing[^]*missing and "MISSING"/);
+  assert.match(body(storage, 'Read'), /_DocumentCodes:ReadStatus\(code, raw\)[^]*complete\(status, loadedKey, raw\)/);
   assert.match(body(text, 'ReadTown'), /self:ReadProfileKey\(profile, self\.TownKey, function\(raw\) return self:IsTown\(raw\) and raw or nil end, complete\)/, 'it reads through the same boundary as the faction, delivering a stored value only when it is a town');
   assert.match(body(text, 'ReadFaction'), /self:ReadProfileKey\(profile, self\.FactionKey, function\(raw\) return _FactionWarTownDocument:NormalizeFaction\(raw\) end, complete\)/, 'the faction is the same reader and delivers what the one converter makes of the stored value: A / B as they are, a stored retired colour id as A / B, anything else as nil (ADR 0018)');
   const reader = body(text, 'ReadProfileKey');
   assert.match(reader, /_FormationStorage:Read\(profile, storageKey/, 'it reads through FormationStorage');
   assert.match(reader, /complete\(""\)[^]*complete\(read\(raw\)\)[^]*complete\(nil\)/, 'nothing stored reads as "", a stored value as what read() makes of it (nil when it is not a value), a storage error as unreadable, never as a guess');
-  assert.equal((storage.match(/code == 0 and raw == nil/g) || []).length, 1, 'the "nothing stored yet" test is written once, in IsMissing');
-  assert.match(body(storage, 'IsMissing'), /code == _DocumentCodes.NotFound or \(code == 0 and raw == nil\)/);
-  assert.match(body(text, 'StoreTown'), /code == "MISSING"/, 'remembering a town uses the same missing-profile rule');
+  const codes = source('RootDesk/MyDesk/Formations/DocumentCodes.mlua');
+  assert.equal((codes.match(/code == 0 and raw == nil/g) || []).length, 1, 'one missing-bytes rule');
+  assert.match(body(codes, 'ReadStatus'), /code == 0 and raw == nil then return "MISSING" end/);
+  assert.match(body(codes, 'Status'), /code == self\.NotFound then return "MISSING" end/);
+  assert.match(body(text, 'StoreTown'), /status == "MISSING"/, 'remembering a town uses the same missing-profile rule');
   assert.deepEqual(silentExits(body(text, 'Remember')), [], 'a request that is refused or coalesced says so instead of returning silently');
   assert.match(body(text, 'Remember'), /town remember skipped[^\n]*\n\s+return/, 'the invalid input is logged');
   assert.match(body(text, 'Remember'), /town remember coalesced[^\n]*\n\s+return/, 'the write that is already running is logged');
@@ -133,7 +135,7 @@ test('a war ticket whose leave cleanup failed is cancelled again on reconnect in
 test('a leave with no ticket is logged with its reason, and each room says which world instance it belongs to', () => {
   const text = flow();
   assert.match(body(text, 'FinishDeparture'), /if phase == nil then\n\s+log\("\[VRF\]\[MatchDisconnect\][^\n]*no ticket[^\n]*reason=" \.\. tostring\(reason or ""\)\)\n\s+return\n/, 'a player with no ticket still leaves a line with the leave reason');
-  assert.match(body(text, 'OnBeginPlay'), /log\("\[VRF\]\[MatchFlow\] world instance=" \.\. tostring\(self:Runtime\(\):WorldId\(\)\)/, 'the room boot logs the world instance id (the one API there is: _WorldInstanceService.WorldInstanceId), so a cross-instance re-login can be read from the logs');
+  assert.match(body(text, 'OnBeginPlay'), /log\("\[VRF\]\[MatchFlow\] world instance=" \.\. tostring\(_MatchRuntime:Current\(\):WorldId\(\)\)/, 'the room boot logs the world instance id (the one API there is: _WorldInstanceService.WorldInstanceId), so a cross-instance re-login can be read from the logs');
 });
 
 test('an admission clears its moving mark even when the move raises', () => {
@@ -145,7 +147,7 @@ test('an admission clears its moving mark even when the move raises', () => {
 
 test('a reconnect inside the match room recovers the ticket and sends the experience receipt again', () => {
   const reconnect = handler(flow(), 'HandleUserReconnectEvent');
-  assert.match(reconnect, /if self:Runtime\(\):IsInstanceRoom\(\) then[^]*self:Recover\(event\.UserId\)[^]*return\n\s+end/, 'the room branch recovers, then ends');
+  assert.match(reconnect, /if _MatchRuntime:Current\(\):IsInstanceRoom\(\) then[^]*self:Recover\(event\.UserId\)[^]*return\n\s+end/, 'the room branch recovers, then ends');
   assert.match(reconnect, /\[VRF\]\[MatchDisconnect\] match room reconnect recovers ticket/, 'the branch is logged');
   assert.doesNotMatch(reconnect, /Admit|MoveToMatch/, 'a reconnect never re-admits; the retained entity is already in the room');
 
@@ -161,7 +163,7 @@ test('a reconnect inside the match room recovers the ticket and sends the experi
 test('a re-login with a ticket that says IN_ROOM goes back into the room while it runs, else the ticket is closed and the origin is judged in the static room', () => {
   const text = flow();
   const recover = body(text, 'RecoverAdmission');
-  assert.match(recover, /local inRoom = self:Runtime\(\):IsInstanceRoom\(\)[^]*data\.state == "IN_ROOM" and not inRoom then\n(\s+--[^\n]*\n)*\s+if self:Rejoin\(userId, data\) then/, 'the static room tries the live room first');
+  assert.match(recover, /local inRoom = _MatchRuntime:Current\(\):IsInstanceRoom\(\)[^]*data\.state == "IN_ROOM" and not inRoom then\n(\s+--[^\n]*\n)*\s+if self:Rejoin\(userId, data\) then/, 'the static room tries the live room first');
   assert.ok(recover.indexOf('self:Rejoin(userId, data)') < recover.indexOf('STALE_ROOM_RECOVERY"'), 'and only then closes the ticket as before');
   const rejoin = body(text, 'Rejoin');
   assert.match(rejoin, /self:TransferAdapter\(\):FindRoom\(data\.matchKey\)/, 'the room is looked up behind the transfer adapter');
@@ -174,7 +176,9 @@ test('a re-login with a ticket that says IN_ROOM goes back into the room while i
 
 test('restore passes a copy of the war landing input only after closing the ticket', () => {
   const restore = body(flow(), 'RestoreReturning');
-  assert.match(restore, /kind = "RESTORE", origin = phase\.handoff\.data\.origin or "", matchKey = phase\.handoff\.data\.matchKey or ""[^]*_FormationHandoff:Close\([^]*if stored then[^]*_FactionWarLanding:Judge\(userId, landing\)/);
+  const handoff = source('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
+  assert.match(body(handoff, 'FinishReturn'), /self:Restore\([^]*kind = "RESTORE", origin = ticket\.data\.origin or "", matchKey = ticket\.data\.matchKey or ""[^]*if not self:Close\([^]*return nil end[^]*return landing/);
+  assert.match(restore, /local landing = _FormationHandoff:FinishReturn\([^]*if landing then[^]*_FactionWarLanding:Judge\(userId, landing\)/);
 });
 
 // ---- the documents agree with the code ---------------------------------------------------------------------------------------

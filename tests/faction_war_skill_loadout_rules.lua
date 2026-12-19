@@ -217,7 +217,7 @@ local function newWarHarness()
     _FactionWarAttack:OnBeginPlay()
     _FactionWarMap._T = { viewers = {}, siegeViewers = {}, waiting = {}, reading = false, readStarted = 0, inflight = {}, again = false, signature = "", links = nil }
 
-    _MatchFlow:UseRuntime({
+    _MatchRuntime:UseRuntime({
         RoomKey = function() return _RoomService.RoomKey end,
         IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
         WorldId = function() return "w1" end,

@@ -83,7 +83,7 @@ local ok, failure = pcall(function()
         assert(await(function() return read end) and (previous == "" or previous == "A"), "the real profile must be unaligned or A")
         if previous == "" then
             local written
-            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == 0 end)
+            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == "OK" end)
             assert(await(function() return written end), "faction stored")
         end
         local board = _FactionWarTownDocument:InitialTowns()
@@ -132,7 +132,7 @@ local ok, failure = pcall(function()
         end
         assert(text(row(TARGET) .. "/Value") == tostring(TARGET_START) .. "/100", "the target's strength: " .. text(row(TARGET) .. "/Value"))
         assert(text(row(ORIGIN) .. "/Value") == tostring(ORIGIN_START) .. "/100", "the departure town's strength: " .. text(row(ORIGIN) .. "/Value"))
-        assert(ui:BlocksInteraction(), "the NPCs ignore the interaction key while the map is open")
+        assert(not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer), "the NPCs ignore the interaction key while the map is open")
         local lit = ui:Ui("Overlay/Window/Map/Content/Districts/" .. TARGET).SpriteGUIRendererComponent.Color.a
         local dim = ui:Ui("Overlay/Window/Map/Content/Districts/" .. ORIGIN).SpriteGUIRendererComponent.Color.a
         assert(math.abs(lit - ui.DistrictAlpha) < 0.01 and math.abs(dim - ui.DimDistrictAlpha) < 0.01, "the dimmed town is drawn dimmer on the map")

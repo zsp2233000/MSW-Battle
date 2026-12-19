@@ -154,7 +154,7 @@ script PlayerSkillInput extends Logic
         if not isvalid(session) or not isvalid(session.Entity) then return nil end
         local caster = session.Entity:GetComponent("script.PlayerSkillCaster")
         if not isvalid(caster) then return nil end
-        return caster:InputSnapshot(_UserService.LocalPlayer)
+        return caster:InputSnapshot(session:SkillSideForPlayer(_UserService.LocalPlayer))
     end
 
     @ExecSpace("ClientOnly")

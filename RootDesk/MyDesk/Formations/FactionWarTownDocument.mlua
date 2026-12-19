@@ -183,7 +183,7 @@ script FactionWarTownDocument extends Logic
 
     method string StorageOwner()
         -- Address the world-wide document through the shared storage seam.
-        return _FormationStorage.GlobalPrefix .. self.TownStorageName
+        return _NativeDocumentStorage.GlobalPrefix .. self.TownStorageName
     end
 
     @ExecSpace("ServerOnly")
@@ -195,10 +195,10 @@ script FactionWarTownDocument extends Logic
     @ExecSpace("ServerOnly")
     method void ReadTownsRaw(any complete)
         -- Keep the exact bytes for a subsequent CAS; nil bytes on a valid board mean the key is absent.
-        _FormationStorage:Read(self:StorageOwner(), self.TownStorageKey, function(_, key, raw, code)
-            if code == "MISSING" then
+        _FormationStorage:Read(self:StorageOwner(), self.TownStorageKey, function(status, key, raw)
+            if status == "MISSING" then
                 complete(self:InitialTowns(), nil)
-            elseif code == "OK" then
+            elseif status == "OK" then
                 local towns = self:DecodeTowns(raw)
                 complete(towns, towns ~= nil and raw or nil)
             else
@@ -226,9 +226,7 @@ script FactionWarTownDocument extends Logic
     @ExecSpace("ServerOnly")
     method void WriteTowns(table towns, any complete)
         -- Fixture setup only. Actual battle results never replace a document without a comparison.
-        if not Environment:IsMakerPlay() then complete(false) return end
-        _StorageFaults:WriteMakerGlobalFixture(_FormationStorage:Backend(), _FormationStorage.GlobalPrefix,
-            self:StorageOwner(), self.TownStorageKey, _HttpService:JSONEncode(towns), complete)
+        _StorageFaults:WriteMakerGlobalFixture(self.TownStorageName, self.TownStorageKey, _HttpService:JSONEncode(towns), complete)
     end
 
     method integer Deduction(string target, string result, any kind)

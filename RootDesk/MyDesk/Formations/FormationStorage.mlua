@@ -1,45 +1,24 @@
 @Logic
 script FormationStorage extends Logic
 
-    property string GlobalPrefix = "global:"
-    @ExecSpace("ServerOnly")
-    method void UseBackend(any backend)
-        -- Only Maker may substitute a backend. Call between scenarios, never mid-write.
-        if not Environment:IsMakerPlay() then return end
-        self._T.backend = backend
-        self._T.decorated = nil
-    end
-
     @ExecSpace("ServerOnly")
     method any Backend()
         -- Production bypasses fault injection entirely.
         if not Environment:IsMakerPlay() then return _NativeDocumentStorage end
-        if self._T.decorated == nil then
-            self._T.decorated = _StorageFaults:Wrap(self._T.backend or _NativeDocumentStorage)
-        end
-        return self._T.decorated
+        return _StorageFaults:MakerBackend()
     end
 
     @ExecSpace("ServerOnly")
     method any Storage(string owner)
         -- Resolve the storage namespace once for each native operation.
-        return self:Backend():Storage(owner, self.GlobalPrefix)
-    end
-
-    @ExecSpace("ServerOnly")
-    method boolean IsMissing(any code, any raw)
-        -- Some storage implementations return success and no bytes for absent keys.
-        return code == _DocumentCodes.NotFound or (code == 0 and raw == nil)
+        return self:Backend():Storage(owner, _NativeDocumentStorage.GlobalPrefix)
     end
 
     @ExecSpace("ServerOnly")
     method void Save(string owner, string key, string expected, string raw, boolean swap, any complete)
-        -- Expose named outcomes while preserving the late-commit flag and RPC diagnostics.
-        local function written(code, retained)
-            complete(_DocumentCodes:Status(code), retained, code)
-        end
-        if swap then self:Swap(owner, key, expected, raw, written)
-        else self:Write(owner, key, expected, raw, written) end
+        -- Choose direct CAS only for documents that never use exclusive replacement.
+        if swap then self:Swap(owner, key, expected, raw, complete)
+        else self:Write(owner, key, expected, raw, complete) end
     end
 
     @ExecSpace("ServerOnly")
@@ -81,7 +60,7 @@ script FormationStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void Read(string owner, string key, any complete)
-        -- Domain callers use the named status; the first three fields preserve the Maker probe ABI.
+        -- Return a named status, key and exact bytes; native codes stay inside the adapter.
         self:RetryRelease(owner, key)
         self:Backend():Dispatch("READ", key, function(reply)
             self:Storage(owner):GetAsync(key, reply)
@@ -89,13 +68,13 @@ script FormationStorage extends Logic
             -- A timed-out first creation is safe to release only after its exact bytes are observed.
             local lockName = self:LockName(owner, key)
             local uncertain = self._T.uncertain and self._T.uncertain[lockName] or nil
-            local missing = self:IsMissing(code, raw)
+            local status = _DocumentCodes:ReadStatus(code, raw)
             if uncertain ~= nil and uncertain.key == key
-                and ((uncertain.deleting and missing) or (not uncertain.deleting and code == 0 and raw == uncertain.raw)) then
+                and ((uncertain.deleting and status == "MISSING") or (not uncertain.deleting and code == 0 and raw == uncertain.raw)) then
                 self._T.uncertain[lockName] = nil
                 self:ReleaseGuard(uncertain.memory, uncertain.lockName, uncertain.etag)
             end
-            complete(code, loadedKey, raw, missing and "MISSING" or _DocumentCodes:Status(code))
+            complete(status, loadedKey, raw)
         end)
     end
 
@@ -104,14 +83,14 @@ script FormationStorage extends Logic
         -- Hold the document guard through the conditional write and its acknowledgement.
         self:Backend():Dispatch("WRITE", key, function(reply)
             -- All documents subject to GM deletion share the same guard, even on updates.
-            self:BeginExclusive(owner, key, function(status, guard, code)
-                if status ~= "OK" then reply(code) return end
+            self:BeginExclusive(owner, key, function(status, guard)
+                if status ~= "OK" then reply(_DocumentCodes:Diagnostic(status)) return end
                 self:StoreGuarded(guard, expected ~= "", expected, raw, function(writeCode, retainGuard)
                     if not retainGuard then self:EndExclusive(guard) end
                     reply(writeCode, retainGuard)
                 end)
             end)
-        end, complete)
+        end, function(code, retained) complete(_DocumentCodes:Status(code), retained) end)
     end
 
     @ExecSpace("ServerOnly")
@@ -122,7 +101,7 @@ script FormationStorage extends Logic
             self:Storage(owner):UpdateAsync(key, expected, raw, function(code, savedKey, value)
                 reply(code == _DocumentCodes.NotFound and _DocumentCodes.Conflict or code, code == _DocumentCodes.Timeout)
             end)
-        end, complete)
+        end, function(code, retained) complete(_DocumentCodes:Status(code), retained) end)
     end
 
     @ExecSpace("ServerOnly")
@@ -130,7 +109,7 @@ script FormationStorage extends Logic
         -- Retry deferred cleanup before claiming exclusive ownership.
         self:RetryRelease(profile, key)
         self:Backend():Acquire(profile, key, self:LockName(profile, key), function(code, guard)
-            complete(_DocumentCodes:Status(code), guard, code)
+            complete(_DocumentCodes:Status(code), guard)
         end)
     end
 
@@ -168,7 +147,7 @@ script FormationStorage extends Logic
         -- First creation has no native CAS, so recheck absence with the guard held.
         local storage = self:Storage(guard.profile)
         storage:GetAsync(guard.key, function(readCode, loadedKey, current)
-            if not self:IsMissing(readCode, current) then
+            if _DocumentCodes:ReadStatus(readCode, current) ~= "MISSING" then
                 complete(readCode == 0 and _DocumentCodes.Conflict or readCode, false)
                 return
             end
@@ -268,7 +247,7 @@ script FormationStorage extends Logic
             if policy.timeout then
                 job.timer = _TimerService:SetTimerOnce(function() resolve("TIMEOUT", nil) end, policy.timeout)
             end
-            self:Read(owner, key, function(_, loadedKey, raw, status)
+            self:Read(owner, key, function(status, loadedKey, raw)
                 if not active or job.closed then return end
                 if status == "MISSING" then raw = nil
                 elseif status ~= "OK" then resolve(status, nil) return end
@@ -290,8 +269,7 @@ script FormationStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void OnEndPlay()
-        -- Cancel room-owned work and detach the injected backend.
+        -- Cancel all outstanding room-owned mutations.
         for job, _ in pairs(self._T.jobs or {}) do self:CancelMutation(job) end
-        self._T.decorated, self._T.backend = nil, nil
     end
 end

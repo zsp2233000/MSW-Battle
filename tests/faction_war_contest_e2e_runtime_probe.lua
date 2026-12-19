@@ -58,7 +58,7 @@ end
 local function history(profile)
     local document, code, done = nil, nil, false
     _MonsterLevelStorage:Read(profile, function(c, d) code, document, done = c, d, true end)
-    assert(await(function() return done end, 100) and code == 0, "monster levels read " .. profile)
+    assert(await(function() return done end, 100) and code == "OK", "monster levels read " .. profile)
     return document
 end
 local ok, reason = pcall(function()
@@ -84,7 +84,7 @@ local ok, reason = pcall(function()
         setup(b2, {{ monsterId = "monster_tank", x = -3.25, y = -1.25 }})
         for user, value in pairs({ [r1] = "A", [r2] = "A", [b1] = "B", [b2] = "B", [idle] = "B" }) do
             local saved = false
-            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == 0 end)
+            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == "OK" end)
             await(function() return saved end, 100)
         end
         -- Gushan one win from falling; the guard must not claim a queued player before the two human matches are made.

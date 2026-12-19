@@ -86,7 +86,7 @@ test('S7: shared rules are written once', () => {
   const guard = storage();
   const faults = source('RootDesk/MyDesk/Formations/StorageFaults.mlua');
   assert.doesNotMatch(guard, /ConfigureMaker|WriteMakerGlobalFixture|_FormationService/, 'storage must not expose Maker controls or depend on its callers');
-  assert.match(body(faults, 'WriteMakerGlobalFixture'), /Environment:IsMakerPlay\(\)[^]*string\.sub\(owner[^]*backend:Storage\(owner, prefix\):SetAsync/, 'only Maker can seed a global key through the selected adapter');
+  assert.match(body(faults, 'WriteMakerGlobalFixture'), /if not Environment:IsMakerPlay\(\) then complete\(false\) return end[^]*self:MakerBackend\(\):Storage\(prefix \.\. name, prefix\)[^]*storage:SetAsync/, 'only Maker can seed a global key through the selected adapter');
   assert.match(body(faults, 'Dispatch'), /self:MakerWriteFault\(\)/);
   assert.match(body(faults, 'Wrap'), /operation == "WRITE"[^]*self:Dispatch/);
   for (const name of ['Write', 'Swap']) {
@@ -107,7 +107,7 @@ test('C3: Vacate tries again a bounded number of times for the passing ticket st
   assert.match(text, /property number VacateRetrySeconds = /);
   const vacate = body(text, 'Vacate');
   assert.match(vacate, /for attempt = 1, self\.VacateAttempts do/, 'the number of tries is bounded');
-  assert.match(vacate, /self:Runtime\(\):Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
+  assert.match(vacate, /_MatchRuntime:Current\(\):Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
   assert.match(vacate, /phase\.handoff\.data ~= nil and not phase\.cancelling and not playerFlow\.busy/, 'a cancellation is only started when nothing else owns the ticket');
   assert.doesNotMatch(vacate, /phase\.handoff\.data == nil or not/, 'a ticket without data is no longer a permanent refusal');
   assert.match(vacate, /vacate gave up/, 'giving up is logged');

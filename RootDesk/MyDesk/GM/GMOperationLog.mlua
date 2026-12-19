@@ -6,14 +6,14 @@ script GMOperationLog extends Logic
     @ExecSpace("ServerOnly")
     method any Storage()
         -- Resolve the shared audit ring independently of the target save.
-        return _FormationStorage:Storage(_FormationStorage.GlobalPrefix .. self.StorageKey)
+        return _FormationStorage:Storage(_NativeDocumentStorage.GlobalPrefix .. self.StorageKey)
     end
 
     @ExecSpace("ServerOnly")
     method table Get(any storage, string key)
         -- Normalize absent audit slots before attempting to decode a cursor or snapshot.
         local code, raw = storage:GetAndWait(key)
-        local status = _FormationStorage:IsMissing(code, raw) and "MISSING" or _DocumentCodes:Status(code)
+        local status = _DocumentCodes:ReadStatus(code, raw)
         return { status = status, bytes = raw }
     end
 
@@ -119,7 +119,7 @@ script GMOperationLog extends Logic
     @ExecSpace("ServerOnly")
     method void AppendAudit(table guard, table record, string before, string after, any complete)
         -- Atomically replace the oldest slot and its two byte-exact snapshots.
-        _FormationStorage:Backend():Dispatch("AUDIT", self.StorageKey, function(reply)
+        _StorageFaults:RunAudit(function(reply)
             self:AppendTransaction(guard, record, before, after, reply)
         end, complete)
     end

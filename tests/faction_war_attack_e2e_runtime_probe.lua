@@ -37,7 +37,7 @@ local ok, reason = pcall(function()
         setup(b, {{ monsterId = "monster_tank", x = -3.25, y = -1.25 }})
         for user, value in pairs({ [a] = "A", [b] = "B" }) do
             local saved = false
-            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == 0 end)
+            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == "OK" end)
             await(function() return saved end, 100)
         end
         assert(_FactionWar:Move(a, "zuoying") and _FactionWar:Move(b, "gushan"), "moves dispatched")

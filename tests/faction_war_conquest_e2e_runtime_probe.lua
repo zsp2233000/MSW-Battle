@@ -58,7 +58,7 @@ local ok, reason = pcall(function()
         setup(c, {{ monsterId = "monster_tank", x = -3.25, y = -1.25 }})
         for user, value in pairs({ [a] = "A", [b] = "B", [c] = "B", [d] = "B" }) do
             local saved = false
-            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == 0 end)
+            _FormationStorage:Write(user.PlayerComponent.ProfileCode, _FactionWar.FactionKey, "", value, function(code) saved = code == "OK" end)
             await(function() return saved end, 100)
         end
         -- Gushan one win from falling; the guard must not claim the queued player before the capture.

@@ -179,7 +179,7 @@ local function newHarness()
     _FormationHandoff:OnBeginPlay()
     _MatchQueueLocal:OnBeginPlay()
     _MatchFlow:OnBeginPlay()
-    _MatchFlow:UseRuntime({
+    _MatchRuntime:UseRuntime({
         RoomKey = function() return _RoomService.RoomKey end,
         IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
         WorldId = function() return "w1" end,
@@ -418,15 +418,15 @@ do
     local h = newHarness()
     h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "skill_point_stun", "skill_point_knockback", "skill_point_damage" })
     _PlayerSkillManagement:Open()
-    check(h.openButton.ButtonComponent.Enable and _PlayerSkillManagement:IsOpen(), "skill management starts editable in idle lobby")
+    check(h.openButton.ButtonComponent.Enable and _PlayerSkillManagementState:IsOpen(), "skill management starts editable in idle lobby")
 
     _MatchFlow:QueueForUser("alice")
     local queuedDrop = assert(_PlayerSkillManagementState:Place("skill_point_damage", 1))
     _PlayerSkillManagement:OnUpdate(0.016)
-    check(not h.openButton.ButtonComponent.Enable and not _PlayerSkillManagement:IsOpen(),
+    check(not h.openButton.ButtonComponent.Enable and not _PlayerSkillManagementState:IsOpen(),
         "queueing closes skill overlay and disables entry button")
     _PlayerSkillManagement:Open()
-    check(not _PlayerSkillManagement:IsOpen(), "skill management refuses to open while queued")
+    check(not _PlayerSkillManagementState:IsOpen(), "skill management refuses to open while queued")
     _PlayerSkillLoadout:RequestDrop(queuedDrop.sequence, queuedDrop.predecessor, queuedDrop.afterRollback, queuedDrop.skillId, queuedDrop.destination)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\tskill_field_damage\t"),
         "server rejects direct RequestDrop while player is queued")
@@ -436,7 +436,7 @@ do
     _PlayerSkillManagement:OnUpdate(0.016)
     check(h.openButton.ButtonComponent.Enable, "cancelling matchmaking re-enables skill editing")
     _PlayerSkillManagement:Open()
-    check(_PlayerSkillManagement:IsOpen(), "player can reopen skill management after cancel")
+    check(_PlayerSkillManagementState:IsOpen(), "player can reopen skill management after cancel")
     h.placeSkill("skill_field_damage", 2)
     h.finishSkillWrite()
     check(string.find(h.skillSaves.PA, "^1\t\tskill_field_damage\t"), "post-cancel skill drop succeeds cleanly without forced reload")
@@ -444,7 +444,7 @@ do
     -- In match room: both map guard and handoff lock reject edits.
     h.users.alice.CurrentMapName = "matchprobe"
     _PlayerSkillManagement:OnUpdate(0.016)
-    check(not h.openButton.Enable and not _PlayerSkillManagement:IsOpen(), "entering match room hides skill button and closes overlay")
+    check(not h.openButton.Enable and not _PlayerSkillManagementState:IsOpen(), "entering match room hides skill button and closes overlay")
     local confirmed = assert(h.editorPredecessor)
     _PlayerSkillLoadout:RequestDrop(confirmed + 100, confirmed, false, "skill_field_damage", 1)
     check(h.pendingSkillWrite == nil and string.find(h.skillSaves.PA, "^1\t\tskill_field_damage\t"),
@@ -517,7 +517,7 @@ do
         local h = newHarness()
         h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "skill_point_damage", "" })
         h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout(case.slots)
-        _MatchFlow:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
+        _MatchRuntime:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
             WorldId = function() return "w1" end, MatchMap = function() return { GetComponent = function() return nil end, GetFirstChildComponentByTypeName = function() return nil end } end, User = function(_, u) return h.users[u] end,
             Users = function() return { h.users.alice, h.users.bob } end, Now = function() return h.now end, Pause = function() end,
             After = function(_, _, fn) return 1 end, CancelTimer = function() end,
@@ -582,7 +582,7 @@ do
     hR.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "", "" })
     _MatchFlow:Depart("alice", "Disconnect")
     _RoomService = { RoomKey = matchKey, IsInstanceRoom = function() return true end }
-    _MatchFlow:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
+    _MatchRuntime:UseRuntime({ RoomKey = function() return _RoomService.RoomKey end, IsInstanceRoom = function() return _RoomService:IsInstanceRoom() end,
         WorldId = function() return "w1" end, MatchMap = function() return { GetComponent = function() return nil end, GetFirstChildComponentByTypeName = function() return nil end } end, User = function(_, u) return hR.users[u] end,
         Users = function() return { hR.users.alice, hR.users.bob } end, Now = function() return hR.now end, Pause = function() end,
         After = function(_, _, fn) return 1 end, CancelTimer = function() end,

@@ -29,7 +29,6 @@ script FactionWarMapUI extends Logic
     property number BarWidth = 240
     property number ArrowBaseY = 60
     property table ArrowBob = { 9, 6, 3, 0 }
-    -- Seconds the NPC waits for the server's answer to a press before it accepts another press (the server drops a press it cannot answer).
 
     @ExecSpace("ClientOnly")
     method Entity Ui(string path)
@@ -326,12 +325,6 @@ script FactionWarMapUI extends Logic
                 table.insert(boxes, box)
             end
         end
-    end
-
-    @ExecSpace("ClientOnly")
-    method boolean BlocksInteraction()
-        -- ADR 0015: map, pending selection and notices all reserve town interaction.
-        return not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer)
     end
 
     @ExecSpace("ClientOnly")

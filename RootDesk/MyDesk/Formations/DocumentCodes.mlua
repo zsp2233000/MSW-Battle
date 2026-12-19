@@ -18,6 +18,13 @@ script DocumentCodes extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method string ReadStatus(any code, any raw)
+        -- Some adapters return success and no bytes for an absent key.
+        if code == 0 and raw == nil then return "MISSING" end
+        return self:Status(code)
+    end
+
+    @ExecSpace("ServerOnly")
     method string Status(any code)
         -- Only the storage boundary translates native and synthetic CAS results.
         if code == 0 then return "OK" end

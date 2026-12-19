@@ -2,6 +2,22 @@
 script StorageFaults extends Logic
 
     @ExecSpace("ServerOnly")
+    method void UseBackend(any backend)
+        -- Substitute storage only between Maker scenarios, never during a write.
+        if not Environment:IsMakerPlay() then return end
+        self._T.backend, self._T.decorated = backend, nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method any MakerBackend()
+        -- Share the same isolated adapter between document operations and fixture setup.
+        if self._T.decorated == nil then
+            self._T.decorated = self:Wrap(self._T.backend or _NativeDocumentStorage)
+        end
+        return self._T.decorated
+    end
+
+    @ExecSpace("ServerOnly")
     method table Wrap(any backend)
         -- Decorate either native or isolated storage without making callers aware of faults.
         local adapter = {}
@@ -16,9 +32,6 @@ script StorageFaults extends Logic
             local function send(reply) backend:Dispatch(operation, key, perform, reply) end
             if operation == "READ" and self:Consume("readFailures") then
                 complete(self:FailureCode(), key, nil)
-            elseif operation == "AUDIT" and self:Consume("auditFailures") then
-                -- No transaction started, so the caller must not retain an uncertain guard.
-                complete("TIMEOUT", nil, nil, false)
             elseif operation == "GUARDED" and self:Consume("writeFailures") then
                 complete(self:FailureCode(), false)
             elseif operation == "WRITE" then
@@ -47,6 +60,7 @@ script StorageFaults extends Logic
         -- Never deliver delayed Maker acknowledgements into the next play session.
         for timer, _ in pairs(self._T.timers or {}) do _TimerService:ClearTimer(timer) end
         self._T.timers = {}
+        self._T.backend, self._T.decorated = nil, nil
     end
 
     @ExecSpace("ServerOnly")
@@ -86,13 +100,19 @@ script StorageFaults extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void WriteMakerGlobalFixture(any backend, string prefix, string owner, string key, string raw, any complete)
-        -- Maker may replace only global fixture data outside the conditional write path.
-        if not Environment:IsMakerPlay() or string.sub(owner, 1, #prefix) ~= prefix then
-            complete(false)
-            return
-        end
-        backend:Storage(owner, prefix):SetAsync(key, raw, function(code) complete(code == 0) end)
+    method void WriteMakerGlobalFixture(string name, string key, string raw, any complete)
+        -- Seed only a Maker global document; never accept a player storage owner.
+        if not Environment:IsMakerPlay() then complete(false) return end
+        local prefix = _NativeDocumentStorage.GlobalPrefix
+        local storage = self:MakerBackend():Storage(prefix .. name, prefix)
+        storage:SetAsync(key, raw, function(code) complete(code == 0) end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void RunAudit(any perform, any complete)
+        -- A fault injected before the transaction never retains the audit guard.
+        if self:Consume("auditFailures") then complete("TIMEOUT", nil, nil, false) return end
+        perform(complete)
     end
 
     @ExecSpace("ServerOnly")

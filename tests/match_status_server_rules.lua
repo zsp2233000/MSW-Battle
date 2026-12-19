@@ -27,7 +27,8 @@ _FormationHandoff = {
     ResumeTransfer = _FormationHandoff.ResumeTransfer,
     Ready = function() return true end,
     CanCancel = function() return true end,
-    Close = function() closes = closes + 1; return true end,
+    CancelEntry = function() closes = closes + 1; return true end,
+    ReturnToLobby = _FormationHandoff.ReturnToLobby,
     BeginReturn = function(_, _, current) returns = returns + 1; current.data.state = "RETURNING"; return true end,
 }
 function flow:Player(user) assert(user == id); return player end

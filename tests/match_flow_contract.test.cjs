@@ -19,8 +19,8 @@ test('#52 cancellation closes the handoff only after native confirmation', () =>
   assert.match(method(flow, 'CancelForUser'), /self:WithdrawQueue/);
   assert.match(method(flow, 'WithdrawQueue'), /self:ResolveWithdrawal/);
   const cancel = method(flow, 'ResolveWithdrawal');
-  assert.match(cancel, /self:CancelMatching[^]*if outcome ~= true then return "CANCEL_FAILED" end[^]*if paired[^]*_FormationHandoff:Close/);
-  assert.ok(cancel.indexOf('if outcome ~= true then') < cancel.indexOf('_FormationHandoff:Close'),
+  assert.match(cancel, /self:CancelMatching[^]*if outcome ~= true then return "CANCEL_FAILED" end[^]*if paired[^]*_FormationHandoff:CancelEntry/);
+  assert.ok(cancel.indexOf('if outcome ~= true then') < cancel.indexOf('_FormationHandoff:CancelEntry'),
     'failed native cancellation must not persist a terminal ticket or release editing');
 });
 

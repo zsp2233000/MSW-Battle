@@ -124,7 +124,7 @@ local function run()
                 assert(matchKey ~= "" and ticket.data.state == "RETURNED" and _MatchTransfer:FindRoom(matchKey) == nil,
                     "the reclaimed room's ticket was closed")
                 local experience
-                _MonsterLevelStorage:Read(PROFILE_A, function(code, value) if code == 0 then experience = value end end)
+                _MonsterLevelStorage:Read(PROFILE_A, function(code, value) if code == "OK" then experience = value end end)
                 assert(await(function() return experience end, 10) and #(experience.settled or {}) == 0, "aborted room credited no experience")
                 log(TAG .. "ABORT_RECOVERED match=" .. matchKey)
             end

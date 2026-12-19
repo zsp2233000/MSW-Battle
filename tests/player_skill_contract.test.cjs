@@ -42,8 +42,9 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
 test('matches and dedicated test battles load the same skill table, and ending combat drops skill state', () => {
   const session = source(SESSION);
   const load = body(session, 'InitializeBattle');
-  assert.match(load, /if policy\.matched then\s+if self:LoadPlayerSkills\(\) then/);
-  assert.ok(load.indexOf('LoadMonsterData') < load.indexOf('LoadPlayerSkills'), 'after the monster table, whose effect offsets the skills use');
+  assert.match(load, /if self:LoadMonsterData\(\) then self:ModePolicy\(\).open\(self\) end/, 'initialize the mode only after monster data');
+  assert.match(body(session, 'ModePolicy'), /MATCHED = \{[^]*open = function\(session\) session:OpenMatchedAdmission\(\) end/);
+  assert.match(body(session, 'OpenMatchedAdmission'), /if not self:LoadPlayerSkills\(\) then return end[^]*self.Phase = "WAITING"/, 'validate skill data before admitting a matched roster');
   assert.match(body(session, 'InitializeTestBattle'), /self:LoadPlayerSkills\(\)/);
   const loader = body(session, 'LoadPlayerSkills');
   assert.match(loader, /caster:Prepare\(self, self\._T\.monsterCatalog\)[^]*self:FailConfiguration\(failure\)/);
@@ -232,8 +233,8 @@ test('personal loadouts wire per-side replicated bars and read-only TestBattle e
   assert.doesNotMatch(session + source(SESSION), /SkillLoadoutActive|@Sync property string SkillBar/);
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean BindSide/);
   assert.match(body(session,'Prepare'), /HomeSkillBarDefinition[^]*AwaySkillBarDefinition/);
-  assert.match(body(source(INPUT),'ReadBattle'), /caster:InputSnapshot\(_UserService.LocalPlayer\)/);
-  assert.match(body(source(CASTER),'InputSnapshot'), /self:Snapshot\(session:SkillSideForPlayer\(player\)\)/);
+  assert.match(body(source(INPUT),'ReadBattle'), /caster:InputSnapshot\(session:SkillSideForPlayer\(_UserService.LocalPlayer\)\)/);
+  assert.match(body(source(CASTER),'InputSnapshot'), /self:Snapshot\(side\)/);
   assert.match(body(session,'Snapshot'), /HomeSkillBarDefinition[^]*HomeSkillBarDetails[^]*AwaySkillBarDefinition[^]*AwaySkillBarDetails/);
   const loadout = source('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
   const readStorage = body(loadout, 'ReadStorageSlots');

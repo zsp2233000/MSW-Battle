@@ -21,8 +21,7 @@ script PlayerSkillLoadout extends Logic
 
     method table DecodeLoadout(string raw)
         -- Reject malformed saved values instead of replacing them with defaults.
-        local fields = {}
-        for cell in string.gmatch(raw .. "\t", "([^\t]*)\t") do table.insert(fields, cell) end
+        local fields = _SkillWireCodec:SplitCells(raw)
         if #fields ~= 5 or fields[1] ~= "1" then return nil end
         local slots, seen = {}, {}
         for slot = 1, 4 do
@@ -225,10 +224,10 @@ script PlayerSkillLoadout extends Logic
             complete(nil, false, "", "無法確認玩家資料")
             return
         end
-        _FormationStorage:Read(profile, self.StorageKey, function(_, key, raw, code)
-            local missing = code == "MISSING"
-            if not missing and code ~= "OK" then
-                complete(nil, false, "", "讀取技能配置失敗（" .. tostring(code) .. "）")
+        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
+            local missing = status == "MISSING"
+            if not missing and status ~= "OK" then
+                complete(nil, false, "", "讀取技能配置失敗（" .. tostring(status) .. "）")
                 return
             end
             local slots = missing and { table.unpack(self.Defaults) } or self:DecodeLoadout(raw)

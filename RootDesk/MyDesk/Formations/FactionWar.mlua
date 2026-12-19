@@ -74,10 +74,10 @@ script FactionWar extends Logic
     @ExecSpace("ServerOnly")
     method void ReadProfileKey(string profile, string storageKey, any read, any complete)
         -- One small per-profile value: "" when nothing was stored yet, read(raw) when storage returned a value (read gives the value to deliver, or nil for something that is not one), nil when storage failed.
-        _FormationStorage:Read(profile, storageKey, function(_, stored, raw, code)
-            if code == "MISSING" then
+        _FormationStorage:Read(profile, storageKey, function(status, stored, raw)
+            if status == "MISSING" then
                 complete("")
-            elseif code == "OK" then
+            elseif status == "OK" then
                 complete(read(raw))
             else
                 complete(nil)
@@ -134,10 +134,10 @@ script FactionWar extends Logic
                 self._T.remembering[profile] = nil
             end
         end
-        _FormationStorage:Read(profile, self.TownKey, function(_, key, raw, code)
-            local missing = code == "MISSING"
-            if not missing and code ~= "OK" then
-                log("[VRF][FactionWar] town not remembered profile=" .. profile .. " town=" .. town .. " read code=" .. tostring(code))
+        _FormationStorage:Read(profile, self.TownKey, function(status, key, raw)
+            local missing = status == "MISSING"
+            if not missing and status ~= "OK" then
+                log("[VRF][FactionWar] town not remembered profile=" .. profile .. " town=" .. town .. " read code=" .. tostring(status))
                 done()
             elseif raw == town then
                 log("[VRF][FactionWar] town already remembered profile=" .. profile .. " town=" .. town)

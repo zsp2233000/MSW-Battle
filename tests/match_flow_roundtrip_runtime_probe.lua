@@ -40,7 +40,7 @@ local ok, detail = pcall(function()
     _FormationStorage:Read(owner.PlayerComponent.ProfileCode, _FormationHandoff.StorageKey, function(result, key, value)
         code, raw, done = result, value, true
     end)
-    assert(await(function() return done end) and code == 0, 'durable handoff read')
+    assert(await(function() return done end) and code == 'OK', 'durable handoff read')
     local transfer = _HttpService:JSONDecode(raw).transfer
     assert(transfer.drafts == nil and transfer.draft == nil, 'DB handoff contains no unsaved content')
     local saved = transfer.saved

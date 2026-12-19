@@ -61,3 +61,5 @@ Roadmap 原本把「國戰大地圖」放在 Backlog，呈現與操作形式待�
 - Maker 已驗證：真實比賽房的守衛戰結算後，房間事件送到靜態房，開著的地圖當場更新；本 instance 收到自己發出的 world-instance 事件時會略過。發布環境多個 instance 之間能否送達還沒驗證，留給 #110 雙帳號驗收時一起看。
 - 失守城鎮的清掃（ADR 0012）仍只用房間事件，這份 ADR 沒有改它。
 - M 鍵用 `KeyDownEvent` 偵測，腳本端沒有 API 能判斷輸入框是否有焦點。Maker 鍵盤模擬工具的說明提到，文字欄位有焦點時遊戲收不到按鍵，所以在聊天框打字時應該不會開關地圖，但沒有實測。
+
+補記（C03）：`OverlayCoordinator:AllowsWorldInput` 現為國戰 NPC、大廳 NPC 與傳送門共用的入口檢查，互動不再經過 `FactionWarMapUI`。`FactionWarMapSession:RequestSelection` 負責尚未收到回覆的輸入保留與逾時；地圖、確認與訊息視窗仍按 #127 的規則阻擋互動。

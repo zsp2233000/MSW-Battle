@@ -40,11 +40,11 @@ script MonsterLevelStorage extends Logic
     @ExecSpace("ServerOnly")
     method void Read(string profile, any complete)
         -- An absent key is a read-only Lv1 default; errors never become writable defaults.
-        _FormationStorage:Read(profile, self.StorageKey, function(_, key, raw, code)
-            if code == "MISSING" then
+        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
+            if status == "MISSING" then
                 complete("OK", { schema = 1, monsters = {}, settled = {} }, "")
-            elseif code ~= "OK" then
-                complete(code, nil, nil)
+            elseif status ~= "OK" then
+                complete(status, nil, nil)
             else
                 local document = self:Decode(raw)
                 if document == nil then
