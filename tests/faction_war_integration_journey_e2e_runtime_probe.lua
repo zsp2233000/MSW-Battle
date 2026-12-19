@@ -77,7 +77,7 @@ end
 -- What is really stored, byte for byte: the reads above convert the retired ids, these do not.
 local function rawValue(owner, key)
     local raw, done = "", false
-    _FormationStorage:Read(owner, key, function(code, _, value) raw, done = code == 0 and value or "", true end)
+    _FormationStorage:Read(owner, key, function(code, _, value) raw, done = code == "OK" and value or "", true end)
     assert(await(function() return done end, 100), "raw read " .. key)
     return raw
 end
@@ -86,7 +86,7 @@ local function mentionsRetired(raw) return string.find(raw, "RED", 1, true) ~= n
 local function history(profile)
     local document, code, done = nil, nil, false
     _MonsterLevelStorage:Read(profile, function(c, d) code, document, done = c, d, true end)
-    assert(await(function() return done end, 100) and code == 0, "monster levels read " .. profile)
+    assert(await(function() return done end, 100) and code == "OK", "monster levels read " .. profile)
     return document
 end
 local function credited(document, key)
@@ -132,7 +132,7 @@ local function entry(user, choice)
     local faction = readFaction(profile)
     if faction == "" and choice ~= "" then
         local saved = false
-        _FormationStorage:Write(profile, _FactionWar.FactionKey, "", choice, function(code) saved = code == 0 end)
+        _FormationStorage:Write(profile, _FactionWar.FactionKey, "", choice, function(code) saved = code == "OK" end)
         assert(await(function() return saved end, 100), "the choice was written")
         faction = choice
     end
@@ -231,7 +231,7 @@ local ok, reason = pcall(function()
         local function choose(alias, faction)
             if LEGACY then
                 local stored = false
-                _FormationStorage:Write(PROFILES[alias], _FactionWar.FactionKey, "", RETIRED[faction], function(code) stored = code == 0 end)
+                _FormationStorage:Write(PROFILES[alias], _FactionWar.FactionKey, "", RETIRED[faction], function(code) stored = code == "OK" end)
                 assert(await(function() return stored end, 100), alias .. " holds the retired id")
                 assert(entry(users[alias], "") == faction, alias .. " reads as " .. faction)
             else

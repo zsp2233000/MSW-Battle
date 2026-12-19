@@ -36,10 +36,9 @@ local ok, detail = pcall(function()
         return slotNode('Count', slot)
     end
     local function slotView(slot)
-        local def = battle:SkillBarDefinitionForProfile(profile)
-        local details = battle:SkillBarDetailsForProfile(profile)
-        local state = battle:SkillStateForProfile(profile)
-        local snapshot = _SkillWireCodec:Decode(def, details, state)
+        local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
+        local side = assert(caster:Snapshot(battle:SkillSideForProfile(profile)))
+        local snapshot = _SkillWireCodec:Decode(side.definition, side.details, side.state)
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
     local function assertCustomSlots()
@@ -80,14 +79,14 @@ local ok, detail = pcall(function()
         end)
 
         assertCustomSlots()
-        assert(battle:SkillBarDefinitionForProfile('__non_owner__') == '', 'non-owner reads empty skill bar definition')
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile('__non_owner__')) == nil, 'non-owner reads empty skill bar definition')
         log('[VRF][TestBattleSkillLoadoutProbe] BAR_CUSTOM_PASS ui='
             .. slotName(1) .. '|' .. slotName(2) .. '|' .. slotName(3) .. '|' .. slotName(4))
 
         -- Pressing empty hotkey 2 sends no cast.
         pressKey(KeyboardKey.Alpha2)
         wait(0.15)
-        assert(battle.HomeSkillState == '' and near.Hp == 400 and far.Hp == 400, 'empty key 2 casts nothing')
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillState == '' and near.Hp == 400 and far.Hp == 400, 'empty key 2 casts nothing')
 
         -- Reordered field skill in slot 3 hits all right-side enemies and cools properly.
         pressKey(KeyboardKey.Alpha3)
@@ -107,7 +106,7 @@ local ok, detail = pcall(function()
         _PlayerSkillInput:ConfirmWorldPoint(Vector2(point.x, point.y), false)
         await('slot 1 spends point use', function() return slotView(1).count == '2' and slotCount(1).TextGUIRendererComponent.Text == 'x2' end)
         await('slot 1 hits and slows nearby right tank', function() return near.Hp == 370 and near.SlowActive end)
-        assert(not far.SlowActive and far.Hp == 380 and left.Hp == 120 and battle.AwaySkillState == '',
+        assert(not far.SlowActive and far.Hp == 380 and left.Hp == 120 and battle.Entity:GetComponent("script.PlayerSkillCaster").AwaySkillState == '',
             'reordered point slow targets only the aimed circle and enemy team has no cast')
         log('[VRF][TestBattleSkillLoadoutProbe] CAST_POINT_SLOT1_PASS uses=2 hp=370 slow=true')
 
@@ -144,7 +143,7 @@ local ok, detail = pcall(function()
     await('all-empty bar activates with battle', function()
         return battle:IsBattleActive() and bar.EnabledInHierarchy
     end)
-    assert(battle:SkillBarDefinitionForProfile(profile) == '' and battle:SkillBarDetailsForProfile(profile) == '',
+    assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(profile)).definition == '' and battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(battle:SkillSideForProfile(profile)).details == '',
         'all-empty loadout never falls back to defaults')
     for slot = 1, 4 do
         assert(not slotNode('Slot', slot).ButtonComponent.Enable, 'slot ' .. slot .. ' disabled when all-empty')
@@ -153,7 +152,7 @@ local ok, detail = pcall(function()
         pressKey(KeyboardKey['Alpha' .. tostring(slot)])
     end
     wait(0.2)
-    assert(battle.HomeSkillState == '' and near.Hp == 400, 'all-empty keys trigger no casts or hits')
+    assert(battle.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillState == '' and near.Hp == 400, 'all-empty keys trigger no casts or hits')
     log('[VRF][TestBattleSkillLoadoutProbe] ALL_EMPTY_PASS')
     click(ui.leaveButton.Entity)
 end)

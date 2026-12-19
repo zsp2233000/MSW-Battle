@@ -31,7 +31,7 @@ local ok, detail = pcall(function()
         assert(code == 0, 'original keys retained')
         local originals = _HttpService:JSONDecode(raw)
         levels.StorageKey, formations.StorageKey = originals.levels, originals.formations
-        _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+        _StorageFaults:ConfigureMakerFaults(0, 0, 0)
         assert(storage:DeleteAndWait(key) == 0, 'delete level fixture')
         assert(storage:DeleteAndWait(key..'_formations') == 0, 'delete formation fixture')
         assert(storage:DeleteAndWait(key..'_originals') == 0, 'delete retained keys')
@@ -44,7 +44,7 @@ local ok, detail = pcall(function()
         elseif MODE == 'NEW' then
             assert(storage:DeleteAndWait(levels.StorageKey) == 0, 'missing level key')
         elseif MODE == 'FAILURE' then
-            _FormationStorage:ConfigureMakerFaults(1, 0, 0)
+            _StorageFaults:ConfigureMakerFaults(1, 0, 0)
         elseif MODE == 'CORRUPT' then
             assert(storage:SetAndWait(levels.StorageKey, 'broken-json') == 0, 'damaged fixture')
         elseif MODE == 'CHECK_CORRUPT' then

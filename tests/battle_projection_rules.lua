@@ -99,6 +99,7 @@ local room = instance(TestBattleRoom, map)
 function room:IsServer() return false end
 room.OwnerProfile, room.OwnerUserId, room.SessionState = 'home', 'one', 'READY'
 map.components['script.TestBattleRoom'] = room
+session._T.policy = nil -- simulate a new map instance
 assert(session:BattleMode() == 'TEST' and session:ViewerSide(outsider) == '')
 room.SessionState = 'LEAVING'
 assert(session:ViewerSide(home) == 'PLAYER' and session:SkillSideForPlayer(home) == '', 'owner can still see return status but cannot act')
@@ -123,6 +124,7 @@ assert(not isvalid(clone) and view:GetDisplayEntity(actor) == actor, 'returning 
 barIsGreen(actor, true)
 
 session.RequireMatchedFormations, session.Phase = true, 'WAITING'
+session._T.policy = nil
 assert(session:BattleMode() == 'MATCHED' and session:GetTestBattleRoom() == nil, 'formal match takes precedence')
 session.MatchKey, session.HomeProfile = 'match', 'home'
 assert(session:ViewerSide(home) == '', 'partially replicated match is not yet viewable')

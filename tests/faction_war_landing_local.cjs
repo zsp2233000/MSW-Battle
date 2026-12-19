@@ -12,6 +12,7 @@ function load(name) {
       `function _${name}:${method}(${params.replace(/\b\w+ (\w+)/g, '$1')})`)
     .replace(/\nend\s*$/, '\n');
 }
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()\n${load('FactionWarTownDocument')}\n${load('FactionWarLanding')}\n`);
 process.stdout.write(String.raw`
 log = function() end

@@ -210,7 +210,11 @@ SendEventRequestResultCode = { OK = 0, Cancelled = 1000000 }
 if (require.main === module) {
     const compiledModules = modules.map((m) => lowerMlua(m)).join("\n\n");
     const rules = fs.readFileSync(path.join(__dirname, "test_battle_rules.lua"), "utf8");
-    process.stdout.write([prelude, compiledModules, rules].join("\n\n"));
+    process.stdout.write(require('./refactor_fixture.cjs').fixture());
+    process.stdout.write([prelude, compiledModules,
+        'local ok, failure = xpcall(function()', rules, 'end, debug.traceback)',
+        'if not ok then io.stderr:write(failure, "\\n"); os.exit(1) end',
+    ].join("\n\n"));
 }
 
 module.exports = { lowerMlua };

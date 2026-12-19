@@ -26,7 +26,7 @@ local function read(key)
     local result, raw
     storage:Read(profile, key, function(code, _, value) result, raw = code, value end)
     assert(await(function() return result ~= nil end), 'storage response')
-    assert(result == 0 or result == 1000002, 'storage read: ' .. tostring(result))
+    assert(result == 'OK' or result == 'MISSING', 'storage read: ' .. tostring(result))
     return raw
 end
 local function write(key, expected, raw)
@@ -57,7 +57,7 @@ local ok, detail = pcall(function()
     assert(read(formationKey) == valid, 'invalid JSON leaves save unchanged')
 
     local damaged = 'broken <b>literal</b>'
-    assert(write(formationKey, valid, damaged) == 0, 'external corrupt replacement creates stale expectation')
+    assert(write(formationKey, valid, damaged) == 'OK', 'external corrupt replacement creates stale expectation')
     local conflict = expect('DELETE_FORMATIONS', loaded)
     assert(conflict.status == 'CONFLICT' and conflict.raw == damaged, 'stale delete returns actual bytes')
     local corrupt = execute('LOAD_FORMATIONS')
@@ -72,28 +72,28 @@ local ok, detail = pcall(function()
 
     local guard
     storage:BeginExclusive(profile, formationKey, function(code, acquired)
-        assert(code == 0, 'acquire delete guard')
+        assert(code == 'OK', 'acquire delete guard')
         guard = acquired
     end)
     assert(guard, 'formation guard acquired')
     local blocked = write(formationKey, damaged, valid)
     storage:EndExclusive(guard)
-    assert(blocked == 1000007 and read(formationKey) == damaged, 'normal writer cannot race the delete guard')
+    assert(blocked == 'BUSY' and read(formationKey) == damaged, 'normal writer cannot race the delete guard')
 
     corrupt = execute('LOAD_FORMATIONS')
-    storage:ConfigureMakerAuditFailures(1)
+    _StorageFaults:ConfigureMakerAuditFailures(1)
     assert(expect('DELETE_FORMATIONS', corrupt).status == 'AUDIT_FAILED' and read(formationKey) == damaged, 'no audit means no delete')
-    storage:ConfigureMakerFailureCode(1000005)
-    storage:ConfigureMakerFaults(0, 1, 0)
+    _StorageFaults:ConfigureMakerFailureCode(1000005)
+    _StorageFaults:ConfigureMakerFaults(0, 1, 0)
     local failed = expect('DELETE_FORMATIONS', corrupt)
     assert(failed.status == 'STORAGE_ERROR' and failed.code == 1000005 and read(formationKey) == damaged, 'delete fault returned')
     local cleared = expect('DELETE_FORMATIONS', corrupt)
     assert(cleared.status == 'SAVED' and not cleared.exists and read(formationKey) == nil, 'clear corrupt formation')
-    assert(write(formationKey, damaged, valid) == 2000000 and read(formationKey) == nil,
+    assert(write(formationKey, damaged, valid) == 'CONFLICT' and read(formationKey) == nil,
         'logged-in player with stale bytes cannot recreate cleared formation')
 
     local handoff = '{"state":"TRANSFER","probe":true}'
-    assert(write(handoffKey, '', handoff) == 0, 'setup handoff')
+    assert(write(handoffKey, '', handoff) == 'OK', 'setup handoff')
     loaded = execute('LOAD_HANDOFF')
     assert(loaded.status == 'READY' and loaded.raw == handoff, 'handoff view')
     assert(expect('SAVE_HANDOFF', loaded, {raw = '{}'}).status == 'INVALID_COMMAND', 'reject handoff saves')
@@ -112,9 +112,9 @@ local ok, detail = pcall(function()
     assert(read(handoffKey) == nil, 'handoff stays deleted')
 end)
 
-storage:ConfigureMakerAuditFailures(0)
-storage:ConfigureMakerFaults(0, 0, 0)
-storage:ConfigureMakerFailureCode(1000004)
+_StorageFaults:ConfigureMakerAuditFailures(0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFailureCode(1000004)
 local function remove(container, key)
     local code = container:DeleteAndWait(key)
     assert(code == 0 or code == 1000002, 'cleanup: ' .. key)

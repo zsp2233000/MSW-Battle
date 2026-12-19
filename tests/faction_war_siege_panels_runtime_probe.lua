@@ -57,7 +57,7 @@ local ok, failure = pcall(function()
         assert(await(function() return read end) and (previous == "" or previous == "A"), "the real profile must be unaligned or A")
         if previous == "" then
             local written
-            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == 0 end)
+            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == "OK" end)
             assert(await(function() return written end), "faction stored")
         end
         local board = _FactionWarTownDocument:InitialTowns()

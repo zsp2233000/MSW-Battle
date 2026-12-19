@@ -2,7 +2,7 @@
 local ok, failure = pcall(function()
     local ui, session = _FactionWarMapUI, _FactionWarMapSession
     local origin = _UserService.LocalPlayer.CurrentMapName
-    assert(ui:CanOpen(), "enter a town first")
+    assert(_FactionWarMapSession:CanOpenMap(), "enter a town first")
     local target = origin == "gushan" and "zuoying" or "gushan"
     local doc, name = _FactionWarTownDocument, _FactionWarTownDocument.TownNames[target]
     local rows = "Overlay/Window/Side/Rows/"

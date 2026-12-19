@@ -83,7 +83,7 @@ local ok, failure = pcall(function()
         assert(await(function() return read end) and (previous == "" or previous == "A"), "the real profile must be unaligned or A")
         if previous == "" then
             local written
-            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == 0 end)
+            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == "OK" end)
             assert(await(function() return written end), "faction stored")
         end
         local board = _FactionWarTownDocument:InitialTowns()
@@ -119,8 +119,9 @@ local ok, failure = pcall(function()
         local player = _UserService.LocalPlayer
         assert(player.CurrentMapName == ORIGIN, "the client stands in " .. ORIGIN)
         assert(not ui:Ui("Overlay").Enable, "the map starts closed")
-        -- What the NPC's InteractionEvent handler sends: the real RPC and the real answer.
-        _FactionWarAttack:RequestSelect()
+        -- Run the same guarded command as the NPC; read the real server reply.
+        assert(_OverlayCoordinator:AllowsWorldInput(player), "the NPC may accept local input")
+        _FactionWarMapSession:RequestSelection()
         assert(await(function() return _FactionWarMapSession:View().open and _FactionWarMapSession:View().mode == "select" and text(row(TARGET) .. "/Value") ~= "—" end, 100), "the server's answer opened the map in selection mode")
         assert(ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is open and no confirmation yet")
         assert(text("Overlay/Window/Side/Header") == "選擇進攻目標", "the selection hint")
@@ -131,7 +132,7 @@ local ok, failure = pcall(function()
         end
         assert(text(row(TARGET) .. "/Value") == tostring(TARGET_START) .. "/100", "the target's strength: " .. text(row(TARGET) .. "/Value"))
         assert(text(row(ORIGIN) .. "/Value") == tostring(ORIGIN_START) .. "/100", "the departure town's strength: " .. text(row(ORIGIN) .. "/Value"))
-        assert(ui:BlocksInteraction(), "the NPCs ignore the interaction key while the map is open")
+        assert(not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer), "the NPCs ignore the interaction key while the map is open")
         local lit = ui:Ui("Overlay/Window/Map/Content/Districts/" .. TARGET).SpriteGUIRendererComponent.Color.a
         local dim = ui:Ui("Overlay/Window/Map/Content/Districts/" .. ORIGIN).SpriteGUIRendererComponent.Color.a
         assert(math.abs(lit - ui.DistrictAlpha) < 0.01 and math.abs(dim - ui.DimDistrictAlpha) < 0.01, "the dimmed town is drawn dimmer on the map")

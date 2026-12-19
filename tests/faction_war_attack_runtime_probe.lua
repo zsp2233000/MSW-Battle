@@ -71,15 +71,15 @@ local ok, reason = pcall(function()
 
     -- Belongs: a notification must match the ticket's towns.
     local data = { profile = "profile1", requestId = "p1r", origin = "zuoying", target = "gushan" }
-    assert(_MatchFlow:Belongs(data, matched), "the owner of a mutual match belongs")
+    assert(_FormationHandoff:Belongs(data, matched), "the owner of a mutual match belongs")
     data.target = "nanzih"
-    assert(not _MatchFlow:Belongs(data, matched), "a different target does not belong")
-    assert(_MatchFlow:Belongs({ profile = "profile1", requestId = "p1r" }, matched), "a lobby ticket still belongs by attempt")
+    assert(not _FormationHandoff:Belongs(data, matched), "a different target does not belong")
+    assert(_FormationHandoff:Belongs({ profile = "profile1", requestId = "p1r" }, matched), "a lobby ticket still belongs by attempt")
     local guardMatch = { key = "guard-x", home = "profile1", away = "guard:gushan", homeAttempt = "p1r", awayAttempt = "guard",
         homeOrigin = "zuoying", awayOrigin = "gushan", guard = true }
-    assert(_MatchFlow:Belongs({ profile = "profile1", requestId = "p1r", origin = "zuoying", target = "gushan" }, guardMatch), "the ticket owner belongs to its guard match")
-    assert(not _MatchFlow:Belongs({ profile = "profile1", requestId = "p1r", origin = "zuoying", target = "nanzih" }, guardMatch), "a guard match of another target does not belong")
-    assert(not _MatchFlow:Belongs({ profile = "profile1", requestId = "stale", origin = "zuoying", target = "gushan" }, guardMatch), "a stale attempt does not belong")
+    assert(_FormationHandoff:Belongs({ profile = "profile1", requestId = "p1r", origin = "zuoying", target = "gushan" }, guardMatch), "the ticket owner belongs to its guard match")
+    assert(not _FormationHandoff:Belongs({ profile = "profile1", requestId = "p1r", origin = "zuoying", target = "nanzih" }, guardMatch), "a guard match of another target does not belong")
+    assert(not _FormationHandoff:Belongs({ profile = "profile1", requestId = "stale", origin = "zuoying", target = "gushan" }, guardMatch), "a stale attempt does not belong")
 
     -- Guard identity and rosters.
     local guards = _FactionWarGuard

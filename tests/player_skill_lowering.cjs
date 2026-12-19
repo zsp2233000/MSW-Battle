@@ -25,6 +25,7 @@ function skillTable(file) {
 
 // modules: [name] or [name, folder]; rules: the file next to this one that holds the checks.
 function chunk(modules, rules) {
+  const files = Array.isArray(rules) ? rules : [rules];
   return `local ok, failure = xpcall(function()
 Vector2 = function(x, y) return { x = x, y = y } end
 Vector3 = function(x, y, z) return { x = x, y = y, z = z } end
@@ -33,9 +34,9 @@ SLOW_TEST = ${skillTable('fixtures/PlayerSkillSlowTestData.csv')}
 STUN_TEST = ${skillTable('fixtures/PlayerSkillStunTestData.csv')}
 ${modules.map(([name, folder]) => load(name, folder)).join('\n')}
 ${read('player_skill_support.lua')}
-do\n${read(rules)}\nend
+do\n${files.map(read).join('\n')}\nend
 end, debug.traceback)
 if not ok then io.stderr:write(failure, "\\n"); os.exit(1) end\n`;
 }
 
-module.exports = { chunk };
+module.exports = { chunk, load };

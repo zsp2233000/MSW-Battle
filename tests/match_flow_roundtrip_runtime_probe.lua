@@ -31,7 +31,7 @@ local ok, detail = pcall(function()
     local own = _FormationService:GetSession(ownerId)
     assert(own.saved.activeSlot == 3 and own.saved.slots['3'].revision == 2, 'updated third group is active')
     for index = 1, 5 do assert(#own.saved.slots[tostring(index)].units > 0, 'five saved groups before battle') end
-    assert(_MatchFlow:IsFormationLocked(ownerId), 'real client started matching')
+    assert(_FormationHandoff:IsLockedForUser(ownerId), 'real client started matching')
     local ticket = _FormationHandoff:Read(owner.PlayerComponent.ProfileCode)
     assert(ticket ~= nil and ticket.data.state == 'QUEUED', 'queue reservation confirmed')
     local fixed = _FormationHandoff:Roster(ticket.id)
@@ -40,7 +40,7 @@ local ok, detail = pcall(function()
     _FormationStorage:Read(owner.PlayerComponent.ProfileCode, _FormationHandoff.StorageKey, function(result, key, value)
         code, raw, done = result, value, true
     end)
-    assert(await(function() return done end) and code == 0, 'durable handoff read')
+    assert(await(function() return done end) and code == 'OK', 'durable handoff read')
     local transfer = _HttpService:JSONDecode(raw).transfer
     assert(transfer.drafts == nil and transfer.draft == nil, 'DB handoff contains no unsaved content')
     local saved = transfer.saved
@@ -55,7 +55,7 @@ local ok, detail = pcall(function()
     for _, id in ipairs({ownerId, peerId}) do
         assert(await(function()
             local p = _UserService:GetUserEntityByUserId(id)
-            if not isvalid(p) or p.CurrentMapName ~= 'formationlobby' or _MatchFlow:IsFormationLocked(id) then return false end
+            if not isvalid(p) or p.CurrentMapName ~= 'formationlobby' or _FormationHandoff:IsLockedForUser(id) then return false end
             local s = _FormationService:GetSession(id)
             return s.initialized and not s.pending and (s.loadState == 'READY' or s.loadState == 'NEW')
         end, 1800), 'participant returned and restoration confirmed')

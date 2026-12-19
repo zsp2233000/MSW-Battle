@@ -10,13 +10,16 @@ local function check(condition, message)
 end
 
 local map = _EntityService:GetEntityByPath("/maps/template")
+if isvalid(map) and not isvalid(map:GetComponent("script.PlayerSkillCaster")) then
+    map:AddComponent("script.PlayerSkillCaster")
+end
 check(isvalid(map), "template is loaded")
 if isvalid(map) then
     local session = map:GetComponent("script.BattleSession")
     check(isvalid(session), "template carries a BattleSession")
     if isvalid(session) then
         local function judge(x, y, expected, label)
-            local reason = session:CheckSkillPoint(x, y)
+            local reason = session.Entity:GetComponent("script.PlayerSkillCaster"):CheckSkillPoint(x, y)
             log("[VRF][PointProbe] centre " .. label .. " (" .. tostring(x) .. "," .. tostring(y) .. ") -> '" .. tostring(reason) .. "'")
             check(reason == expected, label .. " expected '" .. expected .. "' got '" .. tostring(reason) .. "'")
         end
@@ -72,11 +75,11 @@ if isvalid(map) then
                 check(knock.ControlType == "KNOCKBACK" and knock.KnockbackDistance == 0.8 and knock.CooldownSeconds == 1 and knock.UsesPerMatch == 10, "the shipped 0.8 push, 1 s own cooldown, 10 uses")
                 check(math.abs(knock.HitDelaySeconds - 0.36) < 0.001, "the hit lands 0.36 s after the send: " .. tostring(knock.HitDelaySeconds))
             end
-            local caster = map:AddComponent("script.PlayerSkillCaster")
-            caster = map:GetComponent("script.PlayerSkillCaster")
+            local caster = map:GetComponent("script.PlayerSkillCaster")
             if isvalid(caster) and loaded then
-                caster:Configure(catalog, session)
-                local bar = caster:BuildSkillBar()
+                assert(session:LoadPlayerSkills())
+                assert(caster:BindSide("PLAYER", "probe", nil))
+                local bar = caster:Snapshot("PLAYER")
                 log("[VRF][PointProbe] bar definition=" .. string.gsub(bar.definition, "\n", ";"))
                 check(caster:IsCastable(catalog:GetSkillBySlot(4)), "slot 4 is castable")
                 check(caster:IsCastable(catalog:GetSkillBySlot(2)), "slot 2 is castable")

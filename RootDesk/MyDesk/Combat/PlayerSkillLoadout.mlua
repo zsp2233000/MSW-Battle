@@ -14,6 +14,54 @@ script PlayerSkillLoadout extends Logic
         log("[VRF][SkillLoadout] ready")
     end
 
+    method string EncodeLoadout(table slots)
+        -- The version marker distinguishes four empty slots from a missing save.
+        return "1\t" .. table.concat(slots, "\t")
+    end
+
+    method table DecodeLoadout(string raw)
+        -- Reject malformed saved values instead of replacing them with defaults.
+        local fields = _SkillWireCodec:SplitCells(raw)
+        if #fields ~= 5 or fields[1] ~= "1" then return nil end
+        local slots, seen = {}, {}
+        for slot = 1, 4 do
+            local id = fields[slot + 1]
+            if string.find(id, "[\r\n]") or (id ~= "" and seen[id]) then return nil end
+            seen[id] = true
+            slots[slot] = id
+        end
+        return slots
+    end
+
+    method integer FindLoadoutSlot(table slots, string skillId)
+        -- The library and the equipped strip agree about a skill's source.
+        for slot = 1, 4 do
+            if slots[slot] == skillId then return slot end
+        end
+        return 0
+    end
+
+    method table PlanLoadoutDrop(table slots, string skillId, integer destination)
+        -- Zero means the library. A placement clears its source and overwrites its destination, never swaps.
+        if skillId == "" or destination < 0 or destination > 4 or destination % 1 ~= 0 then return nil end
+        local source = self:FindLoadoutSlot(slots, skillId)
+        if destination == source then return nil end
+        local nextSlots = { slots[1], slots[2], slots[3], slots[4] }
+        if source > 0 then nextSlots[source] = "" end
+        if destination > 0 then nextSlots[destination] = skillId end
+        return nextSlots
+    end
+
+    method string ValidatedLoadoutRaw(table slots)
+        -- Serialize and verify one four-slot loadout before locking or sending it.
+        if type(slots) ~= "table" or #slots ~= 4 then return "" end
+        for slot = 1, 4 do
+            if type(slots[slot]) ~= "string" then return "" end
+        end
+        local raw = self:EncodeLoadout(slots)
+        return self:DecodeLoadout(raw) ~= nil and raw or ""
+    end
+
     @ExecSpace("ServerOnly")
     method number ServerNow()
         -- Read server elapsed seconds safely when running in offline unit harnesses.
@@ -33,9 +81,9 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method boolean RequiresReloadForError(integer code, any unconfirmedRaw)
+    method boolean RequiresReloadForError(string code, any unconfirmedRaw)
         -- Timeouts, unknown native failures, and uncommitted raw writes require reloading durable bytes.
-        return code == 1000004 or code == 2000000 or unconfirmedRaw ~= nil
+        return _FormationStorage:NeedsReconciliation(code) or unconfirmedRaw ~= nil
     end
 
     @ExecSpace("ServerOnly")
@@ -101,22 +149,41 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method table CaptureEntryState(string userId)
-        -- Snapshot the active edit session identity, sequence, and last confirmed raw string.
-        local operation = self._T.sessions and self._T.sessions[userId] or nil
-        if operation == nil then return { session = nil, sequence = 0, raw = "" } end
-        local raw = operation.record ~= nil and operation.record.raw or ""
-        return { session = operation, sequence = operation.sequence or 0, raw = raw }
+    method table SealEntry(string userId, string profile, number timeout, any stillValid)
+        -- Return only immutable wire bytes and a recheck closure. Never export the edit session.
+        local player = _MatchRuntime:User(userId)
+        local session = self._T.sessions[userId]
+        local sequence = session ~= nil and session.sequence or 0
+        local raw = session ~= nil and session.record ~= nil and session.record.raw or ""
+        local function current()
+            if not isvalid(player) or not isvalid(player.PlayerComponent) or player.PlayerComponent.ProfileCode ~= profile
+                or _MatchRuntime:User(userId) ~= player or self:IsBusyForUser(userId) then return false end
+            if self._T.sessions[userId] ~= session then return false end
+            if session == nil then return true end
+            return (session.sequence or 0) == sequence and (session.record ~= nil and session.record.raw or "") == raw
+        end
+        if not current() then return { failure = "SKILL_LOADOUT_PENDING" } end
+        local done, slots = false, nil
+        self:ReadConfirmed(profile, function(resolved)
+            slots, done = resolved, true
+        end)
+        _MatchRuntime:Await(timeout, function() return done end, function()
+            return stillValid() and current()
+        end)
+        if not stillValid() or not current() then return { failure = "SKILL_LOADOUT_PENDING" } end
+        if not done or slots == nil then return { failure = "SKILL_LOADOUT_READ_FAILED" } end
+        local bytes = self:ValidatedLoadoutRaw(slots)
+        if bytes == "" then return { failure = "SKILL_LOADOUT_READ_FAILED" } end
+        return { bytes = bytes, current = current }
     end
 
     @ExecSpace("ServerOnly")
-    method boolean HasSameEntryState(string userId, table snapshot)
-        -- Verify no reopen or loadout change happened since CaptureEntryState ran.
-        if snapshot == nil then return false end
-        local current = self:CaptureEntryState(userId)
-        return current.session == snapshot.session
-            and current.sequence == snapshot.sequence
-            and current.raw == snapshot.raw
+    method table DecodeSeal(any bytes)
+        -- Only absent legacy fields may use defaults. An explicitly empty four-slot bar is valid.
+        if bytes == nil then return { valid = true } end
+        if type(bytes) ~= "string" then return { valid = false } end
+        local slots = self:DecodeLoadout(bytes)
+        return { valid = slots ~= nil, slots = slots }
     end
 
     @ExecSpace("ServerOnly")
@@ -134,13 +201,13 @@ script PlayerSkillLoadout extends Logic
             complete(nil, false, "", "無法確認玩家資料")
             return
         end
-        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
-            local missing = code == 1000002 or (code == 0 and raw == nil)
-            if not missing and code ~= 0 then
-                complete(nil, false, "", "讀取技能配置失敗（" .. tostring(code) .. "）")
+        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
+            local missing = status == _DocumentCodes.MissingStatus
+            if not missing and status ~= _DocumentCodes.OkStatus then
+                complete(nil, false, "", "讀取技能配置失敗（" .. tostring(status) .. "）")
                 return
             end
-            local slots = missing and { table.unpack(self.Defaults) } or _SkillWireCodec:DecodeLoadout(raw)
+            local slots = missing and { table.unpack(self.Defaults) } or self:DecodeLoadout(raw)
             if slots == nil then
                 complete(nil, false, "", "技能配置格式錯誤，請重新載入")
                 return
@@ -161,6 +228,24 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method table BuildLibraryDefinitions(table library)
+        -- Convert server skill catalog records into structured client definition entries.
+        local definitions = {}
+        if type(library) ~= "table" then return definitions end
+        for _, skill in ipairs(library) do
+            table.insert(definitions, {
+                id = skill.SkillId,
+                name = skill.DisplayName,
+                icon = skill.IconRUID,
+                damage = skill.Damage,
+                cooldown = skill.CooldownSeconds,
+                uses = skill.UsesPerMatch,
+            })
+        end
+        return definitions
+    end
+
+    @ExecSpace("ServerOnly")
     method void LoadFor(table operation, table library, any complete)
         -- A stale or failed read cannot resolve a write that can still commit inside its confirmation window.
         local profile = operation.profile
@@ -168,7 +253,7 @@ script PlayerSkillLoadout extends Logic
         for _, skill in ipairs(library) do
             eligible[skill.SkillId] = true
         end
-        local definitions = _SkillWireCodec:BuildLibraryDefinitions(library)
+        local definitions = self:BuildLibraryDefinitions(library)
         self:ReadStorageSlots(profile, function(slots, missing, raw, errMessage)
             if slots == nil then
                 complete(nil, errMessage)
@@ -201,9 +286,9 @@ script PlayerSkillLoadout extends Logic
                 eligible = eligible, definitions = definitions }
             if missing or #retired == 0 then complete(record, message) return end
             -- Persist only the targeted removal. A republished skill must not silently re-equip itself.
-            local cleaned = _SkillWireCodec:EncodeLoadout(slots)
+            local cleaned = self:EncodeLoadout(slots)
             self:SwapStorageSlots(profile, raw, cleaned, function(code, unconfirmedRaw)
-                if code == 0 then
+                if code == _DocumentCodes.OkStatus then
                     record.raw = cleaned
                     complete(record, message)
                 else
@@ -220,11 +305,11 @@ script PlayerSkillLoadout extends Logic
     method void ApplyFor(table record, string skillId, integer destination, any complete)
         -- Recheck eligibility and destination on the server, then commit the entire move as one CAS.
         if not record.eligible[skillId] then complete(false, "此技能不在你的技能庫中", false, nil) return end
-        local nextSlots = _SkillWireCodec:PlanLoadoutDrop(record.slots, skillId, destination)
+        local nextSlots = self:PlanLoadoutDrop(record.slots, skillId, destination)
         if nextSlots == nil then complete(false, "無法放到這個鍵位", false, nil) return end
-        local raw = _SkillWireCodec:EncodeLoadout(nextSlots)
+        local raw = self:EncodeLoadout(nextSlots)
         self:SwapStorageSlots(record.profile, record.raw, raw, function(code, unconfirmedRaw)
-            if code == 0 then
+            if code == _DocumentCodes.OkStatus then
                 record.slots, record.raw = nextSlots, raw
                 complete(true, "", false, nil)
             else
@@ -442,7 +527,7 @@ script PlayerSkillLoadout extends Logic
     @ExecSpace("Client")
     method void ReceiveState(string state)
         -- Update client awareness of server-side skill confirmation state.
-        _PlayerSkillManagement:ReceiveServerState(state)
+        _PlayerSkillManagementState:ReceiveServerState(state)
     end
 
     @ExecSpace("Client")

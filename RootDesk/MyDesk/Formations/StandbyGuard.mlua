@@ -1,0 +1,103 @@
+@Logic
+script StandbyGuard extends Logic
+
+    property string EntryAction = "ENTRY"
+    property string AttackAction = "ATTACK"
+    property string GateAction = "GATE"
+    property string TravelAction = "TRAVEL"
+    property string QueueAction = "QUEUE"
+    property string GMWarpAction = "GM_WARP"
+    property string TestBattleAction = "TEST_BATTLE"
+    property string BusyBlock = "BUSY"
+    property string WarBusyBlock = "WAR_BUSY"
+    property string LandingBusyBlock = "LANDING_BUSY"
+    property string InBattleBlock = "IN_BATTLE"
+    property string UnavailableBlock = "UNAVAILABLE"
+    property string MatchBusyBlock = "MATCH_BUSY"
+    property string FormationBusyBlock = "FORMATION_BUSY"
+    property string SkillBusyBlock = "SKILL_BUSY"
+    property string NotGMBlock = "NOT_GM"
+    property string InEditorBlock = "IN_EDITOR"
+    property string InvalidMapBlock = "INVALID_MAP"
+
+    @ExecSpace("ServerOnly")
+    method void OnBeginPlay()
+        -- Start a room-local registry of exclusive travel leases.
+        self._T.leases = {}
+        log("[VRF][Standby] ready")
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean HasLease(string userId)
+        -- Check for an outstanding GM action before accepting another.
+        return self._T.leases[userId] ~= nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method string TravelBlock(string userId, string action, any lease)
+        -- Queue admission also checks travel, but must still be able to recover an existing ticket.
+        if self._T.leases[userId] ~= lease then return self.BusyBlock end
+        if _FactionWarAttack:IsResolving(userId) then return self.WarBusyBlock end
+        if action ~= self.EntryAction and _FactionWar:TravelPending(userId) then return self.WarBusyBlock end
+        if _FactionWarLanding:IsJudging(userId) then return self.LandingBusyBlock end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string BlockedBy(string userId, string action, any lease)
+        -- Rechecks may ignore their own reservation, never another request's.
+        local travel = self:TravelBlock(userId, action, lease)
+        if travel ~= "" then return travel end
+        if _RoomService:IsInstanceRoom() then return self.InBattleBlock end
+        if _MatchFlow:IsOffline(userId) then return self.UnavailableBlock end
+        if _MatchFlow:IsBusyForUser(userId) or _FormationHandoff:IsLockedForUser(userId) then return self.MatchBusyBlock end
+        if _FormationService:StandbyBusy(userId, action == self.EntryAction) then return self.FormationBusyBlock end
+        if _PlayerSkillLoadout:IsBusyForUser(userId) then return self.SkillBusyBlock end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string CheckGM(string userId, table lease)
+        -- Revalidate identity, origin and standby state after any yielding operation.
+        local player = _UserService:GetUserEntityByUserId(userId)
+        if not isvalid(player) or not isvalid(player.PlayerComponent) then return self.NotGMBlock end
+        local profile = player.PlayerComponent.ProfileCode
+        if not _GMCommandService:IsGM(profile or "") then return self.NotGMBlock end
+        local origin = player.CurrentMapName
+        if lease.player ~= nil and (lease.player ~= player or lease.profile ~= profile or lease.originMap ~= origin) then return self.BusyBlock end
+        if origin == "formationsim" then return self.InEditorBlock end
+        if origin == "matchprobe" or origin == "testbattle" or _RoomService:IsInstanceRoom() then return self.InBattleBlock end
+        if origin ~= "formationlobby" and not _FactionWar:IsTown(origin) then return self.InvalidMapBlock end
+        lease.player, lease.profile, lease.originMap = player, profile, origin
+        return self:BlockedBy(userId, lease.action, lease)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table RunGM(string userId, string action, any perform)
+        -- A stale completion cannot release a replacement login's reservation.
+        if self:HasLease(userId) then return { blocked = self.BusyBlock } end
+        local lease = { action = action }
+        self._T.leases[userId] = lease
+        local ok, result = pcall(function()
+            local reason = self:CheckGM(userId, lease)
+            if reason ~= "" then return { blocked = reason } end
+            return { outcome = perform(lease) }
+        end)
+        if self._T.leases[userId] == lease then self._T.leases[userId] = nil end
+        if not ok then
+            log_error("[VRF][Standby] " .. action .. " failed: " .. tostring(result))
+            return { blocked = self.UnavailableBlock }
+        end
+        return result
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "UserService")
+    handler HandleUserLeaveEvent(UserLeaveEvent event)
+        -- Discard only the departing login's own claim.
+        local lease = self._T.leases[event.UserId]
+        if lease ~= nil and (not isvalid(lease.player) or _UserService:GetUserEntityByUserId(event.UserId) == lease.player) then
+            self._T.leases[event.UserId] = nil
+        end
+    end
+end

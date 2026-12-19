@@ -10,7 +10,7 @@ local originalFormation, originalLevels, originalTransfer = _FormationService.St
 local suffix = _UtilLogic:NewGuid():sub(1, 8)
 local formationKey, levelKey, transferKey = 'I67F_'..suffix, 'I67L_'..suffix, 'I67T_'..suffix
 local ok, detail = pcall(function()
-    assert(user.CurrentMapName == 'formationlobby' and not _MatchFlow:IsFormationLocked(userId), 'idle lobby required')
+    assert(user.CurrentMapName == 'formationlobby' and not _FormationHandoff:IsLockedForUser(userId), 'idle lobby required')
     _FormationService.StorageKey, _MonsterLevelStorage.StorageKey, _FormationHandoff.StorageKey = formationKey, levelKey, transferKey
     local session = _FormationService:GetSession(userId)
     _FormationService:Load(session)
@@ -32,7 +32,7 @@ local ok, detail = pcall(function()
     local retained = _FormationHandoff:Roster(ticket.handoff.id)
     assert(retained[1].level == 5 and retained[2].level == 5 and retained[3].level == 8, 'later saves and returned-table edits cannot change this match')
     _MatchFlow:CancelForUser(userId)
-    assert(not _MatchFlow:IsFormationLocked(userId), 'cancel releases queue lock')
+    assert(not _FormationHandoff:IsLockedForUser(userId), 'cancel releases queue lock')
     local transfer = _FormationService:ExportConfirmed(userId)
     transfer.fixed = _HttpService:JSONEncode(units)
     local catalog = _FormationService:GetCatalog()
@@ -46,13 +46,13 @@ local ok, detail = pcall(function()
         assert(_FormationHandoff:DecodeTransfer(transfer, catalog) == nil, 'invalid new level snapshots fail closed')
     end
     local opened = _FormationHandoff:OpenForUser(userId)
-    _FormationStorage:ConfigureMakerFaults(1, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(1, 0, 0)
     assert(not _FormationHandoff:Reserve(userId, opened, {attempt=_UtilLogic:NewGuid(),requestId=_UtilLogic:NewGuid(),source=_WorldInstanceService.WorldInstanceId,adapter='local'})
         and opened.failure == 'MONSTER_LEVELS_READ_FAILED' and not _FormationHandoff:IsLocked(profile), 'transport read failure blocks reservation and releases lock')
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     assert(storage:SetAndWait(levelKey, 'broken-json') == 0, 'corrupt level fixture')
     _MatchFlow:QueueForUser(userId)
-    assert(_MatchFlow:PlayerFlow(userId).phase == nil and not _MatchFlow:IsFormationLocked(userId), 'full queue rejects corrupt levels')
+    assert(_MatchFlow:PlayerFlow(userId).phase == nil and not _FormationHandoff:IsLockedForUser(userId), 'full queue rejects corrupt levels')
     local view = _MatchFlowState:Present({state='IDLE',reasonCode='MONSTER_LEVELS_READ_FAILED',started=0,players=0},
         {now=DateTime.UtcNow.Elapsed,pending=false,ready=true,hasActive=true,inLobby=true,formation={pending=false}})
     assert(string.find(_HttpService:JSONEncode(view), '讀取怪物等級失敗', 1, true), 'visible queue error explains level failure')
@@ -67,7 +67,7 @@ local ok, detail = pcall(function()
     assert(prepared and prepared[1].profile.Level == 5 and prepared[3].profile.Level == 8, 'battle accepts sealed levels')
     assert(catalog:GetProfile('monster_tank').Level == nil, 'battle never mutates catalog defaults')
 end)
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 if _MatchFlow:PlayerFlow(userId).phase ~= nil then _MatchFlow:CancelForUser(userId) end
 _FormationService.StorageKey, _MonsterLevelStorage.StorageKey, _FormationHandoff.StorageKey = originalFormation, originalLevels, originalTransfer
 local cleaned = true

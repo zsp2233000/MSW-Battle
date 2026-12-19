@@ -340,6 +340,13 @@ script BattleView extends Component
 
     @ExecSpace("ClientOnly")
     method void HideParticipants()
+        -- A participant can leave before this viewer leaves the battle.
+        for id, claim in pairs(self._T.hiddenPlayers) do
+            if not isvalid(claim.player) or claim.player.CurrentMap ~= self.Entity then
+                _PlayerControlLeases:Release(claim)
+                self._T.hiddenPlayers[id] = nil
+            end
+        end
         -- Hide the parked authoritative bodies so only the symmetric spectators are visible.
         local session = self.Entity:GetComponent("script.BattleSession")
         if not isvalid(session) or _UserService.UserEntities == nil then return end
@@ -347,8 +354,9 @@ script BattleView extends Component
             if isvalid(player) and player.CurrentMap == self.Entity and isvalid(player.PlayerComponent) then
                 local profile = player.PlayerComponent.ProfileCode
                 if session:SkillSideForProfile(profile) ~= "" and self._T.hiddenPlayers[player.Id] == nil then
-                    self._T.hiddenPlayers[player.Id] = { entity = player, visible = player.Visible }
-                    player:SetVisible(false, false, false)
+                    local claim = { player = player }
+                    self._T.hiddenPlayers[player.Id] = claim
+                    _PlayerControlLeases:Hold(claim, player, false, true)
                     log("[VRF][BattleView] HIDE_PLAYER " .. player.Name)
                 end
             end
@@ -432,7 +440,7 @@ script BattleView extends Component
         for _, record in pairs(self._T.avatars or {}) do if isvalid(record.entity) then record.entity:Destroy() end end
         self._T.avatars = {}
         for _, record in pairs(self._T.hiddenPlayers or {}) do
-            if isvalid(record.entity) then record.entity:SetVisible(record.visible, false, false) end
+            _PlayerControlLeases:Release(record)
         end
         self._T.hiddenPlayers = {}
         self._T.loggedFaction = ""

@@ -24,32 +24,27 @@ local ok, detail = pcall(function()
         assert(mgmt ~= nil and input ~= nil, "lobby UI scripts ready")
         assert(await(function()
             local p = _UserService.LocalPlayer
-            return isvalid(p) and p.CurrentMapName == "formationlobby" and mgmt:MatchBlockState() == ""
+            return isvalid(p) and p.CurrentMapName == "formationlobby" and not _PlayerSkillManagementState:Readiness().blocked
                 and input:View().action == "QUEUE" and input:View().enabled == true
         end, 100), "idle confirmed lobby ready")
-        local saved = {
-            pending = mgmt._T.pending, saves = mgmt._T.saves, unconfirmedSave = mgmt._T.unconfirmedSave,
-            serverState = mgmt._T.serverState, slots = mgmt._T.slots, rows = mgmt._T.rows, byId = mgmt._T.byId,
-            offset = mgmt._T.offset, needsReload = mgmt._T.needsReload, sequence = mgmt._T.sequence,
-            expectedPredecessor = mgmt._T.expectedPredecessor, afterRollback = mgmt._T.afterRollback,
-            message = mgmt._T.message, closedSaveError = mgmt._T.closedSaveError, preview = mgmt._T.preview
-        }
-        local function restore() for k, v in pairs(saved) do mgmt._T[k] = v end end
+        local state = _PlayerSkillManagementState
+        assert(not state:IsOpen(), "close the editor before this probe")
         local ran, err = pcall(function()
-            mgmt._T.pending = "LOAD"
-            assert(mgmt:MatchBlockState() == "LOADING" and not input:View().enabled, "LOADING blocks queue")
-            mgmt._T.pending = "SAVE"
-            assert(mgmt:MatchBlockState() == "SAVING" and not input:View().enabled, "SAVING blocks queue")
-            mgmt._T.saves = { { sequence = 9999 } }
-            mgmt:ReceiveDrop(9999, false, {}, "1000004", true, true)
-            assert(mgmt:MatchBlockState() == "UNCONFIRMED" and not input:View().enabled and input:AllowsFormationActions(),
+            local request = state:Open()
+            assert(state:Readiness().blocked and not input:View().enabled, "LOADING blocks queue")
+            local defaults = { table.unpack(_PlayerSkillLoadout.Defaults) }
+            assert(state:ReceiveOpen(request, true, defaults, ""))
+            local edit = assert(state:Place(defaults[1], 2))
+            assert(state:Readiness().blocked and not input:View().enabled, "SAVING blocks queue")
+            state:ReceiveDrop(edit.sequence, false, {}, "TIMEOUT", true, true)
+            assert(state:Readiness().code == "SKILL_LOADOUT_UNCONFIRMED" and not input:View().enabled and input:AllowsFormationActions(),
                 "UNCONFIRMED blocks queue while allowing skill UI retry")
-            mgmt._T.sequence = (mgmt._T.sequence or 0) + 1
-            mgmt._T.pending, mgmt._T.rows, mgmt._T.byId = "LOAD", {}, {}
-            mgmt:ReceiveOpen(mgmt._T.sequence, true, { table.unpack(_PlayerSkillLoadout.Defaults) }, {}, "")
-            assert(mgmt:MatchBlockState() == "" and input:View().enabled, "confirmed ReceiveOpen unblocks queue")
+            assert(state:ReceiveOpen(state:Load(), true, defaults, ""))
+            assert(not state:Readiness().blocked and input:View().enabled, "confirmed ReceiveOpen unblocks queue")
         end)
-        restore()
+        -- The next real open requests the server's authoritative slots with a fresh sequence.
+        state:Close(true)
+        if not ran then state:ReceiveServerState("") end
         assert(ran, err)
         log("[VRF][MatchedSkillLoadoutProbe] LOBBY_UI_PASS")
         return
@@ -65,7 +60,7 @@ local ok, detail = pcall(function()
                 _TeleportService:TeleportToMapPosition(user, Vector3(0, 0, 0), "formationlobby")
             end
             assert(await(function() return user.CurrentMapName == "formationlobby" end, 100), "lobby map for " .. profile)
-            assert(not _MatchFlow:IsFormationLocked(id), "idle lobby required for " .. profile)
+            assert(not _FormationHandoff:IsLockedForUser(id), "idle lobby required for " .. profile)
             local storage = _DataStorageService:GetUserDataStorage(profile)
             local code, transfer = storage:GetAndWait(_FormationHandoff.StorageKey)
             assert(code == 0 or code == 1000002, "backup transfer read")
@@ -96,24 +91,24 @@ local ok, detail = pcall(function()
             _PlayerSkillLoadout._T.profileOperations[profile] = { busy = true, saves = {}, watchers = {} }
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.3)
             _PlayerSkillLoadout._T.profileOperations[profile] = prevOperation
-            assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "busy profile blocked server queue")
+            assert(not _FormationHandoff:IsLockedForUser(realPlayer.id), "busy profile blocked server queue")
 
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, "CORRUPT_SKILL_DATA") == 0)
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.8)
-            assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "corrupt skill save blocked Reserve")
+            assert(not _FormationHandoff:IsLockedForUser(realPlayer.id), "corrupt skill save blocked Reserve")
 
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
-            assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
             _MatchFlow:CancelForUser(realPlayer.id)
-            assert(await(function() return not _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return not _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
 
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_point_stun", "", "skill_field_damage", "skill_point_knockback" })) == 0)
-            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_point_stun", "", "skill_field_damage", "skill_point_knockback" })) == 0)
+            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
-            assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
             -- Mutate storage after queueing to prove normal admission never re-reads newer preferences.
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(peerPlayer.id)
             assert(await(function() return #_UserService.UserEntities.Values == 0 end, 300), "round 1 admission")
             log("[VRF][MatchedSkillLoadoutProbe] INSTANCE_READY round=1")
@@ -125,7 +120,7 @@ local ok, detail = pcall(function()
                     for _, p in ipairs(participants) do
                         local u = _UserService:GetUserEntityByUserId(p.id)
                         if not isvalid(u) then return false end
-                        if _MatchFlow:IsFormationLocked(p.id) then
+                        if _FormationHandoff:IsLockedForUser(p.id) then
                             if u.CurrentMapName == "formationlobby" and ticks % 10 == 0 then _MatchFlow:ReturnForUser(p.id) end
                             return false
                         end
@@ -139,10 +134,10 @@ local ok, detail = pcall(function()
             end
             waitReturn()
 
-            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "", "", "", "" })) == 0)
-            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _SkillWireCodec:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
+            assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "", "", "", "" })) == 0)
+            assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
-            assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
             _MatchFlow:QueueForUser(peerPlayer.id)
             assert(await(function() return #_UserService.UserEntities.Values == 0 end, 300), "round 2 admission")
             log("[VRF][MatchedSkillLoadoutProbe] INSTANCE_READY round=2")
@@ -214,17 +209,17 @@ local ok, detail = pcall(function()
                 and caster:GetStatus(realProf, 3).skillId == "skill_field_damage")
             assert(caster:GetStatus(peerProf, 1).skillId == "skill_field_damage" and caster:GetStatus(peerProf, 2).skillId == "skill_point_damage"
                 and caster:GetStatus(peerProf, 3) == nil)
-            assert(battle:TryCastPlayerSkillForUser(ids[peerProf], 3).accepted == false)
-            assert(battle:TryCastPlayerSkillForUser(ids[peerProf], 1).accepted == true)
+            assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[peerProf], 3, nil).accepted == false)
+            assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[peerProf], 1, nil).accepted == true)
             wait(1.4)
-            assert(battle:TryCastPlayerSkillAtForUser(ids[peerProf], 2, -7, 0).accepted == true)
+            assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[peerProf], 2, { x = -7, y = 0 }).accepted == true)
             log("[VRF][MatchedSkillLoadoutProbe] R1_ROOM_PASS")
         else
             for s = 1, 4 do
-                assert(caster:GetStatus(realProf, s) == nil and battle:TryCastPlayerSkillForUser(ids[realProf], s).reason == "NO_SKILL")
+                assert(caster:GetStatus(realProf, s) == nil and battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[realProf], s, nil).reason == "NO_SKILL")
             end
             assert(caster:GetStatus(peerProf, 1).skillId == "skill_point_damage")
-            assert(battle:TryCastPlayerSkillAtForUser(ids[peerProf], 1, -7, 0).accepted == true)
+            assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[peerProf], 1, { x = -7, y = 0 }).accepted == true)
             log("[VRF][MatchedSkillLoadoutProbe] R2_ROOM_PASS")
         end
         assert(await(function() return battle.Phase == "RESULT" end, 1200))

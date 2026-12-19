@@ -48,7 +48,7 @@ node tests/player_skill_loadout_local.cjs | npm exec --yes --package=fengari-nod
 
 本機測試走正式的開啟／落格請求，使用假存檔驗證第五招、預設配置、無效落點、玩家隔離、重登、全空、下架及儲存失敗；另驗舊回覆不會蓋掉已確認的畫面。
 
-Maker Play 在 `server_main` 執行 [`player_skill_loadout_maker_fixture.lua`](player_skill_loadout_maker_fixture.lua)，把登入角色移回大廳並以隔離存檔鍵載入五招。在「技能管理」將已裝的技能拖回清單、按 `▼` 或在清單內滾輪，把第五招拖到空位；核對行內名稱、數值、已裝鍵位和 `[VRF][SkillLoadout]` 的儲存結果。可執行 `_FormationStorage:ConfigureMakerFaults(0,1,0.4)` 注入下一筆失敗，再拖曳確認畫面恢復。重開頁面確認成功的配置仍在；在 `server_main` 將大廳的 `PlayerSkillCatalog` 重新 `Load("SkillData")`，確認未重開的頁面不能再送出舊配置。重新載入後應只清掉第五招所在的鍵位並提示；再次重開不再提示，也不會恢復已清除的技能。
+Maker Play 在 `server_main` 執行 [`player_skill_loadout_maker_fixture.lua`](player_skill_loadout_maker_fixture.lua)，把登入角色移回大廳並以隔離存檔鍵載入五招。在「技能管理」將已裝的技能拖回清單、按 `▼` 或在清單內滾輪，把第五招拖到空位；核對行內名稱、數值、已裝鍵位和 `[VRF][SkillLoadout]` 的儲存結果。可執行 `_StorageFaults:ConfigureMakerFaults(0,1,0.4)` 注入下一筆失敗，再拖曳確認畫面恢復。重開頁面確認成功的配置仍在；在 `server_main` 將大廳的 `PlayerSkillCatalog` 重新 `Load("SkillData")`，確認未重開的頁面不能再送出舊配置。重新載入後應只清掉第五招所在的鍵位並提示；再次重開不再提示，也不會恢復已清除的技能。
 
 停止 Play 前，在 `server_main` 用 `_DataStorageService:GetUserDataStorage(profile):DeleteAndWait(key)` 清除每位測試者的隔離鍵；**只刪** fixture 印出的 `Issue153Probe…` 鍵，不要刪正式鍵 `PlayerSkillLoadoutV1`。若用 Maker MCP 滑鼠，原生按鈕可改由其 Entity 發送 `ButtonClickEvent`；拖曳仍用實際滑鼠輸入路徑。
 
@@ -56,11 +56,11 @@ Maker Play 在 `server_main` 執行 [`player_skill_loadout_maker_fixture.lua`](p
 
 ## 技能管理：連續取代（#154）
 
-沿用上節的本機測試命令。受控存檔驗證延遲、回覆逆序、第二筆失敗時捨棄依賴後續配置，以及離開大廳後已受理的寫入仍完成；斷言以鍵位文字、游標圖示、儲存結果和重開頁面為準。
+沿用上節的本機測試命令。受控存檔驗證延遲、回覆逆序、第二筆失敗時捨棄依賴後續配置，以及離開大廳後已受理的寫入仍完成；本機斷言直接讀狀態機的鍵位、手持技能、訊息及重載結果；游標圖示和拖放手勢留給 Maker 驗證。
 
-Maker Play 在 `server_main` 把 `_PlayerSkillLoadout.StorageKey` 改為一個全新的短測試鍵（例如 `I154` 加一段 GUID），讓本次測試從預設四招開始，不使用正式存檔。若登入在城鎮，先把測試角色移回 `formationlobby`。設 `_FormationStorage:ConfigureMakerFaults(0,0,6)`，開啟「技能管理」後從技能庫拖天怒到鍵位 2。第一筆回覆前，點空白處（不放）、點鍵位 3（連續取代）、再點空出的鍵位 1。應立即顯示「破陣強風／天怒／震盪衝擊／高空箭」；恢復無延遲後，三筆各有一次成功回覆。再從鍵位 2 拖到鍵位 3，右鍵應只取消手上的震盪衝擊；從技能庫把震盪衝擊拖到鍵位 4，第一次 Esc 取消高空箭，第二次才關頁，重開應顯示「破陣強風／空鍵位／天怒／震盪衝擊」。另試直接按「關閉」取消仍在手上的技能。
+Maker Play 在 `server_main` 把 `_PlayerSkillLoadout.StorageKey` 改為一個全新的短測試鍵（例如 `I154` 加一段 GUID），讓本次測試從預設四招開始，不使用正式存檔。若登入在城鎮，先把測試角色移回 `formationlobby`。設 `_StorageFaults:ConfigureMakerFaults(0,0,6)`，開啟「技能管理」後從技能庫拖天怒到鍵位 2。第一筆回覆前，點空白處（不放）、點鍵位 3（連續取代）、再點空出的鍵位 1。應立即顯示「破陣強風／天怒／震盪衝擊／高空箭」；恢復無延遲後，三筆各有一次成功回覆。再從鍵位 2 拖到鍵位 3，右鍵應只取消手上的震盪衝擊；從技能庫把震盪衝擊拖到鍵位 4，第一次 Esc 取消高空箭，第二次才關頁，重開應顯示「破陣強風／空鍵位／天怒／震盪衝擊」。另試直接按「關閉」取消仍在手上的技能。
 
-驗證中途失敗：從該配置讓第一筆寫入延遲 6 秒，從鍵位 1 拖到鍵位 3，再點鍵位 4、鍵位 2。第一筆開始後、完成前，執行 `_FormationStorage:ConfigureMakerFailureCode(1000005)`、`_FormationStorage:ConfigureMakerFaults(0,1,0)`，令第二筆失敗。應顯示錯誤碼，清掉游標圖示，回到「空鍵位／空鍵位／破陣強風／震盪衝擊」；第三筆不寫入，重開結果相同。測試結束後恢復故障設定，依上節方式只刪本次測試鍵。
+驗證中途失敗：從該配置讓第一筆寫入延遲 6 秒，從鍵位 1 拖到鍵位 3，再點鍵位 4、鍵位 2。第一筆開始後、完成前，執行 `_StorageFaults:ConfigureMakerFailureCode(1000005)`、`_StorageFaults:ConfigureMakerFaults(0,1,0)`，令第二筆失敗。應顯示錯誤碼，清掉游標圖示，回到「空鍵位／空鍵位／破陣強風／震盪衝擊」；第三筆不寫入，重開結果相同。測試結束後恢復故障設定，依上節方式只刪本次測試鍵。
 
 ## 戰鬥模式與觀戰投影
 
@@ -508,7 +508,7 @@ Only `READY` opens the world map. The other answers to the town NPC press open t
 | `UNAVAILABLE` | status alone | 暫時無法讀取國戰資料，請再試一次 |
 | `NO_TARGETS` (new: the player owns the departure town but no adjacent town is an enemy) | status alone, no viewer | 目前沒有可進攻的相鄰敵城 |
 
-Town names use `FactionWarUI:HighlightedTownName`, the one highlight colour. The guard is `FactionWarMapUI:BlocksInteraction`: the map (the confirmation window lives inside it), a message window, or a press that has not been answered yet (`BeginSelect` marks it; `AskTimeout` = 5 s without an answer ends it, the server drops presses it cannot answer). Both `FactionWarNpc` and `FactionWarLobbyNpc` ask it first, because an interaction event is not stopped by a UI mask. M, the map button and the wheel do nothing behind a message either. A message stays until 確定, also when the answer sends the player away (a fallen departure town lands the player in their capital right after `NOT_OWNED`). A non-`READY` answer to the map's own relist (target gone, owner changed) after the player closed the map shows nothing.
+Town names use `FactionWarUI:HighlightedTownName`, the one highlight colour. Both town NPCs and the gate call `OverlayCoordinator:AllowsWorldInput` before dispatching their commands; a UI mask alone does not stop an interaction event. `FactionWarMapSession:RequestSelection` reserves that input until a reply or the 5 s `AskTimeout`. `FactionWarMapUI:BlocksInteraction` reports the same gate for the map probes. M, the map button and the wheel do nothing behind a message either. A message stays until 確定, also when the answer sends the player away (a fallen departure town lands the player in their capital right after `NOT_OWNED`). A non-`READY` answer to the map's own relist (target gone, owner changed) after the player closed the map shows nothing.
 
 ```sh
 set -o pipefail
@@ -516,7 +516,7 @@ node tests/target_select_local.cjs | npm exec --yes --package=fengari-node-cli@0
 node --test tests/target_select_contract.test.cjs
 ```
 
-Expect `[VRF][TargetSelect] target selection rules PASS` (now also the four messages and their exact words, no map and no further request for each, the highlight, `ExpireAsk`, the press guard run through the real `FactionWarNpc` / `FactionWarLobbyNpc` handlers: one request per press, none behind the map, the confirmation window or a message, the timeout, the message that survives the landing, and `NO_TARGETS` / `ENGAGED` on the server) and the contract tests (the authored `Message` window: Cardgame, one 確定 button, above `Confirm`; both NPC scripts ask `BlocksInteraction`; the words of each message; the probe's steps).
+Expect `[VRF][TargetSelect] target selection rules PASS` (now also the four messages and their exact words, no map and no further request for each, the highlight, the session-owned request timeout, the press guard run through the real `FactionWarNpc` / `FactionWarLobbyNpc` handlers: one request per press, none behind the map, the confirmation window or a message, the timeout, the message that survives the landing, and `NO_TARGETS` / `ENGAGED` on the server) and the contract tests (the authored `Message` window: Cardgame, one 確定 button, above `Confirm`; both NPC scripts ask `BlocksInteraction`; the words of each message; the probe's steps).
 
 ### Maker client probe: the queued message and the key guard
 
@@ -1127,7 +1127,7 @@ Observed standing distances, read from a read-only observer appended to the same
 
 ### 選點技能（#137）
 
-Node／Lua：`/tmp/runlocal.sh`（`player_skill_rules.lua`：`POINT SEND`、`POINT CENTRE`、`POINT HIT`、`POINT EFFECTS`、`POINT AND FIELD TOGETHER` 驗伺服器規則與命中幾何，`AIM` 驗客戶端瞄準狀態機、客場座標轉換與過期回覆），`/tmp/runsession.sh`（`player_skill_session_rules.lua` 的 `POINT`、`POINT EFFECT`：正式 BattleSession 與 BattleView 對假地面、假使用者），`node --test tests/player_skill_*.test.cjs`（契約）。
+Node／Lua：`/tmp/runlocal.sh`（`player_skill_rules.lua`：`POINT SEND`、`POINT CENTRE`、`POINT HIT`、`POINT EFFECTS`、`POINT AND FIELD TOGETHER` 驗伺服器規則與命中幾何，`AIM` 驗客戶端瞄準狀態機、客場座標轉換與過期回覆），`/tmp/runsession.sh`（`player_skill_control_local.cjs` 的 `POINT`／緩速／暈眩／擊退案例，以及 `player_skill_session_rules.lua` 的 `POINT EFFECT`：正式 BattleSession 與 BattleView 對假地面、假使用者），`node --test tests/player_skill_*.test.cjs`（契約）。
 
 Maker（Play，不需要對局）：
 - `player_skill_point_runtime_probe.lua`（`server_main`）：出貨的 `PlayerSkillData` 在真引擎載入（第 4 格是可施放的選點技，RUID 與命中前特效影格都通過），並用 `template` 地圖真實的 RectTileMap 驗證圓心：中央、最小邊、最大邊前一點、客方半場可用；外牆、缺地面、frame 外與非數字無效。預期 `[VRF][PointProbe] SERVER PASS`。

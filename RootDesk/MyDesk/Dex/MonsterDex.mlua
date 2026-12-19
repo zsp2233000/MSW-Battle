@@ -157,7 +157,7 @@ script MonsterDex extends Logic
         if not Environment:IsMakerPlay() then return false end
         local player = _UserService.LocalPlayer
         if not isvalid(player) or not _FormationLobby:OnLobbyScreen() then return false end
-        return _MatchFlowInput:AllowsFormationActions()
+        return _OverlayCoordinator:CanOpen(_OverlayCoordinator.DexLayer) and _MatchFlowInput:AllowsFormationActions()
     end
 
     @ExecSpace("ClientOnly")
@@ -165,7 +165,7 @@ script MonsterDex extends Logic
         -- Show the book over the lobby and ask the server for the rows; returns whether the book is open afterwards.
         if not Environment:IsMakerPlay() then return false end
         if self._T.open then return true end
-        if not self:CanOpen() then return false end
+        if not self:CanOpen() or not _OverlayCoordinator:Open(_OverlayCoordinator.DexLayer) then return false end
         self._T.open = true
         self._T.retryAt = nil
         self._T.openedAt = _UtilLogic.ElapsedSeconds
@@ -181,6 +181,7 @@ script MonsterDex extends Logic
     @ExecSpace("ClientOnly")
     method void Close()
         -- Hide the book and drop any playback; nothing else in the lobby is touched.
+        _OverlayCoordinator:Close(_OverlayCoordinator.DexLayer)
         if not self._T.open then return end
         self._T.open = false
         self:ResetPlayback()
@@ -788,6 +789,7 @@ script MonsterDex extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Release the authored button subscriptions at world session shutdown.
+        _OverlayCoordinator:Close(_OverlayCoordinator.DexLayer)
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end
         end

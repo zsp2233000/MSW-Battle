@@ -20,7 +20,7 @@ local corrupt = 'broken <b>literal</b>\n{"schema":99}'
 local ok, detail = pcall(function()
     assert(service:IsGM(profile), 'connected Maker account is whitelisted')
     _MonsterLevelStorage.StorageKey = key
-    _FormationStorage:ConfigureMakerFaults(1, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(1, 0, 0)
     for _, kind in ipairs({ 'IDENTITY', 'LOAD_LEVELS', 'SAVE', 'FORCE_SAVE', 'RESET_LEVELS', 'DELETE', 'LIST_RECORDS', 'RESTORE', 'UNKNOWN' }) do
         assert(execute('GM84NOTALLOWED', kind, profile).status == 'FORBIDDEN', 'non-GM refused: '..kind)
     end
@@ -28,7 +28,7 @@ local ok, detail = pcall(function()
     assert(execute(profile, 'UNKNOWN').status == 'INVALID_COMMAND', 'unsupported commands refused')
     local failed = execute(profile, 'LOAD_LEVELS')
     assert(failed.status == 'STORAGE_ERROR' and failed.code == 1000004, 'denied/identity/unknown commands made no read; storage error surfaced')
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     local absent = execute(profile, 'LOAD_LEVELS')
     local data = _DataService:GetTable('MonsterData')
     assert(absent.status == 'READY' and absent.exists == false and #absent.rows == data:GetRowCount(), 'absent save lists all data-table monsters')
@@ -58,7 +58,7 @@ local ok, detail = pcall(function()
     code, unchanged = storage:GetAndWait(key)
     assert(code == 0 and unchanged == corrupt, 'corrupt save unchanged byte-for-byte')
 end)
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 _MonsterLevelStorage.StorageKey = original
 local cleanup = storage:DeleteAndWait(key)
 local missing, remaining = storage:GetAndWait(key)

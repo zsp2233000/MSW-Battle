@@ -53,15 +53,15 @@ test('the queue starts a ten second guard clock and converts a still-waiting tic
   assert.match(fire, /Matched\(userId, phase, /, 'the guard match goes through the one match path');
   assert.match(body(text, 'Matched'), /guarding/, 'a human result that arrives during the claim is deferred like a cancellation');
   assert.match(body(text, 'Matched'), /ClearGuardClock/, 'a human match ends the countdown');
-  assert.match(body(text, 'CancelForUser'), /ClearGuardClock/, 'cancelling ends the countdown');
+  assert.match(body(text, 'ResolveWithdrawal'), /self:CancelMatching[^]*self:ClearGuardClock/, 'cancelling ends the countdown');
   assert.match(body(text, 'Depart'), /self:CancelPlayerTimers\(userId\)/, 'leaving drops the countdown');
 });
 
 test('the guard pairing is read back from the ticket, so no adapter has to know about it', () => {
   const text = flow();
   assert.match(body(text, 'Pairing'), /\.guard == true/);
-  assert.match(body(text, 'Recover'), /Pairing\(/, 'recovery looks the pairing up through Pairing');
-  assert.doesNotMatch(body(text, 'Recover'), /QueueAdapter\(\):Lookup/, 'recovery never asks the adapter about a guard match');
+  assert.match(body(text, 'RecoverAdmission'), /Pairing\(/, 'recovery looks the pairing up through Pairing');
+  assert.doesNotMatch(body(text, 'Recover') + body(text, 'RecoverAdmission'), /QueueAdapter\(\):Lookup/, 'recovery never asks the adapter about a guard match');
   assert.match(body(text, 'Rendezvous'), /\.guard/, 'a guard match has no peer to wait for and is admitted at once');
   assert.match(body(text, 'RoomBattleAdmission'), /guard/, 'the match room admits the lone player against the guard');
   assert.match(body(text, 'StateSnapshot'), /guardAt/, 'clients get the existing queue deadline');

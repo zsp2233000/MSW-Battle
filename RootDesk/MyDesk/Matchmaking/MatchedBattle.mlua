@@ -186,11 +186,9 @@ script MatchedBattle extends Component
         local startedMatch = false
         if homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
             and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil) then
-            if homeLoadout ~= nil or awayLoadout ~= nil then
-                startedMatch = battle:InitializeMatchedBattleWithLoadouts(admission.key, admission.home, admission.away, homeUnits, awayUnits, homeLoadout, awayLoadout)
-            else
-                startedMatch = battle:InitializeMatchedBattle(admission.key, admission.home, admission.away, homeUnits, awayUnits)
-            end
+            startedMatch = battle:InitializeMatchedBattle(admission.key,
+                { profile = admission.home, units = homeUnits, loadout = homeLoadout },
+                { profile = admission.away, units = awayUnits, loadout = awayLoadout })
         end
         self._T.started = startedMatch
         -- A war match carries the two towns it was queued for; a lobby match leaves them empty.
@@ -388,6 +386,7 @@ script MatchedBattle extends Component
     @ExecSpace("ServerOnly")
     @EventSender("Service", "UserService")
     handler HandleResultReconnect(UserReconnectEvent event)
+        -- Resume the sealed side's result and skill state for a returning participant.
         local war = self._T.war
         local user = _UserService:GetUserEntityByUserId(event.UserId)
         if not isvalid(user) or not isvalid(user.PlayerComponent) then return end
@@ -395,8 +394,11 @@ script MatchedBattle extends Component
         local map = isvalid(self.Entity) and self.Entity.CurrentMap or nil
         local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
         if isvalid(battle) and user.CurrentMap == map and battle:IsBattleActive() and battle:ParticipantSide(profile) ~= "" then
+            ---@type PlayerSkillCaster
+            local caster = map:GetComponent("script.PlayerSkillCaster")
+            local snapshot = isvalid(caster) and caster:Snapshot(battle:ParticipantSide(profile)) or nil
             log("[VRF][PlayerSkill] RESUME profile=" .. profile .. " match=" .. tostring(self._T.matchKey)
-                .. " state=" .. string.gsub(battle:SkillStateForProfile(profile), "\n", ";"))
+                .. " state=" .. string.gsub(snapshot and snapshot.state or "", "\n", ";"))
         end
         if self._T.experienceSent[profile] ~= nil then
             self._T.experienceSent[profile] = nil

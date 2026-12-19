@@ -1,0 +1,98 @@
+@Logic
+script OverlayCoordinator extends Logic
+
+    property string MapLayer = "MAP"
+    property string MapRequestLayer = "MAP_REQUEST"
+    property string MessageLayer = "MESSAGE"
+    property string SkillsLayer = "SKILLS"
+    property string DexLayer = "DEX"
+    property string GMLayer = "GM"
+    property string TeamLayer = "TEAM"
+    property string FactionLayer = "FACTION"
+    property string TownLobbyLayer = "TOWN_LOBBY"
+    property string FormationLayer = "FORMATION"
+    property string ResultLayer = "RESULT"
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Layers are declared by their owners, never inferred from another screen's UI path.
+        self._T.layers = self._T.layers or {}
+        log("[VRF][Overlay] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean IsOpen(string name)
+        -- Check the named owner without consulting the UI hierarchy.
+        return self._T.layers ~= nil and self._T.layers[name] == true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean CanOpen(string name)
+        -- Peer panels are exclusive. The town lobby hosts its own GM and dex buttons.
+        if name == self.ResultLayer then return true end
+        if self:IsOpen(self.ResultLayer) then return false end
+        for active, _ in pairs(self._T.layers or {}) do
+            if active ~= name then
+                local child = active == self.TownLobbyLayer and (name == self.GMLayer or name == self.DexLayer)
+                local message = active == self.MessageLayer and name == self.MapLayer and self:IsOpen(self.MapLayer)
+                if not child and not message then return false end
+            end
+        end
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Open(string name)
+        -- Claim a compatible layer before displaying its controls.
+        if not self:CanOpen(name) then return false end
+        self:SetLayer(name, true)
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Close(string name)
+        -- Drop only the named layer and its input claim.
+        self:SetLayer(name, false)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SetLayer(string name, boolean shown)
+        -- Mandatory replies and confirmations can cover an existing layer without discarding it.
+        if self:IsOpen(name) == shown then return end
+        self._T.layers = self._T.layers or {}
+        self._T.layers[name] = shown or nil
+        if shown then _PlayerControlLeases:Hold(name, _UserService.LocalPlayer, true, false)
+        else _PlayerControlLeases:Release(name) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean HudVisible()
+        -- Show the HUD only when no modal layer is active.
+        return self._T.layers == nil or next(self._T.layers) == nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean AllowsWorldInput(Entity actor)
+        -- Admit world interaction only from the unobstructed local player.
+        return isvalid(actor) and actor == _UserService.LocalPlayer and self:HudVisible()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Rebind active UI claims when the local player entity changes.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) then player = nil end
+        if player ~= self._T.localPlayer then
+            self._T.localPlayer = player
+            for name, _ in pairs(self._T.layers) do _PlayerControlLeases:Hold(name, player, true, false) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Only release claims owned by the UI; map and spectator leases are independent.
+        for name, _ in pairs(self._T.layers or {}) do _PlayerControlLeases:Release(name) end
+        self._T.layers = {}
+        self._T.localPlayer = nil
+    end
+end

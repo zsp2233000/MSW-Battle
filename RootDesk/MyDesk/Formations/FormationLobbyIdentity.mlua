@@ -3,7 +3,7 @@ script FormationLobbyIdentity extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
-        -- Own the hidden world avatar and the portrait that mirrors it in the lobby.
+        -- Refresh the lobby portrait independently of the world avatar.
         self._T.elapsed = 0
         self._T.identityKey = ""
         log("[VRF][LobbyIdentity] ready")
@@ -11,45 +11,14 @@ script FormationLobbyIdentity extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
-        -- Hide the avatar every frame; refresh the portrait only twice a second.
+        -- Refresh the portrait only twice a second.
         local player = _UserService.LocalPlayer
-        self:UpdateLobbyPlayer(player)
         if not isvalid(player) then return end
         self._T.elapsed = self._T.elapsed + delta
         if _FormationLobby:OnLobbyScreen() and self._T.elapsed >= 0.5 then
             self._T.elapsed = 0
             self:UpdateIdentity()
         end
-    end
-
-    @ExecSpace("ClientOnly")
-    method void UpdateLobbyPlayer(Entity player)
-        -- Keep the world avatar alive for identity and travel while the lobby shows only UI.
-        local inLobby = isvalid(player) and player.CurrentMapName == "formationlobby"
-        local previous = self._T.lobbyPlayer
-        if previous ~= player or not inLobby then
-            if isvalid(previous) then
-                -- A town always shows the avatar even if a previous lobby visit left it hidden.
-                local intoTown = isvalid(player) and _FactionWar:IsTown(player.CurrentMapName)
-                previous:SetVisible(intoTown or self._T.lobbyVisible, false, false)
-                local controller = previous.PlayerControllerComponent
-                if isvalid(controller) then controller.Enable = intoTown or self._T.lobbyControllerEnabled end
-                log("[VRF][LobbyScene] restored player on exit")
-            end
-            self._T.lobbyPlayer = nil
-        end
-        if not inLobby then return end
-        local controller = player.PlayerControllerComponent
-        if self._T.lobbyPlayer == nil then
-            self._T.lobbyPlayer = player
-            self._T.lobbyVisible = player.Visible
-            self._T.lobbyControllerEnabled = isvalid(controller) and controller.Enable
-            log("[VRF][LobbyScene] UI-only lobby entered")
-        end
-        player:SetVisible(false, false, false)
-        if isvalid(controller) then controller.Enable = false end
-        local movement = player.MovementComponent
-        if isvalid(movement) then movement:Stop() end
     end
 
     @ExecSpace("ClientOnly")
@@ -86,11 +55,5 @@ script FormationLobbyIdentity extends Logic
         for index, category in ipairs(categories) do costume:SetEquip(category, equipment[index]) end
         self._T.identityKey = key
         log("[VRF][LobbyIdentity] bound local player=" .. identity.UserId .. " profile=" .. identity.ProfileCode .. " nickname=" .. identity.Nickname)
-    end
-
-    @ExecSpace("ClientOnly")
-    method void OnEndPlay()
-        -- Give the avatar back its visibility and controls at world session shutdown.
-        self:UpdateLobbyPlayer(nil)
     end
 end

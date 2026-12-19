@@ -51,13 +51,16 @@ assert(status:Present(idleSnapshot, idleContext).text ~= "" and status:Present(i
 idleSnapshot.reasonCode = "SKILL_LOADOUT_READ_FAILED"
 assert(status:Present(idleSnapshot, idleContext).text ~= "" and status:Present(idleSnapshot, idleContext).enabled)
 idleSnapshot.reasonCode = ""
-idleContext.skillPending = "SAVING"
+_PlayerSkillManagementState:ReceiveServerState("SAVING")
+idleContext.skills = _PlayerSkillManagementState:Readiness()
 local skillSaving = status:Present(idleSnapshot, idleContext)
 assert(not skillSaving.enabled and skillSaving.action == "QUEUE" and skillSaving.text ~= "" and skillSaving.allowsFormationActions)
-idleContext.skillPending = "UNCONFIRMED"
+_PlayerSkillManagementState:ReceiveServerState("UNCONFIRMED")
+idleContext.skills = _PlayerSkillManagementState:Readiness()
 local skillUnconfirmed = status:Present(idleSnapshot, idleContext)
 assert(not skillUnconfirmed.enabled and skillUnconfirmed.action == "QUEUE" and skillUnconfirmed.text ~= "" and skillUnconfirmed.allowsFormationActions)
-idleContext.skillPending = ""
+_PlayerSkillManagementState:ReceiveServerState("")
+idleContext.skills = _PlayerSkillManagementState:Readiness()
 idleContext.ready = false
 assert(status:Present(idleSnapshot, idleContext).label == "等待讀取" and status:Present(idleSnapshot, idleContext).text ~= "")
 idleContext.ready, idleContext.hasActive = true, false

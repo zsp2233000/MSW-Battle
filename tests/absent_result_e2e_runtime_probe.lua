@@ -68,10 +68,10 @@ local ok, reason = pcall(function()
             for user, value in pairs({ [a] = "A", [b] = "B" }) do
                 -- A stored faction (a real client has one) is replaced against its current value; a failed write must not pass silently.
                 local profile, saved, current = user.PlayerComponent.ProfileCode, false, nil
-                _FormationStorage:Read(profile, _FactionWar.FactionKey, function(code, _, raw) current = (code == 0 and raw ~= nil) and raw or "" end)
+                _FormationStorage:Read(profile, _FactionWar.FactionKey, function(code, _, raw) current = (code == "OK" and raw ~= nil) and raw or "" end)
                 assert(await(function() return current ~= nil end, 100), "the faction is read")
                 if current ~= value then
-                    _FormationStorage:Write(profile, _FactionWar.FactionKey, current, value, function(code) saved = code == 0 end)
+                    _FormationStorage:Write(profile, _FactionWar.FactionKey, current, value, function(code) saved = code == "OK" end)
                     assert(await(function() return saved end, 100), "the faction is written")
                 end
             end

@@ -14,6 +14,43 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean Belongs(table data, table matched)
+        -- A stale successful notification cannot authorize another attempt or a cancelled ticket.
+        local requestId = data.requestId or data.attempt
+        local isHome = data.profile == matched.home and requestId == matched.homeAttempt
+        local isAway = data.profile == matched.away and requestId == matched.awayAttempt
+        if not isHome and not isAway then return false end
+        -- A war ticket only joins a match whose other side stands in the town it attacks and attacks back.
+        local origin = data.origin or ""
+        if origin == "" then return true end
+        local mine = isHome and matched.homeOrigin or matched.awayOrigin
+        local theirs = isHome and matched.awayOrigin or matched.homeOrigin
+        return mine == origin and theirs == data.target
+    end
+
+    @ExecSpace("ServerOnly")
+    method any WithOpening(table record, any read)
+        -- Exclude overlapping reads and release the opening flag even on failure.
+        if record.opening or record.writing ~= nil then return nil end
+        record.opening = true
+        local ok, result = pcall(read)
+        record.opening = false
+        if not ok then
+            log_error("[VRF][Handoff] read failed: " .. tostring(result))
+            return nil
+        end
+        return result
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean Await(any done, any current)
+        -- Stop polling as soon as the room or request loses authority.
+        return _MatchRuntime:Await(_FormationService.SaveTimeoutSeconds, done, function()
+            return not self._T.ended and (current == nil or current())
+        end) and not self._T.ended
+    end
+
+    @ExecSpace("ServerOnly")
     method table Metadata(table data)
         -- Expose only matchmaking fields; callers never receive serialized formations or storage bytes.
         local copy = {}
@@ -50,16 +87,14 @@ script FormationHandoff extends Logic
         if self._T.ended or (previous ~= nil and previous.writing ~= nil) then return nil end
         local epoch = previous ~= nil and previous.epoch or 0
         local pending = previous ~= nil and previous.pending or nil
-        local done, code, raw = false, -1, nil
+        local done, code, raw = false, _DocumentCodes.FailedStatus, nil
         _FormationStorage:Read(profile, self.StorageKey, function(result, key, value)
             code, raw, done = result, value, true
         end)
-        local remaining = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
-        while not done and remaining > 0 and not self._T.ended do wait(0.05) remaining = remaining - 0.05 end
-        if not done or self._T.ended then return nil end
+        if not self:Await(function() return done end, nil) then return nil end
         local data = nil
-        if code ~= 1000002 and not (code == 0 and raw == nil) then
-            if code ~= 0 then return nil end
+        if code ~= _DocumentCodes.MissingStatus then
+            if code ~= _DocumentCodes.OkStatus then return nil end
             local ok, parsed = pcall(function() return _HttpService:JSONDecode(raw) end)
             if not ok or not self:ValidEnvelope(parsed, profile) then return nil end
             data = parsed
@@ -102,7 +137,7 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method any OpenForUser(string forUserId)
         -- Block editing before the first durable read, including a reconnect with no cached ticket.
-        local player = _UserService:GetUserEntityByUserId(forUserId)
+        local player = _MatchRuntime:User(forUserId)
         if not isvalid(player) then return nil end
         local profile = player.PlayerComponent.ProfileCode
         self._T.profileOf[forUserId] = profile
@@ -112,10 +147,8 @@ script FormationHandoff extends Logic
             self._T.records[profile] = record
         end
         if record.writing ~= nil or record.opening then return nil end
-        record.opening = true
         record.lockUser = forUserId
-        local ticket = self:Read(profile)
-        record.opening = false
+        local ticket = self:WithOpening(record, function() return self:Read(profile) end)
         if ticket == nil then record.openFailed = true return nil end
         record.openFailed = nil
         if ticket.data ~= nil and ticket.data.state ~= "CANCELLED" and ticket.data.state ~= "RETURNED" then
@@ -128,8 +161,8 @@ script FormationHandoff extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean IsLockedForUser(string forUserId)
-        -- The compatibility query uses the same profile authority even after its entity has departed.
-        local player = _UserService:GetUserEntityByUserId(forUserId)
+        -- Use the same profile authority even after its entity has departed.
+        local player = _MatchRuntime:User(forUserId)
         local profile = isvalid(player) and player.PlayerComponent.ProfileCode or self._T.profileOf[forUserId]
         return profile ~= nil and self:IsLocked(profile)
     end
@@ -197,7 +230,6 @@ script FormationHandoff extends Logic
         local state = record.metadata ~= nil and record.metadata.state or ""
         if state ~= "CANCELLED" and state ~= "RETURNED" then return false end
         record.lockAttempt = ""
-        record.opening = false
         record.openFailed = nil
         if record.lockUser == forUserId then record.lockUser = nil end
         return true
@@ -241,7 +273,7 @@ script FormationHandoff extends Logic
         record.pending = { state = target, raw = raw, metadata = metadata, transfer = record.transfer }
         self:Retain(record, ticket.id)
         local outcome = self:Write(ticket, record, raw, metadata)
-        if outcome == "FAILED" or outcome == "REJECTED" then
+        if outcome == _DocumentCodes.FailedStatus or outcome == "REJECTED" then
             record.pending = nil
             self:Publish(ticket, record)
             return false
@@ -274,52 +306,43 @@ script FormationHandoff extends Logic
         if not self:Current(ticket, record) then return "REJECTED" end
         local operation = {}
         record.writing = operation
-        local done, result = false, -1
-        _FormationStorage:Write(ticket.profile, self.StorageKey, record.raw, raw, function(code)
-            result, done = code, true
+        local done, result = false, _DocumentCodes.FailedStatus
+        local ok, failure = pcall(function()
+            _FormationStorage:Write(ticket.profile, self.StorageKey, record.raw, raw, function(code)
+                result, done = code, true
+            end)
+            self:Await(function() return done end, nil)
         end)
-        local remaining = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
-        while not done and remaining > 0 and not self._T.ended do wait(0.05) remaining = remaining - 0.05 end
         if record.writing == operation then record.writing = nil end
-        if not done or self._T.ended or self._T.records[ticket.profile] ~= record or record.epoch ~= ticket.epoch then
+        if not ok then log_error("[VRF][Handoff] write interrupted: " .. tostring(failure)) end
+        if not ok or not done or self._T.ended or self._T.records[ticket.profile] ~= record or record.epoch ~= ticket.epoch then
             log("[VRF][Handoff] write unconfirmed; retained for explicit recovery")
             return "UNCERTAIN"
         end
-        if result == 1000004 or result == 2000000 then
+        if _FormationStorage:NeedsReconciliation(result) then
             log("[VRF][Handoff] write requires reconciliation code=" .. tostring(result))
             return "UNCERTAIN"
         end
-        if result ~= 0 then
+        if result ~= _DocumentCodes.OkStatus then
             log("[VRF][Handoff] write failed code=" .. tostring(result))
-            return "FAILED"
+            return _DocumentCodes.FailedStatus
         end
         record.raw = raw
         record.metadata = self:Metadata(metadata)
         record.pending = nil
         record.epoch = record.epoch + 1
         ticket.epoch = record.epoch
-        return "OK"
-    end
-
-    @ExecSpace("ServerOnly")
-    method boolean AwaitTicketSignal(table ticket, table record, any isDone)
-        -- Poll an async read until completion, timeout, or ticket invalidation.
-        local remaining = math.max(1, math.min(10, _FormationService.SaveTimeoutSeconds))
-        while not isDone() and remaining > 0 and self:Current(ticket, record) do
-            wait(0.05)
-            remaining = remaining - 0.05
-        end
-        return isDone()
+        return _DocumentCodes.OkStatus
     end
 
     @ExecSpace("ServerOnly")
     method any ReadLevelSnapshot(table ticket, table record)
         -- Load confirmed monster levels once before sealing a queue ticket.
-        local done, code, levels = false, -1, nil
+        local done, code, levels = false, _DocumentCodes.FailedStatus, nil
         _MonsterLevelStorage:Read(ticket.profile, function(result, document)
             code, levels, done = result, document ~= nil and document.monsters or nil, true
         end)
-        if not self:AwaitTicketSignal(ticket, record, function() return done end) or code ~= 0 then
+        if not self:Await(function() return done end, function() return self:Current(ticket, record) end) or code ~= _DocumentCodes.OkStatus then
             return nil
         end
         return levels
@@ -332,7 +355,7 @@ script FormationHandoff extends Logic
         transfer.fixed = _HttpService:JSONEncode(formation.units)
         local metadata = { schema = 1, profile = ticket.profile, attempt = request.attempt, requestId = request.requestId,
             summary = "第 " .. tostring(formation.slotId) .. " 組 · 版本 " .. tostring(formation.revision) .. " · " .. tostring(formation.count) .. " / 6",
-            source = request.source, adapter = request.adapter, state = "QUEUED", started = DateTime.UtcNow.Elapsed, expires = 0, matchKey = "",
+            source = request.source, adapter = request.adapter, state = "QUEUED", started = _MatchRuntime:Now(), expires = 0, matchKey = "",
             origin = request.origin or "", target = request.target or "" }
         record.transfer = transfer
         local raw = self:Encode(record, metadata)
@@ -346,14 +369,14 @@ script FormationHandoff extends Logic
         record.metadata = self:Metadata(metadata)
         record.pending = { state = "QUEUED", raw = raw, metadata = metadata, transfer = transfer }
         local outcome = self:Write(ticket, record, raw, metadata)
-        if outcome == "FAILED" or outcome == "REJECTED" then
+        if outcome == _DocumentCodes.FailedStatus or outcome == "REJECTED" then
             self._T.byId[record.attempt] = nil
             record.attempt, record.metadata, record.transfer = previous.attempt, previous.metadata, previous.transfer
             record.pending, record.lockAttempt = nil, ""
             if record.attempt ~= "" then self._T.byId[record.attempt] = record end
         end
         self:Publish(ticket, record)
-        if outcome ~= "OK" then ticket.failure = "RESERVATION_SAVE_FAILED" return false end
+        if outcome ~= _DocumentCodes.OkStatus then ticket.failure = "RESERVATION_SAVE_FAILED" return false end
         return true
     end
 
@@ -370,56 +393,25 @@ script FormationHandoff extends Logic
         if type(request) ~= "table" or type(request.attempt) ~= "string" or type(request.requestId) ~= "string" then return false end
         local transfer = _FormationService:ExportConfirmed(forUserId)
         if transfer == nil then return false end
-        local skillState = _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:CaptureEntryState(forUserId) or nil
-        if _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(forUserId) then
-            ticket.failure = "SKILL_LOADOUT_PENDING"
+        local function valid()
+            return self:Current(ticket, record) and _FormationService:ProfileOwnedBy(forUserId, ticket.profile)
+        end
+        local snapshot = self:WithOpening(record, function()
+            local seal = _PlayerSkillLoadout:SealEntry(forUserId, ticket.profile, _FormationService.SaveTimeoutSeconds, valid)
+            if seal.failure ~= nil then return seal end
+            local levels = self:ReadLevelSnapshot(ticket, record)
+            if levels == nil then return { failure = "MONSTER_LEVELS_READ_FAILED" } end
+            if not seal.current() then return { failure = "SKILL_LOADOUT_PENDING" } end
+            return { bytes = seal.bytes, levels = levels }
+        end)
+        if snapshot == nil or not valid() then return false end
+        if snapshot.failure ~= nil then
+            ticket.failure = snapshot.failure
+            log("[VRF][Handoff] queue rejected: " .. ticket.failure)
             return false
         end
-        record.opening = true
-        local levels = self:ReadLevelSnapshot(ticket, record)
-        if levels == nil then
-            record.opening = false
-            ticket.failure = "MONSTER_LEVELS_READ_FAILED"
-            log("[VRF][Handoff] level read failed; queue rejected")
-            return false
-        end
-        if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then
-            record.opening = false
-            return false
-        end
-        if _PlayerSkillLoadout ~= nil then
-            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or not _PlayerSkillLoadout:HasSameEntryState(forUserId, skillState) then
-                record.opening = false
-                ticket.failure = "SKILL_LOADOUT_PENDING"
-                log("[VRF][Handoff] skill loadout pending or changed; queue rejected")
-                return false
-            end
-            local skillDone, skillSlots = false, nil
-            _PlayerSkillLoadout:ReadConfirmed(ticket.profile, function(resolved)
-                skillSlots, skillDone = resolved, true
-            end)
-            local skillFinished = self:AwaitTicketSignal(ticket, record, function() return skillDone end)
-            record.opening = false
-            if not self:Current(ticket, record) or not _FormationService:ProfileOwnedBy(forUserId, ticket.profile) then return false end
-            if _PlayerSkillLoadout:IsBusyForUser(forUserId) or not _PlayerSkillLoadout:HasSameEntryState(forUserId, skillState) then
-                ticket.failure = "SKILL_LOADOUT_PENDING"
-                log("[VRF][Handoff] skill loadout changed during read; queue rejected")
-                return false
-            end
-            if not skillFinished or skillSlots == nil then
-                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
-                log("[VRF][Handoff] skill loadout read failed; queue rejected")
-                return false
-            end
-            local encodedLoadout = _SkillWireCodec ~= nil and _SkillWireCodec:ValidatedLoadoutRaw(skillSlots) or ""
-            if encodedLoadout == "" then
-                ticket.failure = "SKILL_LOADOUT_READ_FAILED"
-                return false
-            end
-            transfer.skillLoadout = encodedLoadout
-        else
-            record.opening = false
-        end
+        local levels = snapshot.levels
+        transfer.skillLoadout = snapshot.bytes
         transfer.levels = {}
         for _, unit in ipairs(formation.units) do
             local progress = levels[unit.monsterId]
@@ -445,6 +437,52 @@ script FormationHandoff extends Logic
             metadata.requestId = requestId
             return true
         end) and self:Transition(forUserId, ticket, "QUEUED", nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string FinalizeMatch(string userId, table ticket, table intent)
+        -- Recognition must precede lookup. The caller stamps the board before waiting on
+        -- cancellation or storage; only the final durable transition excludes Stop Entry.
+        if ticket.data == nil then return "STALE" end
+        local isCurrent = intent.isCurrent
+        local deadline = intent.deadline or 0
+        local function live()
+            return isCurrent == nil or isCurrent(false)
+        end
+        local function eligible()
+            return ticket.data ~= nil and ticket.data.state == "SAVING"
+                and (deadline == 0 or _MatchRuntime:Now() < deadline)
+                and (isCurrent == nil or isCurrent(true))
+        end
+        if ticket.data.state == "QUEUED" and not self:BeginSave(userId, ticket, live) then
+            return "HANDOFF_SAVE_FAILED"
+        end
+        if ticket.data.state ~= "SAVING" then return "STALE" end
+        local matched = intent.resolve()
+        if matched == nil or not eligible() then return "STALE" end
+        if not self:Belongs(ticket.data, matched) then return "QUEUE_RESULT_INVALID" end
+        local sealed = self:Seal(userId, ticket, eligible)
+        if not eligible() then return "STALE" end
+        if not sealed then return "HANDOFF_SEAL_FAILED" end
+        local function write()
+            return self:Commit(userId, ticket, matched, intent.lifetime)
+        end
+        local committed = false
+        if intent.exclusive ~= nil then
+            committed = intent.exclusive(write)
+        else
+            committed = write()
+        end
+        return committed and "SEALED" or "HANDOFF_SAVE_FAILED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean ResumeTransfer(string userId, table ticket, table matched, number lifetime)
+        -- Recovery can finish an interrupted commit, but never re-seal from a later edit.
+        local data = ticket.data
+        if data == nil or data.matchKey ~= matched.key or not self:Belongs(data, matched) then return false end
+        if data.state == "TRANSFER" then return true end
+        return data.state == "COMMITTING" and self:Commit(userId, ticket, matched, lifetime)
     end
 
     @ExecSpace("ServerOnly")
@@ -482,7 +520,7 @@ script FormationHandoff extends Logic
         local latest = _FormationService:ExportConfirmed(forUserId)
         local remaining = 200
         while latest == nil and remaining > 0 do
-            wait(0.1)
+            _MatchRuntime:Pause(0.1)
             if not current() then return false end
             remaining = remaining - 1
             latest = _FormationService:ExportConfirmed(forUserId)
@@ -517,14 +555,14 @@ script FormationHandoff extends Logic
             metadata.state = "COMMITTING"
             metadata.match = self:Metadata({ match = matched }).match
             metadata.matchKey = matched.key
-            metadata.expires = DateTime.UtcNow.Elapsed + lifetimeSeconds * 1000
+            metadata.expires = _MatchRuntime:Now() + lifetimeSeconds * 1000
             local raw = self:Encode(record, metadata)
             if raw == nil then return false end
             record.metadata = metadata
             log("[VRF][Handoff] transition=SAVING->COMMITTING; cancellation closed")
             self:Publish(ticket, record)
             record.pending = { state = "COMMITTING", raw = raw, metadata = metadata, transfer = record.transfer }
-            if self:Write(ticket, record, raw, metadata) ~= "OK" then self:Publish(ticket, record) return false end
+            if self:Write(ticket, record, raw, metadata) ~= _DocumentCodes.OkStatus then self:Publish(ticket, record) return false end
             self:Publish(ticket, record)
         elseif record.metadata.state ~= "COMMITTING" or record.metadata.matchKey ~= matched.key then
             return false
@@ -533,37 +571,71 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method boolean MarkWarp(string forUserId, table ticket)
-        -- True grants one dispatch only. Reconciling a previous marker does not grant another dispatch.
-        if not self:Ready(forUserId, ticket) then return false end
-        local record = self._T.records[ticket.profile]
-        if record.metadata == nil or record.metadata.state ~= "TRANSFER" then return false end
-        if record.metadata.warpIssued == true then
-            self:Publish(ticket, record)
-            return false
+    method string EnterMatch(string userId, table ticket, any eligible, any move)
+        -- Persist entry before moving; never roll a changed login or attempt back.
+        if not self:Transition(userId, ticket, "IN_ROOM", nil) then return "ADMISSION_SAVE_FAILED" end
+        if not eligible(true) then return "STALE" end
+        local moved = move()
+        if not eligible(false) then return "STALE" end
+        if not moved then self:Transition(userId, ticket, "TRANSFER", nil) end
+        return moved and "ROOM_MOVE_OK" or "ROOM_MOVE_FAILED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method table DispatchWarp(string userId, table ticket, any warp)
+        -- A confirmed marker grants only one native dispatch, even when its outcome is uncertain.
+        local issued = false
+        if self:Ready(userId, ticket) then
+            local record = self._T.records[ticket.profile]
+            if record.metadata ~= nil and record.metadata.state == "TRANSFER" then
+                if record.metadata.warpIssued == true then
+                    self:Publish(ticket, record)
+                else
+                    issued = self:Transition(userId, ticket, "TRANSFER", function(metadata)
+                        metadata.warpIssued = true
+                        return true
+                    end)
+                end
+            end
         end
-        return self:Transition(forUserId, ticket, "TRANSFER", function(metadata)
-            metadata.warpIssued = true
-            return true
-        end)
+        if not issued then return { issued = false, previous = ticket.data ~= nil and ticket.data.warpIssued == true } end
+        return { issued = true, serviceCode = warp(ticket.data.profile) }
     end
 
     @ExecSpace("ServerOnly")
-    method boolean Admit(string forUserId, table ticket)
-        -- Record room entry only. Movement remains the caller's separate native operation.
-        return self:Transition(forUserId, ticket, "IN_ROOM", nil)
+    method boolean CancelEntry(string userId, table ticket)
+        -- Preserve the sealed payload until cancellation is durably acknowledged.
+        return self:Close(userId, ticket, "CANCELLED")
     end
 
     @ExecSpace("ServerOnly")
-    method boolean WithdrawAdmission(string forUserId, table ticket)
-        -- A confirmed failed move is the only path from the room back to transfer.
-        return self:Transition(forUserId, ticket, "TRANSFER", nil)
+    method any FinishReturn(string userId, table ticket)
+        -- Restore the sealed formation before closing and exposing the landing intent.
+        if not self:Ready(userId, ticket) then return nil end
+        local record = self._T.records[ticket.profile]
+        local data = record.metadata
+        if data == nil then return nil end
+        if data.state == "RETURNING" then
+            if record.transfer == nil then return nil end
+            local imported = _FormationService:ImportConfirmed(userId, record.profile, ticket.id, record.transfer, function(catalog)
+                local decoded = self:DecodeTransfer(record.transfer, catalog)
+                return decoded ~= nil and decoded.document or nil
+            end)
+            if not imported then return nil end
+        elseif data.state ~= "RETURNED" then
+            return nil
+        end
+        -- A late terminal write can be confirmed on retry without reimporting the formation.
+        local landing = { kind = "RESTORE", origin = data.origin or "", matchKey = data.matchKey or "" }
+        if not self:Close(userId, ticket, "RETURNED") then return nil end
+        return landing
     end
 
     @ExecSpace("ServerOnly")
-    method boolean BeginReturn(string forUserId, table ticket)
-        -- Confirm the return before the caller may leave; MatchFlow authorizes failed unsealed pairings too.
-        return self:Transition(forUserId, ticket, "RETURNING", nil)
+    method table ReturnToLobby(string userId, table ticket, any move)
+        -- A failed move leaves a confirmed RETURNING ticket available for retry.
+        if not self:Transition(userId, ticket, "RETURNING", nil) then return { stored = false } end
+        return { stored = true, moved = move ~= nil and move() or false }
     end
 
     @ExecSpace("ServerOnly")
@@ -604,14 +676,14 @@ script FormationHandoff extends Logic
         -- player's ticket, so Stop Entry or an expired ticket afterwards cannot take it away. complete(units) gets nil when it cannot be fielded.
         local catalog = _FormationService:GetCatalog()
         if self._T.ended or catalog == nil or type(matched) ~= "table" or type(matched.key) ~= "string" then complete(nil, nil) return end
-        _FormationStorage:Read(profile, self.StorageKey, function(code, key, raw)
+        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
             if self._T.ended then return end
             local units, skillLoadout, reason = nil, nil, "READ_FAILED"
-            if code == 0 and raw ~= nil then
+            if status == _DocumentCodes.OkStatus and raw ~= nil then
                 local ok, data = pcall(function() return _HttpService:JSONDecode(raw) end)
                 if not ok or not self:ValidEnvelope(data, profile) or type(data.transfer) ~= "table" then
                     reason = "NO_ROSTER"
-                elseif data.matchKey ~= matched.key or not _MatchFlow:Belongs(data, matched) then
+                elseif data.matchKey ~= matched.key or not self:Belongs(data, matched) then
                     reason = "OTHER_MATCH"
                 else
                     local decoded = self:DecodeTransfer(data.transfer, catalog)
@@ -622,17 +694,6 @@ script FormationHandoff extends Logic
             end
             log("[VRF][Handoff] absent roster profile=" .. profile .. " result=" .. reason .. " units=" .. tostring(units ~= nil and #units or 0) .. " loadout=" .. tostring(skillLoadout ~= nil))
             complete(units, skillLoadout)
-        end)
-    end
-
-    @ExecSpace("ServerOnly")
-    method boolean Restore(string forUserId, string ticketId)
-        -- Apply a login snapshot once; later cleanup retries must preserve new edits in that session.
-        local record = self._T.byId[ticketId]
-        if record == nil or record.transfer == nil or record.metadata == nil or record.metadata.state ~= "RETURNING" then return false end
-        return _FormationService:ImportConfirmed(forUserId, record.profile, ticketId, record.transfer, function(catalog)
-            local decoded = self:DecodeTransfer(record.transfer, catalog)
-            return decoded ~= nil and decoded.document or nil
         end)
     end
 
@@ -653,7 +714,7 @@ script FormationHandoff extends Logic
         end
         if record.pending ~= pending or record.observedRaw ~= record.raw then return false end
         local outcome = self:Write(ticket, record, pending.raw, pending.metadata)
-        if outcome ~= "OK" then return false end
+        if outcome ~= _DocumentCodes.OkStatus then return false end
         record.transfer = pending.transfer
         self:Publish(ticket, record)
         log("[VRF][Handoff] reconciled=" .. pending.state)
@@ -671,7 +732,7 @@ script FormationHandoff extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean Close(string forUserId, table ticket, string terminalState)
-        -- Keep payload and lock until the terminal write is confirmed, including cleanup retries.
+        -- Internal terminal write shared by cancellation and return; retain the lock until confirmed.
         if terminalState ~= "CANCELLED" and terminalState ~= "RETURNED" then return false end
         if not self:Ready(forUserId, ticket) then return false end
         local record = self._T.records[ticket.profile]
@@ -692,8 +753,8 @@ script FormationHandoff extends Logic
         if raw == nil then return false end
         record.pending = { state = terminalState, raw = raw, metadata = metadata, transfer = nil }
         local outcome = self:Write(ticket, record, raw, metadata)
-        if outcome ~= "OK" then
-            if outcome == "FAILED" or outcome == "REJECTED" then record.pending = nil end
+        if outcome ~= _DocumentCodes.OkStatus then
+            if outcome == _DocumentCodes.FailedStatus or outcome == "REJECTED" then record.pending = nil end
             return false
         end
         record.transfer = nil
@@ -724,18 +785,9 @@ script FormationHandoff extends Logic
             if not _MonsterProgression:IsValidLevel(level) then return nil end
             unit.level = level
         end
-        local skillLoadout = nil
-        if transfer.skillLoadout ~= nil then
-            if type(transfer.skillLoadout) ~= "string" then return nil end
-            -- Only a missing field is legacy. Never fall back to defaults when a sealed loadout cannot be read.
-            if _SkillWireCodec == nil then
-                log_warning("[VRF][Handoff] sealed skill loadout rejected: codec unavailable")
-                return nil
-            end
-            skillLoadout = _SkillWireCodec:DecodeLoadout(transfer.skillLoadout)
-            if skillLoadout == nil then return nil end
-        end
-        return { document = doc, units = fixed, skillLoadout = skillLoadout }
+        local seal = _PlayerSkillLoadout:DecodeSeal(transfer.skillLoadout)
+        if not seal.valid then return nil end
+        return { document = doc, units = fixed, skillLoadout = seal.slots }
     end
 
     @ExecSpace("ServerOnly")

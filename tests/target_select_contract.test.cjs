@@ -143,11 +143,12 @@ test('the confirmation renders the authored fields, and READY does not make a se
   }
 });
 
-test('both town NPCs and the gate route interaction through the same adapter', () => {
-  for (const [name, intent] of [['FactionWarNpc', 'SELECT'], ['FactionWarLobbyNpc', 'LOBBY'], ['FactionWarGate', 'GATE']]) {
+test('both town NPCs and the gate authorize world input before dispatching their own command', () => {
+  for (const [name, command] of [['FactionWarNpc', '_FactionWarMapSession:RequestSelection'], ['FactionWarLobbyNpc', '_FormationLobby:OpenTownPanel'], ['FactionWarGate', '_FactionWar:RequestGate']]) {
     const handler = body(source(`RootDesk/MyDesk/Formations/${name}.mlua`), 'HandleInteractionEvent');
-    assert.ok(handler.includes(`_FactionWarMapUI:Interact(event.InteractionEntity, "${intent}",`));
-    assert.doesNotMatch(handler, /RequestSelect|RequestGate|OpenTownPanel/);
+    const gate = 'if not _OverlayCoordinator:AllowsWorldInput(event.InteractionEntity) then return end';
+    assert.ok(handler.includes(gate) && handler.indexOf(command) > handler.indexOf(gate));
+    assert.doesNotMatch(handler, /_FactionWarMapUI/);
   }
 });
 
@@ -226,7 +227,14 @@ test('the Maker client probe implements every step its header orders, ends each 
   }
   for (const extra of ['PENDING', 'PENDING_CLOSE']) assert.ok(implemented.includes(extra) && readme.includes(`\`${extra}\``), `${extra} is implemented and documented`);
   assert.match(probe, /if not ok then log_error\("\[VRF\]\[TargetSelect\] " \.\. STEP \.\. " FAIL "/, 'a failed step reports itself');
-  assert.match(probe, /_FactionWarAttack:RequestSelect\(\)/, 'the probe makes the NPC\'s real request');
+  assert.match(probe, /_OverlayCoordinator:AllowsWorldInput\(player\)[^]*_FactionWarMapSession:RequestSelection\(\)/, 'the probe uses the NPC\'s guarded command');
+  const session = source('RootDesk/MyDesk/Formations/FactionWarMapSession.mlua');
+  const view = source('RootDesk/MyDesk/Formations/FactionWarMapUI.mlua');
+  assert.doesNotMatch(view, /MapRequestLayer|ExpireAsk/);
+  assert.match(body(session, 'ReceiveSelection'), /self:ReleaseSelection\(\)[^]*self:CanOpenMap\(\)/, 'release the request before testing the new layer');
+  assert.match(body(session, 'Tick'), /now <= s.deadline[^]*self:ReleaseSelection\(\)/);
+  assert.match(body(session, 'OnEndPlay'), /self:ReleaseSelection\(\)/);
+  assert.match(body(session, 'RequestSelection'), /:Open\(_OverlayCoordinator\.MapRequestLayer\)[^]*:BeginSelection\([^]*_FactionWarAttack:RequestSelect\(\)/, 'the pending layer is reserved before the real request');
   assert.match(probe, /SendEvent\(ButtonClickEvent\(entity\)\)/, 'and presses the real buttons');
   assert.doesNotMatch(probe, /_FactionWarAttack\.RequestAttack = /, 'it never replaces a production method');
 });

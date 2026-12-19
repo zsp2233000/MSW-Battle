@@ -50,7 +50,7 @@ end
 local function creditedOnce(key)
     local document, code, done = nil, nil, false
     _MonsterLevelStorage:Read(PROFILE, function(c, d) code, document, done = c, d, true end)
-    assert(await(function() return done end, 100) and code == 0, "monster levels read")
+    assert(await(function() return done end, 100) and code == "OK", "monster levels read")
     local count = 0
     for _, matchId in ipairs(document.settled or {}) do if matchId == key then count = count + 1 end end
     return count
@@ -80,7 +80,7 @@ local ok, reason = pcall(function()
         _FormationService:ActivateForUser(userId, slotId, record.saved.slots[tostring(slotId)].revision)
         assert(await(function() return not record.pending and record.saved.activeSlot == slotId end), "activate confirmed")
         local saved = false
-        _FormationStorage:Write(PROFILE, _FactionWar.FactionKey, "", "A", function(code) saved = code == 0 end)
+        _FormationStorage:Write(PROFILE, _FactionWar.FactionKey, "", "A", function(code) saved = code == "OK" end)
         await(function() return saved end, 100)
         local towns = _FactionWarTownDocument:InitialTowns()
         towns.gushan.strength = 10

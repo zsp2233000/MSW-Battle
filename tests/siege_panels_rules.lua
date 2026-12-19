@@ -327,12 +327,12 @@ check(#sent == 1, "no button outside a town")
 _UserService.LocalPlayer.CurrentMapName = "zuoying"
 ui:RenderSiege("zuoying")
 check(siege.Enable and asks == 2, "back in a town it shows and asks again")
-ui._T.panelOpen = true
+_OverlayCoordinator:Open("TOWN_LOBBY")
 ui:RenderSiege("zuoying")
 check(not siege.Enable and closes == 2, "the lobby's town panel covers the town: the card hides")
 ui:PressSiege()
 check(#sent == 1, "and its button is dead")
-ui._T.panelOpen = false
+_OverlayCoordinator:Close("TOWN_LOBBY")
 -- Idle ends it; a failed entry offers Stop Entry through the same button.
 _MatchFlowInput.Snapshot = { state = "IDLE", reasonCode = "CANCELLED", started = 0, players = 0, busy = false, summary = "", attempt = "", origin = "", target = "" }
 ui:RenderSiege("zuoying")
@@ -349,13 +349,26 @@ _MatchFlowInput.Snapshot = waitingSnapshot
 ui:RenderSiege("zuoying")
 check(siege.Enable and asks == 1, "after a reconnect the card asks for the board again")
 
--- A town never hides the player's avatar (only the lobby screen and a battle room do): a hidden one is shown again, anywhere else it is left alone.
-local avatar = { Visible = false, shown = 0 }
+-- Only the last lease restores the pre-lobby visibility on returning to town.
+local avatar = { Visible = true, shown = 0, CurrentMapName = "formationlobby", PlayerControllerComponent = { Enable = true } }
 function avatar:SetVisible(value) self.Visible = value; self.shown = self.shown + 1 end
-check(ui:KeepAvatarVisible(avatar, "zuoying") == true and avatar.Visible and avatar.shown == 1, "a hidden avatar in a town is shown again")
-check(ui:KeepAvatarVisible(avatar, "zuoying") == false and avatar.shown == 1, "a visible one is left alone")
-avatar.Visible = false
-check(ui:KeepAvatarVisible(avatar, "formationlobby") == false and not avatar.Visible, "the lobby hides it on purpose")
-check(ui:KeepAvatarVisible(avatar, "matchprobe") == false and not avatar.Visible, "so does a battle room")
+_UserService.LocalPlayer = avatar
+_FormationLobby:SyncMapControl(avatar)
+check(not avatar.Visible and not avatar.PlayerControllerComponent.Enable, "the lobby claims visibility and control")
+avatar.CurrentMapName = "formationsim"
+_FormationLobby:SyncMapControl(avatar)
+check(avatar.Visible and not avatar.PlayerControllerComponent.Enable, "entering the editor restores visibility but keeps control held")
+avatar.CurrentMapName = "formationlobby"
+_FormationLobby:SyncMapControl(avatar)
+check(not avatar.Visible and not avatar.PlayerControllerComponent.Enable, "returning to the lobby holds both")
+_PlayerControlLeases:Hold("view", avatar, false, true)
+avatar.CurrentMapName = "matchprobe"
+_FormationLobby:SyncMapControl(avatar)
+check(not avatar.Visible, "battle visibility survives the lobby release")
+avatar.CurrentMapName = "zuoying"
+_PlayerControlLeases:Release("view")
+check(avatar.Visible and avatar.shown == 4, "a hidden avatar in a town is restored once")
+_PlayerControlLeases:OnUpdate(0)
+check(avatar.shown == 4, "a visible one is left alone")
 
 print("[VRF][SiegePanels] siege panel and team preview rules PASS checks=" .. tostring(checks))

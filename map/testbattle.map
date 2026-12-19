@@ -16,7 +16,7 @@
       {
         "id": "724ba86f-7db6-4f34-86d8-ac2f1a7cf2cf",
         "path": "/maps/testbattle",
-        "componentNames": "MOD.Core.MapComponent,MOD.Core.FootholdComponent,script.BattleSession,script.BattleFixedCamera,script.TestBattleRoom,script.BattleView",
+        "componentNames": "MOD.Core.MapComponent,MOD.Core.FootholdComponent,script.BattleSession,script.BattleFixedCamera,script.TestBattleRoom,script.BattleView,script.PlayerSkillCaster",
         "jsonString": {
           "name": "testbattle",
           "path": "/maps/testbattle",
@@ -71,6 +71,10 @@
             {
               "Enable": true,
               "@type": "script.BattleView"
+            },
+            {
+              "Enable": true,
+              "@type": "script.PlayerSkillCaster"
             }
           ],
           "@version": 1
@@ -98,7 +102,7 @@
                 "r": 0.549019635,
                 "g": 0.34117648,
                 "b": 0.164705887,
-                "a": 1
+                "a": 1.0
               },
               "TemplateRUID": "794ad8421e2543d8a6d2c70307637450",
               "Type": 2,
@@ -170,29 +174,29 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Rotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
               },
               "Position": {
-                "x": 0,
-                "y": 0,
-                "z": 1000
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1000.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
-              "ZRotation": 0,
+              "ZRotation": 0.0,
               "Enable": true
             },
             {
               "@type": "MOD.Core.RectTileMapComponent",
               "GridSize": {
-                "x": 1,
-                "y": 1
+                "x": 1.0,
+                "y": 1.0
               },
               "IsOddGridPosition": false,
               "SortingLayer": "MapLayer0",
@@ -1903,43 +1907,43 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Rotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
               },
               "Position": {
-                "x": 0,
-                "y": 0,
-                "z": 0
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
-              "ZRotation": 0,
+              "ZRotation": 0.0,
               "Enable": true
             },
             {
               "@type": "MOD.Core.CameraComponent",
               "CameraOffset": {
                 "x": 0.5,
-                "y": 0
+                "y": 0.0
               },
               "ConfineCameraArea": false,
               "Damping": {
-                "x": 0,
-                "y": 0
+                "x": 0.0,
+                "y": 0.0
               },
               "DeadZone": {
-                "x": 0,
-                "y": 0
+                "x": 0.0,
+                "y": 0.0
               },
               "IsAllowZoomInOut": false,
               "ScreenOffset": {
@@ -1947,10 +1951,10 @@
                 "y": 0.5
               },
               "SoftZone": {
-                "x": 0,
-                "y": 0
+                "x": 0.0,
+                "y": 0.0
               },
-              "ZoomRatio": 60,
+              "ZoomRatio": 60.0,
               "Enable": true
             }
           ],

@@ -34,7 +34,7 @@ local ok, reason = pcall(function()
         _FactionWar:ReadFaction(a.PlayerComponent.ProfileCode, function(faction) current = faction end)
         assert(await(function() return current ~= nil end, 100), "faction read")
         if current == "A" then saved = true
-        else _FormationStorage:Write(a.PlayerComponent.ProfileCode, _FactionWar.FactionKey, current, "A", function(code) saved = code == 0 end) end
+        else _FormationStorage:Write(a.PlayerComponent.ProfileCode, _FactionWar.FactionKey, current, "A", function(code) saved = code == "OK" end) end
         assert(await(function() return saved end, 100), "faction saved")
         assert(_FactionWar:Move(a, "zuoying"), "move dispatched")
         assert(await(function() return a.CurrentMapName == "zuoying" end), "in Zuoying")

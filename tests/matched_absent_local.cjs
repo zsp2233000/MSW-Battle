@@ -12,6 +12,7 @@ const load = (dir, name) => read(`../RootDesk/MyDesk/${dir}/${name}.mlua`)
   .replace(/^    (?:method \w+ |handler )(\w+)\(([^)]*)\)$/gm, (_, method, params) =>
     `function _${name}:${method}(${params.replace(/\b\w+ (\w+)/g, '$1')})`)
   .replace(/\nend\s*$/, '\n');
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()
 ${load('Matchmaking', 'MatchFlowState')}
 ${load('Matchmaking', 'MatchRuntime')}

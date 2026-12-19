@@ -49,7 +49,7 @@ local function prepare(user, faction, units)
     assert(await(function() return read end) and (previous == "" or previous == faction), "fixture account must be unaligned or in the chosen faction")
     if previous == "" then
         local written
-        _FormationStorage:Write(profile, _FactionWar.FactionKey, "", faction, function(code) written = code == 0 end)
+        _FormationStorage:Write(profile, _FactionWar.FactionKey, "", faction, function(code) written = code == "OK" end)
         assert(await(function() return written end), "faction stored")
     end
 end
@@ -196,12 +196,12 @@ local ok, failure = pcall(function()
     elseif STEP == "ARM" then
         local battle = matchPhase()
         assert(battle.Phase == "BATTLE", "arm after admission and before result")
-        _FormationStorage:ConfigureMakerFaults(0, 0, 10)
+        _StorageFaults:ConfigureMakerFaults(0, 0, 10)
         log("[VRF][Result115] ARM PASS match=" .. _RoomService.RoomKey .. "; run CLIENT now")
     elseif STEP == "RECONNECT" then
         assert(matchPhase().Phase == "RESULT", "reconnect on the result page")
         local id = userId(users()[A_PROFILE])
-        _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+        _StorageFaults:ConfigureMakerFaults(0, 0, 0)
         assert(_FactionWarTownDocument:OutcomeFrom(readBoard(), _RoomService.RoomKey).status == "DUPLICATE", "battle already committed")
         _MatchFlow:Depart(id, "Probe115")
         local event = UserReconnectEvent()
@@ -224,7 +224,7 @@ local ok, failure = pcall(function()
         log("[VRF][Result115] BOARD PASS; run BOARD_CLIENT to check preview only")
     elseif STEP == "RETURN" then
         assert(matchPhase().Phase == "RESULT", "finish inspection before return")
-        _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+        _StorageFaults:ConfigureMakerFaults(0, 0, 0)
         for _, user in pairs(users()) do _MatchFlow:ReturnForUser(userId(user)) end
         log("[VRF][Result115] RETURN dispatched; no landing expectation in this probe")
     elseif STEP == "CLEANUP" then

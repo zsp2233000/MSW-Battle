@@ -18,19 +18,8 @@ script BattleSession extends Component
     property string PlayerModelId = "battleunit"
     property string EnemyModelId = "battleunit"
     property string MonsterDataSetName = "MonsterData"
-    property string PlayerSkillDataSetName = "SkillData"
     property boolean RequireMatchedFormations = false
     @Sync property string MatchKey = ""
-    @Sync property string SkillBarDefinition = ""
-    @Sync property string SkillBarDetails = ""
-    @Sync property string HomeSkillBarDefinition = ""
-    @Sync property string HomeSkillBarDetails = ""
-    @Sync property boolean HomeSkillLoadoutActive = false
-    @Sync property string AwaySkillBarDefinition = ""
-    @Sync property string AwaySkillBarDetails = ""
-    @Sync property boolean AwaySkillLoadoutActive = false
-    @Sync property string HomeSkillState = ""
-    @Sync property string AwaySkillState = ""
     @Sync property string HomeProfile = ""
     @Sync property string AwayProfile = ""
     @Sync property string ResultDeaths = ""
@@ -66,58 +55,93 @@ script BattleSession extends Component
         self._T.dataReady = false
         self:ResetRosterState()
         self:DisableDefaultPlayer()
-        if self:LoadMonsterData() then
-            local mode = self:BattleMode()
-            if mode == "MATCHED" then
-                if self:LoadPlayerSkills() then
-                    self.MatchKey = ""
-                    self.HomeProfile = ""
-                    self.AwayProfile = ""
-                    self:ClearPersonalSkillBars()
-                    self.Phase = "WAITING"
-                    log("[VRF][MatchedBattle] waiting for authorized formations")
-                end
-            elseif mode == "LEGACY" then
-                local deployment = self:GetDeployment()
-                if isvalid(deployment) then deployment:OpenDeployment(self) end
-            end
-        end
+        if self:LoadMonsterData() then self:ModePolicy().open(self) end
         self._T.initialized = true
         self._T.rebuilding = false
     end
 
+    @ExecSpace("ServerOnly")
+    method void OpenMatchedAdmission()
+        -- Validate skill data before accepting any sealed roster.
+        if not self:LoadPlayerSkills() then return end
+        self.MatchKey, self.HomeProfile, self.AwayProfile = "", "", ""
+        self.Phase = "WAITING"
+        log("[VRF][MatchedBattle] waiting for authorized formations")
+    end
+
+    method table ModePolicy()
+        -- Select the startup and authorization policies once. Room ownership and phase remain live.
+        if self._T.policy == nil then
+            local function none() return "" end
+            local function matchSide(session, player)
+                if not session:CanView(player) then return "" end
+                return session:ParticipantSide(player.PlayerComponent.ProfileCode)
+            end
+            local policies = {
+                MATCHED = { name = "MATCHED", matched = true, projected = true,
+                    open = function(session) session:OpenMatchedAdmission() end,
+                    viewer = matchSide, skillPlayer = matchSide,
+                    skillProfile = function(session, profile) return session:ParticipantSide(profile) end },
+                TEST = { name = "TEST", test = true, projectCombat = true, deployment = true,
+                    open = function() end,
+                    viewer = function(session, player)
+                        local room = session:GetTestBattleRoom()
+                        return isvalid(room) and room:AllowsOwnerView(player) and "PLAYER" or ""
+                    end,
+                    skillPlayer = function(session, player)
+                        local room = session:GetTestBattleRoom()
+                        return isvalid(room) and room:AllowsOwnerSkillAccess(player) and "PLAYER" or ""
+                    end,
+                    skillProfile = function(session, profile)
+                        local room = session:GetTestBattleRoom()
+                        return isvalid(room) and profile ~= "" and profile == room.OwnerProfile and "PLAYER" or ""
+                    end },
+                LEGACY = { name = "LEGACY", legacy = true, deployment = true,
+                    open = function(session)
+                        local deployment = session:GetDeployment()
+                        if isvalid(deployment) then deployment:OpenDeployment(session) end
+                    end,
+                    viewer = function() return "PLAYER" end, skillPlayer = none, skillProfile = none },
+            }
+            local name = self.RequireMatchedFormations and "MATCHED"
+                or (isvalid(self.Entity:GetComponent("script.TestBattleRoom")) and "TEST" or "LEGACY")
+            self._T.policy = policies[name]
+        end
+        return self._T.policy
+    end
+
     method string BattleMode()
-        -- Keep the authored match flag and the dedicated GM room's presence private to the session policy.
-        if self.RequireMatchedFormations then return "MATCHED" end
-        if isvalid(self.Entity:GetComponent("script.TestBattleRoom")) then return "TEST" end
-        return "LEGACY"
+        -- Report the map's authored battle mode.
+        return self:ModePolicy().name
     end
 
     method boolean UsesProjectedView()
-        -- Formal matches never fall back to actors; GM rounds use actors only while configuring teams.
-        local mode = self:BattleMode()
-        return mode == "MATCHED" or (mode == "TEST" and (self:IsBattleActive() or self.Phase == "RESULT"))
+        -- Use projected units only in phases owned by BattleView.
+        local policy = self:ModePolicy()
+        return policy.projected == true or (policy.projectCombat == true and (self:IsBattleActive() or self.Phase == "RESULT"))
+    end
+
+    method boolean CanView(Entity player)
+        -- Viewers and matched skill users must still belong to this live map.
+        return isvalid(player) and player.CurrentMap == self:GetMapEntity() and isvalid(player.PlayerComponent)
     end
 
     method string ViewerSide(Entity player)
-        -- Resolve a present viewer's side without assigning an outsider to either combat team.
-        if not isvalid(player) or player.CurrentMap ~= self:GetMapEntity() or not isvalid(player.PlayerComponent) then return "" end
-        local mode = self:BattleMode()
-        if mode == "MATCHED" then return self:ParticipantSide(player.PlayerComponent.ProfileCode) end
-        if mode == "LEGACY" then return "PLAYER" end
-        local room = self:GetTestBattleRoom()
-        return isvalid(room) and room:AllowsOwnerView(player) and "PLAYER" or ""
+        -- Delegate side selection after validating live map membership.
+        if not self:CanView(player) then return "" end
+        return self:ModePolicy().viewer(self, player)
     end
 
     method any GetDeployment()
         -- The legacy deployment adapter does not drive test or matched rooms.
-        if self:BattleMode() ~= "LEGACY" then return nil end
+        if not self:ModePolicy().legacy then return nil end
         return self.Entity:GetComponent("script.LegacyBattleDeployment")
     end
 
     @ExecSpace("ServerOnly")
     method boolean IsDeploymentOpen()
-        return self:BattleMode() ~= "MATCHED" and self.Phase == "DEPLOYMENT" and self._T.initialized == true and self._T.dataReady == true
+        -- Allow deployment only while the roster is initialized and editable.
+        return self:ModePolicy().deployment == true and self.Phase == "DEPLOYMENT" and self._T.initialized == true and self._T.dataReady == true
     end
 
     @ExecSpace("ServerOnly")
@@ -129,11 +153,6 @@ script BattleSession extends Component
         self.MatchKey = ""
         self.HomeProfile = ""
         self.AwayProfile = ""
-        self.SkillBarDefinition = ""
-        self.SkillBarDetails = ""
-        self:ClearPersonalSkillBars()
-        self.HomeSkillState = ""
-        self.AwaySkillState = ""
         self:ResetRosterState()
         if not self:LoadPlayerSkills() then
             self._T.rebuilding = false
@@ -151,7 +170,7 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method boolean RestoreTestRoster(table initial, string action)
         -- Close combat before retiring its actors, then rebuild from the room's frozen configuration.
-        if self:BattleMode() ~= "TEST" or self._T.rebuilding or not self._T.dataReady then return false end
+        if not self:ModePolicy().test or self._T.rebuilding or not self._T.dataReady then return false end
         if action == "STOP" then
             if not self:IsBattleActive() then return false end
         elseif action == "REPLAY" or action == "EDIT" then
@@ -248,7 +267,7 @@ script BattleSession extends Component
         if self._T.initialized ~= true then return end
         if self.Phase == "ABORTED" then return end
         if self._T.manualSimulation == true then return end
-        if self.Phase == "CONFIG_ERROR" and self:BattleMode() == "LEGACY" then
+        if self.Phase == "CONFIG_ERROR" and self:ModePolicy().legacy then
             local deployment = self:GetDeployment()
             if isvalid(deployment) then deployment:CheckConfigurationReentry() end
         end
@@ -354,7 +373,7 @@ script BattleSession extends Component
         self._T.pendingKnockbacks = {}
         self._T.dataReady = false
         self:ClearUnits()
-        if self:BattleMode() == "LEGACY" then
+        if self:ModePolicy().legacy then
             local deployment = self:GetDeployment()
             if isvalid(deployment) then deployment:WatchConfigurationFailure(self) end
         end
@@ -388,205 +407,40 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean LoadPlayerSkills()
-        -- The same catalog and caster serve matched and GM test battles; neither component grants permission to cast.
-        local catalog = self:GetOrAddComponent("script.PlayerSkillCatalog")
-        local caster = self:GetOrAddComponent("script.PlayerSkillCaster")
-        if not isvalid(catalog) or not isvalid(caster) then return self:FailConfiguration("PlayerSkill components unavailable") end
-        if catalog:Load(self.PlayerSkillDataSetName) == false then return self:FailConfiguration(catalog.ErrorMessage) end
-        catalog:ResolveEffectOffsets(self._T.monsterCatalog)
-        caster:Configure(catalog, self)
-        local bar = caster:BuildSkillBar()
-        self.SkillBarDefinition = bar.definition
-        self.SkillBarDetails = bar.details
-        self:ClearPersonalSkillBars()
+        -- Prepare the caster already attached to this battlefield.
+        ---@type PlayerSkillCaster
+        local caster = self.Entity:GetComponent("script.PlayerSkillCaster")
+        if not isvalid(caster) then return self:FailConfiguration("Missing PlayerSkillCaster") end
+        local failure = caster:Prepare(self, self._T.monsterCatalog)
+        if failure ~= "" then return self:FailConfiguration(failure) end
         self._T.skillCaster = caster
         return true
     end
 
     @ExecSpace("ServerOnly")
-    method void ClearPersonalSkillBars()
-        -- Clear per-side personal bar overrides so unconfigured rooms cleanly use catalog defaults or empty state.
-        self.HomeSkillBarDefinition = ""
-        self.HomeSkillBarDetails = ""
-        self.HomeSkillLoadoutActive = false
-        self.AwaySkillBarDefinition = ""
-        self.AwaySkillBarDetails = ""
-        self.AwaySkillLoadoutActive = false
-    end
-
-    @ExecSpace("ServerOnly")
-    method boolean SetPlayerLoadout(string profile, any slots)
-        -- Bind or clear a participant's four-slot skill loadout and publish their side's replicated bar.
-        local caster = self._T.skillCaster
-        if not isvalid(caster) or profile == "" or profile == nil then return false end
-        if self:BattleMode() == "MATCHED" and (self:IsBattleActive() or self.Phase == "RESULT" or self.Phase == "ABORTED") then
-            log("[VRF][PlayerSkill] LOADOUT_LOCKED profile=" .. tostring(profile) .. " phase=" .. tostring(self.Phase))
-            return false
-        end
-        local side = self:SkillSideForProfile(profile)
-        if side == "" then return false end
-        caster:SetPlayerLoadout(profile, slots)
-        local isClear = slots == nil
-        local bar = isClear and { definition = "", details = "" } or caster:BuildSkillBarForProfile(profile)
-        if side == "PLAYER" then
-            self.HomeSkillLoadoutActive = not isClear
-            self.HomeSkillBarDefinition = bar.definition
-            self.HomeSkillBarDetails = bar.details
-            if self:BattleMode() == "TEST" then
-                local testBar = isClear and caster:BuildSkillBar() or bar
-                self.SkillBarDefinition = testBar.definition
-                self.SkillBarDetails = testBar.details
-            end
-        elseif side == "ENEMY" then
-            self.AwaySkillLoadoutActive = not isClear
-            self.AwaySkillBarDefinition = bar.definition
-            self.AwaySkillBarDetails = bar.details
-        end
-        log("[VRF][PlayerSkill] LOADOUT side=" .. side .. " profile=" .. profile .. " empty=" .. tostring(bar.definition == ""))
-        return true
-    end
-
-    @ExecSpace("ServerOnly")
     method void ResetPlayerSkills()
-        -- Drop every player's skill state and every skill still waiting to hit: a new roster, a result, an abort or a stopped session leaves none behind.
+        -- Discard pending casts and cooldowns without replacing the pinned loadouts.
         if isvalid(self._T.skillCaster) then self._T.skillCaster:Reset() end
-        self.HomeSkillState = ""
-        self.AwaySkillState = ""
     end
 
     method any GetTestBattleRoom()
         -- The test authorization exists only on a dedicated room, never in a formal match.
-        if self:BattleMode() ~= "TEST" then return nil end
+        if not self:ModePolicy().test then return nil end
         return self.Entity:GetComponent("script.TestBattleRoom")
     end
 
     method string SkillSideForProfile(string profile)
-        -- Route snapshots and effects to the caster's side without assigning a match participant.
-        local mode = self:BattleMode()
-        if mode == "MATCHED" then return self:ParticipantSide(profile) end
-        if mode == "TEST" then
-            local room = self:GetTestBattleRoom()
-            if isvalid(room) and profile ~= "" and profile == room.OwnerProfile then return "PLAYER" end
-        end
-        return ""
+        -- Resolve the profile without assigning a legacy viewer any skills.
+        return self:ModePolicy().skillProfile(self, profile)
     end
 
     method string SkillSideForPlayer(Entity player)
-        -- Server authorization and the HUD both scope skill access to this map's eligible player.
-        local mode = self:BattleMode()
-        if mode == "MATCHED" then return self:ViewerSide(player) end
-        if mode == "TEST" then
-            local room = self:GetTestBattleRoom()
-            if isvalid(room) and room:AllowsOwnerSkillAccess(player) then return "PLAYER" end
-        end
-        return ""
+        -- Apply the selected map's skill authorization policy.
+        return self:ModePolicy().skillPlayer(self, player)
     end
 
     @ExecSpace("ServerOnly")
-    method void PublishSkillState(string profile, string snapshot)
-        -- Route the complete snapshot to the caster's side without interpreting it.
-        local side = self:SkillSideForProfile(profile)
-        if side == "PLAYER" then self.HomeSkillState = snapshot elseif side == "ENEMY" then self.AwaySkillState = snapshot end
-    end
-
-    method string SkillBarValueForProfile(string profile, boolean wantDetails)
-        -- Return side-scoped bar text; sides without a personal loadout preserve shared catalog defaults.
-        local side = self:SkillSideForProfile(profile)
-        local active, def, details
-        if side == "PLAYER" then
-            active, def, details = self.HomeSkillLoadoutActive, self.HomeSkillBarDefinition, self.HomeSkillBarDetails
-        elseif side == "ENEMY" then
-            active, def, details = self.AwaySkillLoadoutActive, self.AwaySkillBarDefinition, self.AwaySkillBarDetails
-        else
-            return ""
-        end
-        if active then
-            if wantDetails then return details else return def end
-        end
-        if wantDetails then return self.SkillBarDetails else return self.SkillBarDefinition end
-    end
-
-    method string SkillBarDefinitionForProfile(string profile)
-        -- Return the replicated slot definitions visible to this participant, or "" for non-participants.
-        return self:SkillBarValueForProfile(profile, false)
-    end
-
-    method string SkillBarDetailsForProfile(string profile)
-        -- Return the replicated tooltip details visible to this participant, or "" for non-participants.
-        return self:SkillBarValueForProfile(profile, true)
-    end
-
-    method string SkillStateForProfile(string profile)
-        -- The published bar state of the side this profile casts for; a stranger or a spectator reads nothing.
-        local side = self:SkillSideForProfile(profile)
-        if side == "PLAYER" then return self.HomeSkillState end
-        if side == "ENEMY" then return self.AwaySkillState end
-        return ""
-    end
-
-    method string SkillRequestKey()
-        -- Correlate HUD state and replies even when the same GM room starts another round.
-        if self:BattleMode() == "TEST" then return "test:" .. tostring(self.SessionGeneration) end
-        return self.MatchKey
-    end
-
-    @ExecSpace("Server")
-    method void RequestCastPlayerSkill(integer slot, integer generation)
-        -- A hotkey or button press from the sender; ignore input transmitted for a retired test round.
-        if self:BattleMode() == "TEST" and generation ~= self.SessionGeneration then return end
-        local result = self:TryCastPlayerSkillForUser(senderUserId, slot)
-        if result ~= nil and result.accepted == false then
-            self:ReceiveCastReply(self:SkillRequestKey(), 0, false, result.reason, senderUserId)
-        end
-    end
-
-    @ExecSpace("ServerOnly")
-    method table TryCastPlayerSkillForUser(string userId, integer slot)
-        -- A field request has no centre; eligibility is the same as for a confirmation.
-        return self:TryCastSkillForUser(userId, slot, nil)
-    end
-
-    @ExecSpace("Server")
-    method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial, integer generation)
-        -- Confirm the sender's aim in field coordinates only for the round the client was aiming in.
-        if self:BattleMode() == "TEST" and generation ~= self.SessionGeneration then return end
-        local result = self:TryCastPlayerSkillAtForUser(senderUserId, slot, x, y)
-        self:ReceiveCastReply(self:SkillRequestKey(), serial, result.accepted, result.reason, senderUserId)
-    end
-
-    @ExecSpace("Client")
-    method void ReceiveCastReply(string matchKey, integer serial, boolean accepted, string reason)
-        -- Deliver the result with its originating session so the client never applies a previous room's reply.
-        _PlayerSkillInput:OnCastReply(self, matchKey, serial, accepted, reason)
-    end
-
-    @ExecSpace("ServerOnly")
-    method table TryCastPlayerSkillAtForUser(string userId, integer slot, number x, number y)
-        -- A point confirmation supplies a centre in field coordinates, which the caster still validates.
-        return self:TryCastSkillForUser(userId, slot, { x = x, y = y })
-    end
-
-    @ExecSpace("ServerOnly")
-    method table TryCastSkillForUser(string userId, integer slot, any point)
-        -- Authorize the sender before spending anything: skills enabled, present participant, then active battle.
-        local caster = self._T.skillCaster
-        if not isvalid(caster) or self:BattleMode() == "LEGACY" then
-            log("[VRF][PlayerSkill] REJECT user=" .. tostring(userId) .. " slot=" .. tostring(slot) .. " reason=NO_SKILLS")
-            return { accepted = false, reason = "NO_SKILLS", skillId = "" }
-        end
-        local participant = self:PresentSkillParticipant(userId)
-        if participant == nil then return caster:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot) end
-        if not self:IsBattleActive() then return caster:Reject("NOT_BATTLE", participant.profile, slot) end
-        return caster:CastForParticipant(participant, slot, point)
-    end
-
-    method string CheckSkillPoint(number x, number y)
-        -- A point skill's centre is judged by the field's one placement rule: inside the battlefield and on walkable ground, and nothing else. "" when legal.
-        return _FormationMapLayout:CheckPlacement(x, y, {}, "ARENA", self:GetRectTileMapComponent()).reason
-    end
-
-    @ExecSpace("ServerOnly")
-    method any PresentSkillParticipant(string userId)
+    method any SkillSideForUser(string userId)
         -- Resolve the authorized side from the connected sender, never from a client-supplied profile or side.
         if userId == nil or userId == "" then return nil end
         local unavailable = self._T.isMatchUserOffline
@@ -615,7 +469,8 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean CanInstallTestRoster()
-        return self:BattleMode() ~= "MATCHED" and self._T.initialized == true and self._T.dataReady == true
+        -- Reject roster replacement outside an initialized deployment map.
+        return self:ModePolicy().deployment == true and self._T.initialized == true and self._T.dataReady == true
             and not self._T.rebuilding and self._T.manualSimulation == true and isvalid(self._T.monsterCatalog)
     end
 
@@ -673,7 +528,7 @@ script BattleSession extends Component
     @ExecSpace("ServerOnly")
     method any MatchedRoomParticipants(string matchKey, string homeProfile, string awayProfile)
         -- Validate room readiness and return currently mapped participant profiles in this match instance.
-        if self:BattleMode() ~= "MATCHED" or self.Phase ~= "WAITING" or self._T.rebuilding
+        if not self:ModePolicy().matched or self.Phase ~= "WAITING" or self._T.rebuilding
             or self._T.initialized ~= true or self._T.dataReady ~= true
             or not _RoomService:IsInstanceRoom() or _RoomService.RoomKey ~= matchKey
             or homeProfile == "" or awayProfile == "" or homeProfile == awayProfile then return nil end
@@ -685,8 +540,12 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method boolean ApplyMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout)
-        -- Build both rosters, bind locked player skill loadouts, and transition into live battle atomically.
+    method boolean InitializeMatchedBattle(string matchKey, table homeSide, table awaySide)
+        -- Keep each sealed profile, roster and optional loadout together, including absent sides.
+        local homeProfile, awayProfile = homeSide.profile, awaySide.profile
+        local present = self:MatchedRoomParticipants(matchKey, homeProfile, awayProfile)
+        if present == nil or (not present[homeProfile] and not present[awayProfile]) then return false end
+        local homeUnits, awayUnits = homeSide.units, awaySide.units
         local home = self:PrepareMatchedRoster(homeUnits, false)
         local away = self:PrepareMatchedRoster(awayUnits, true)
         if home == nil or away == nil then return false end
@@ -705,31 +564,19 @@ script BattleSession extends Component
         local replaced = self:ReplaceRoster(entries, "matched roster")
         self._T.rebuilding = false
         if not replaced then return false end
-        if not self:SetPlayerLoadout(homeProfile, homeLoadout) or not self:SetPlayerLoadout(awayProfile, awayLoadout) then
+        local caster = self._T.skillCaster
+        if not isvalid(caster) or not caster:BindSide("PLAYER", homeProfile, homeSide.loadout)
+            or not caster:BindSide("ENEMY", awayProfile, awaySide.loadout) then
             self:FailConfiguration("matched skill loadout setup failed")
             return false
         end
         local started = self:TryStartBattle()
         log("[VRF][MatchedBattle] initialized home=" .. tostring(#home) .. " away=" .. tostring(#away)
-            .. " loadouts=" .. tostring(homeLoadout ~= nil) .. "," .. tostring(awayLoadout ~= nil)
+            .. " loadouts=" .. tostring(homeSide.loadout ~= nil) .. "," .. tostring(awaySide.loadout ~= nil)
             .. " started=" .. tostring(started))
         return started
     end
 
-    @ExecSpace("ServerOnly")
-    method boolean InitializeMatchedBattleWithLoadouts(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout)
-        -- Validate room ownership and presence, then apply the matched battle with explicit per-side skill loadouts.
-        local present = self:MatchedRoomParticipants(matchKey, homeProfile, awayProfile)
-        if present == nil then return false end
-        if not present[homeProfile] and not present[awayProfile] then return false end
-        return self:ApplyMatchedBattle(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, homeLoadout, awayLoadout)
-    end
-
-    @ExecSpace("ServerOnly")
-    method boolean InitializeMatchedBattle(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits)
-        -- Validate the entire match atomically before generating both sides through the normal combat pipeline.
-        return self:InitializeMatchedBattleWithLoadouts(matchKey, homeProfile, awayProfile, homeUnits, awayUnits, nil, nil)
-    end
 
     method string ParticipantSide(string profile)
         -- ADR 0017: standing in a match comes from its two sealed profiles, never from when a player entered the room, so a late arrival is a side like one who came on time.
@@ -750,7 +597,8 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void SetMatchHooks(func isUserOffline, func resultListener)
+    method void SetMatchHooks(any isUserOffline, any resultListener)
+        -- Keep room-local presence and settlement hooks out of synchronized state.
         self._T.isMatchUserOffline = isUserOffline
         self._T.resultListener = resultListener
     end
@@ -801,7 +649,7 @@ script BattleSession extends Component
         local map = self:GetMapEntity()
         if not isvalid(map) then return nil end
         local level = _MonsterProgression.DefaultLevel
-        if self:BattleMode() == "MATCHED" or Environment:IsMakerPlay() then level = profile.Level or level end
+        if self:ModePolicy().matched or Environment:IsMakerPlay() then level = profile.Level or level end
         local stats = _MonsterProgression:CalculateStats(profile, level)
         if stats == nil then return nil end
         local configured = {}
@@ -889,8 +737,8 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget, any centre)
-        -- Queue the validated skill in the normal damage batch, with what its after-hit control needs: the skill, and a point skill's centre (nil for a field skill).
+    method void QueueSkillHit(Entity target, table skill, boolean playEffectOnTarget, any afterHit)
+        -- Keep skill damage and death credit in the normal batch. Only survivors receive control.
         if not self:IsBattleActive() or not isvalid(target) then return end
         local targetUnit = target:GetComponent("script.BattleUnit")
         if not isvalid(targetUnit) or not targetUnit:IsAlive() then return end
@@ -899,7 +747,7 @@ script BattleSession extends Component
             hitEffectRUID = playEffectOnTarget and skill.HitEffectRUID or "",
             hitEffectOffsetX = playEffectOnTarget and skill.HitEffectOffsetX or 0,
             hitEffectOffsetY = playEffectOnTarget and skill.HitEffectOffsetY or 0,
-            skill = skill, centre = centre })
+            afterHit = afterHit })
     end
 
     method void QueueKnockback(Entity attacker, Entity defender, number distance)
@@ -1008,28 +856,15 @@ script BattleSession extends Component
                 local unit = hit.target:GetComponent("script.BattleUnit")
                 if isvalid(unit) and unit:IsAlive() then
                     unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)
-                    if hit.skill ~= nil and unit:IsAlive() then self:ApplySkillControl(hit.target, unit, hit.skill, hit.centre) end
+                    if hit.afterHit ~= nil and unit:IsAlive() and hit.afterHit(hit.target, unit) then
+                        self:EmitPresentation("KNOCKBACK", nil, hit.target, 0)
+                    end
                 end
             end
         end
     end
 
-    @ExecSpace("ServerOnly")
-    method void ApplySkillControl(Entity target, BattleUnit unit, table skill, any centre)
-        -- A skill's control lands after its damage, on a unit that damage left alive. Hits earlier in the batch, a monster's blow of this very step among them, have already landed.
-        ---@type BattleUnitMotion
-        local motion = target:GetComponent("script.BattleUnitMotion")
-        if skill.ControlType == "SLOW" then
-            if isvalid(motion) then motion:ApplySlow(skill.SlowRatio, skill.SlowSeconds) end
-        elseif skill.ControlType == "STUN" then
-            unit:ApplyStun(skill.StunSeconds)
-        elseif skill.ControlType == "KNOCKBACK" and centre ~= nil then
-            -- Out from the skill's own centre, never from where the caster's avatar stands; obstacles, the field's edge and attack poise as for a monster's blow.
-            if isvalid(motion) and motion:KnockbackFromPoint(centre.x, centre.y, skill.KnockbackDistance) then
-                self:EmitPresentation("KNOCKBACK", nil, target, 0)
-            end
-        end
-    end
+
 
     method void NotifyDeath(Entity entity)
         -- Count only the first death notification for a registered unit that is actually dead.

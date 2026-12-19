@@ -79,6 +79,7 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
+        -- Update GM entry visibility and observe pending transfers.
         self:EnsureBound()
         local player = _UserService.LocalPlayer
         local entry = self:EntryContext(player)
@@ -92,10 +93,10 @@ script GMPanel extends Logic
             self:Close()
             if userId ~= "" then self:RequestIdentity() end
         end
-        local allowed = entry ~= "" and self._T.authorized and _MatchFlowInput:AllowsFormationActions()
+        local allowed = entry ~= "" and self._T.authorized and _OverlayCoordinator:CanOpen(_OverlayCoordinator.GMLayer) and _MatchFlowInput:AllowsFormationActions()
         if self._T.open and (not allowed or self._T.openedFrom ~= entry) then self:Close() end
         if isvalid(self.lobbyButton) and isvalid(self.townButton) then
-            self.lobbyButton.Entity:SetEnable(entry == "LOBBY" and self._T.authorized and not self._T.open)
+            self.lobbyButton.Entity:SetEnable(entry == "LOBBY" and allowed and not self._T.open)
             self.lobbyButton.Enable = allowed
             self.townButton.Entity:SetEnable(entry == "TOWN" and allowed and not self._T.open)
         end
@@ -110,13 +111,13 @@ script GMPanel extends Logic
             self._T.pending = false
             self._T.loadRequest = 0
             self._T.activeRequest = 0
-            self._T.status = "TIMEOUT"
+            self._T.status = _DocumentCodes.TimeoutStatus
             self:Render()
         end
         if self._T.enteringTestBattle and _UtilLogic.ElapsedSeconds - (self._T.testBattleStartedAt or 0) > self.LoadTimeoutSeconds then
             self._T.enteringTestBattle = false
             self._T.testBattleStartedAt = 0
-            self:ShowTestBattleStatus("TIMEOUT")
+            self:ShowTestBattleStatus(_DocumentCodes.TimeoutStatus)
         end
     end
 
@@ -175,11 +176,11 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method string EntryContext(Entity player)
+        -- Identify an eligible town or lobby context for this player.
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return "" end
         if _FactionWarTownDocument:IsTown(player.CurrentMapName) then
             -- FormationLobby stops updating its cached map while its root is hidden in town.
-            if _FormationLobby:IsTownPanelOpen() then return "LOBBY" end
-            if _FactionWarTeam:IsOpen() or _FactionWarMapUI:BlocksInteraction() then return "" end
+            if _OverlayCoordinator:IsOpen(_OverlayCoordinator.TownLobbyLayer) then return "LOBBY" end
             return "TOWN"
         end
         if _FormationLobby:OnLobbyScreen() and isvalid(_FormationLobby.root) and _FormationLobby.root.EnabledInHierarchy then return "LOBBY" end
@@ -188,13 +189,14 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean CanOpen()
-        return self._T.authorized and self:EntryContext(_UserService.LocalPlayer) ~= "" and _MatchFlowInput:AllowsFormationActions()
+        -- Require both authorization and a free modal layer.
+        return self._T.authorized and _OverlayCoordinator:CanOpen(_OverlayCoordinator.GMLayer) and self:EntryContext(_UserService.LocalPlayer) ~= "" and _MatchFlowInput:AllowsFormationActions()
     end
 
     @ExecSpace("ClientOnly")
     method void Open()
         -- Open the panel and load the displayed target through the normal RPC path.
-        if not self:CanOpen() or self._T.open then return end
+        if not self:CanOpen() or self._T.open or not _OverlayCoordinator:Open(_OverlayCoordinator.GMLayer) then return end
         self._T.open = true
         self._T.openedFrom = self:EntryContext(_UserService.LocalPlayer)
         if not self._T.warpStartedAt then self.warpText.Text = "選擇自己的目的地" end
@@ -205,6 +207,7 @@ script GMPanel extends Logic
     @ExecSpace("ClientOnly")
     method void Close()
         -- Closing discards the selection, not a warp already sent to the server.
+        _OverlayCoordinator:Close(_OverlayCoordinator.GMLayer)
         self._T.warpDestination = nil
         self._T.open = false
         self._T.pending = false
@@ -432,7 +435,7 @@ script GMPanel extends Logic
         if kind == "IDENTITY" then
             if requestId ~= self._T.identityRequest or self._T.identityRequest == 0 then return end
             self._T.identityRequest = 0
-            self._T.authorized = response.status == "OK"
+            self._T.authorized = response.status == _DocumentCodes.OkStatus
             self._T.profile = response.profile or ""
             if not self._T.authorized then self:Close() end
             log("[VRF][GMPanel] authorized=" .. tostring(self._T.authorized))
@@ -448,7 +451,8 @@ script GMPanel extends Logic
         self._T.lastCommand = kind
         self._T.target = response.profile or self._T.target
         if loading and (response.status == "READY" or response.status == "CORRUPT") then self._T.loaded = self._T.target end
-        self._T.errorCode = response.code
+        self._T.errorReason = response.reason
+        self._T.diagnosticCode = response.code
         if response.status == "HISTORY_READY" then self._T.records = response.records or {} end
         if response.status == "PLAYERS_READY" then self._T.players = response.players or {} end
         if response.status == "READY" or response.status == "CORRUPT" or response.status == "SAVED" then
@@ -855,7 +859,7 @@ script GMPanel extends Logic
         self.deleteButton.Entity:SetEnable(canDelete)
         self.deleteButton.Enable = canDelete and not busy
         self.deleteButton.Entity.TextGUIRendererComponent.Text = layout.formations and "清空編隊" or "刪除"
-        local conflicted = self._T.status == "CONFLICT"
+        local conflicted = self._T.status == _DocumentCodes.ConflictStatus
         self.forceButton.Entity:SetEnable(conflicted and self._T.draft ~= nil)
         self.forceButton.Enable = conflicted and self._T.draft ~= nil and not busy
         self.reloadButton.Entity:SetEnable(conflicted)

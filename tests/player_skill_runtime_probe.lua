@@ -4,7 +4,7 @@
 -- the lobby and is only for after the result: a match left before its RESULT is rejoined by MatchFlow and the room is reclaimed, which ends Play.
 --   BATTLE logs WAIT_KEY : the REAL player's first cast must come from the real 1 key (maker_keyboard_input ["1"] while the match is on the client);
 --   BATTLE logs WAIT_BUTTON : its second cast must come from the bottom button (player_skill_client_runtime_probe.lua STEP = "BUTTON" in the client).
--- Everything else goes through the formal entry BattleSession:TryCastPlayerSkillForUser, which the client request (RequestCastPlayerSkill) calls with the
+-- Everything else goes through the formal entry PlayerSkillCaster:TryCastSkillForUser, which the client request (RequestCastPlayerSkill) calls with the
 -- sender: no HP, cooldown, use count, pending hit or result is written by this script, only read.
 -- TIMING: AdvanceForTest moves the session clock, but the native physics of the monsters keeps running in real time, and every manual step costs about half
 -- a second of real time in Maker (each unit logs), so the manual clock is used for the first cast only: its 0.25 s hit is checked step by step (the exact -20
@@ -77,7 +77,7 @@ local ok, detail = pcall(function()
         end
     end
     local function expectCast(userId, expectedReason, label)
-        local result = battle:TryCastPlayerSkillForUser(userId, 1)
+        local result = battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(userId, 1, nil)
         assert(result.accepted == (expectedReason == ""), label .. " accepted=" .. tostring(result.accepted) .. " reason=" .. tostring(result.reason))
         assert(result.reason == expectedReason, label .. " reason=" .. tostring(result.reason) .. " expected " .. expectedReason)
         return result
@@ -99,7 +99,7 @@ local ok, detail = pcall(function()
 
     -- GATES: a stranger and an empty slot cast nothing and cost nothing.
     expectCast("not-a-user-in-this-room", "NOT_PARTICIPANT", "stranger")
-    local emptySlot = battle:TryCastPlayerSkillForUser(ids[real], 2)
+    local emptySlot = battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[real], 2, nil)
     assert(emptySlot.accepted == false and emptySlot.reason == "NO_SKILL", "slot 2 holds no skill yet")
     local fresh = caster:GetStatus(real, 1)
     assert(fresh.usesLeft == 2 and fresh.cooldownRemaining == 0 and caster:GetPendingCount() == 0, "refused input spent nothing")
@@ -188,7 +188,7 @@ local ok, detail = pcall(function()
             if casterTime == nil and started and dying.Hp > 0 and dying.Hp <= unit.AttackDamageMin then
                 -- A blow just began: it lands in ImpactDelay seconds and the opponent's cast (0.25 s) is sent so that it would land after that.
                 wait(math.max(0, unit.ImpactDelay - 0.15))
-                local cast = battle:TryCastPlayerSkillForUser(ids[peer], 1)
+                local cast = battle.Entity:GetComponent("script.PlayerSkillCaster"):TryCastSkillForUser(ids[peer], 1, nil)
                 casterTime = _UtilLogic.ElapsedSeconds
                 log("[VRF][PlayerSkillProbe] END_CAST accepted=" .. tostring(cast.accepted) .. " reason=" .. tostring(cast.reason) .. " dyingHp=" .. tostring(dying.Hp)
                     .. " pending=" .. tostring(caster:GetPendingCount()) .. " impactDelay=" .. tostring(unit.ImpactDelay))

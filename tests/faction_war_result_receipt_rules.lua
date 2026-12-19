@@ -53,7 +53,7 @@ local function exercise(kind)
     local read = doc.Read
     doc.Read = function(_, complete) complete(board) end
     function battle:InitializeMatchedBattle(key, home, away)
-        self.HomeProfile, self.AwayProfile, self.Phase = home, away, "BATTLE"
+        self.HomeProfile, self.AwayProfile, self.Phase = home.profile, away.profile, "BATTLE"
         return true
     end
     battle.ParticipantSide = ParticipantSideOf
@@ -179,7 +179,7 @@ local function exerciseAbsent(kind, blueArrives, mode)
     local read = doc.Read
     doc.Read = function(_, complete) complete(board) end
     function battle:InitializeMatchedBattle(key, home, away)
-        self.HomeProfile, self.AwayProfile, self.Phase = home, away, "BATTLE"
+        self.HomeProfile, self.AwayProfile, self.Phase = home.profile, away.profile, "BATTLE"
         return true
     end
     battle.ParticipantSide = ParticipantSideOf

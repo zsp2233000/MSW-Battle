@@ -70,7 +70,7 @@ local catalog = {}
 _FormationService = { GetCatalog = function() return catalog end }
 local stored, readCode = {}, 0
 local decodes = {}
-_FormationStorage = { Read = function(_, profile, key, complete)
+_FormationStorage = documentFixture { Read = function(_, profile, key, complete)
     assert(key == handoff.StorageKey)
     complete(readCode, key, stored[profile])
 end }
@@ -115,7 +115,7 @@ handoff._T.ended = true
 units, called = load("blue")
 check(called and units == nil, "a room that is shutting down fields nothing")
 local late
-_FormationStorage = { Read = function(_, _, key, complete) late = function() complete(0, key, stored.blue) end end }
+_FormationStorage = documentFixture { Read = function(_, _, key, complete) late = function() complete(0, key, stored.blue) end end }
 called = false
 handoff._T.ended = false
 handoff:LoadAbsentRoster("blue", pairing, function() called = true end)
@@ -123,7 +123,7 @@ handoff._T.ended = true
 late()
 check(not called, "a read that lands after the room ended answers nothing")
 handoff._T.ended = false
-_FormationStorage = { Read = function(_, profile, key, complete) assert(key == handoff.StorageKey); complete(readCode, key, stored[profile]) end }
+_FormationStorage = documentFixture { Read = function(_, profile, key, complete) assert(key == handoff.StorageKey); complete(readCode, key, stored[profile]) end }
 -- The copy a room already holds survives the ticket being closed afterwards.
 stored.blue = envelope("blue", "TRANSFER", "room", 9)
 local copy = load("blue")
@@ -139,12 +139,12 @@ local function newRoom()
     local battle = { Phase = "WAITING", MatchKey = "room" }
     function battle:SetMatchHooks() end
     function battle:ResultReport() return nil end
-    function battle:InitializeMatchedBattle(key, home, away, homeUnits, awayUnits)
+    function battle:InitializeMatchedBattle(key, homeSide, awaySide)
+        local home, away, homeUnits, awayUnits = homeSide.profile, awaySide.profile, homeSide.units, awaySide.units
         self.started = { key = key, home = home, away = away, homeUnits = homeUnits, awayUnits = awayUnits }
         self.Phase = "BATTLE"
         return true
     end
-    battle.InitializeMatchedBattleWithLoadouts = battle.InitializeMatchedBattle
     local map = { GetComponent = function(_, name) assert(name == "script.BattleSession"); return battle end }
     local match = setmetatable({ _T = {}, Entity = { CurrentMap = map } }, { __index = _MatchedBattle })
     match:OnBeginPlay()

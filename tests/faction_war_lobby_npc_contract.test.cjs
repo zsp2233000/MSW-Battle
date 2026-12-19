@@ -41,7 +41,7 @@ test('the town lobby panel opens over the town and has its own close button abov
   for (const name of ['Render', 'SelectLobbySlot']) assert.match(body(lobby, name), /OnLobbyScreen\(/, `${name} follows the lobby screen, not the map name`);
   assert.match(source('RootDesk/MyDesk/Formations/FormationLobbyIdentity.mlua'), /OnLobbyScreen\(/, 'the portrait follows the panel too');
   assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarUI.mlua'), 'OnUpdate'), /LobbyClose/, 'the close button is bound');
-  assert.match(source('RootDesk/MyDesk/Formations/FactionWarLobbyNpc.mlua'), /_FactionWarMapUI:Interact\(event\.InteractionEntity, "LOBBY", ""\)/);
+  assert.match(source('RootDesk/MyDesk/Formations/FactionWarLobbyNpc.mlua'), /_OverlayCoordinator:AllowsWorldInput\(event\.InteractionEntity\)[^]*_FormationLobby:OpenTownPanel\(\)/);
 });
 
 test('the GM and monster dex entries follow the lobby screen, so they appear on the town panel too', () => {
@@ -55,5 +55,6 @@ test('the GM and monster dex entries follow the lobby screen, so they appear on 
 test('travel from a town stays behind the same engaged lock as from the lobby', () => {
   const travel = body(source('RootDesk/MyDesk/Formations/FormationService.mlua'), 'RequestTravel');
   assert.doesNotMatch(travel, /_FactionWar:IsTown/, 'a town player may travel to the editor');
-  assert.match(travel, /_FormationHandoff:IsLockedForUser\(senderUserId\)/, 'a queued or matched player still cannot travel');
+  assert.match(travel, /_StandbyGuard:BlockedBy\(senderUserId, _StandbyGuard\.TravelAction/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_FormationHandoff:IsLockedForUser\(userId\)/, 'a queued or matched player still cannot travel');
 });

@@ -35,6 +35,7 @@ const body = chunk([
   ['MatchedBattle', 'Matchmaking'],
 ], 'faction_war_skill_loadout_rules.lua');
 
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(body.replace(
   'Vector2 = function(x, y)',
   'Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end\nVector2 = function(x, y)'

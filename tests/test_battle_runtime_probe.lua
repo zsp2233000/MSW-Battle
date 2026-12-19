@@ -12,19 +12,20 @@ local ok, detail = pcall(function()
     assert(_GMCommandService:IsGM(profile), 'Maker account must satisfy server GM check')
 
     -- Non-GM / unknown user rejection
-    local deniedEmpty = _TestBattleService:ValidateEnter('')
-    assert(deniedEmpty.ok == false and deniedEmpty.status == 'NOT_GM', 'empty userId rejected as NOT_GM')
-    local deniedUnknown = _TestBattleService:ValidateEnter('__non_gm_probe__')
-    assert(deniedUnknown.ok == false and deniedUnknown.status == 'NOT_GM', 'unknown user rejected as NOT_GM')
-
-    -- Standby eligibility when local GM stands in lobby or town
-    local standby = _TestBattleService:ValidateEnter(userId)
-    for _ = 1, 100 do
-        if standby.ok then break end
-        wait(0.05)
-        standby = _TestBattleService:ValidateEnter(userId)
+    local function inspect(id)
+        return _StandbyGuard:RunGM(id, "TEST_BATTLE", function(lease) return lease end)
     end
-    assert(standby.ok == true and standby.profile == profile, 'standby GM passes ValidateEnter: ' .. tostring(standby.status))
+    assert(inspect('').blocked == 'NOT_GM', 'empty userId rejected as NOT_GM')
+    assert(inspect('__non_gm_probe__').blocked == 'NOT_GM', 'unknown user rejected as NOT_GM')
+
+    local result = inspect(userId)
+    for _ = 1, 100 do
+        if result.outcome then break end
+        wait(0.05)
+        result = inspect(userId)
+    end
+    local standby = assert(result.outcome, tostring(result.blocked))
+    assert(standby.profile == profile, 'standby GM identity')
     assert(standby.originMap == 'formationlobby' or _FactionWar:IsTown(standby.originMap), 'originMap is lobby or town')
     assert(_MatchFlow:IsBusyForUser(userId) == false, 'no active match/queue ticket before entry')
     assert(_FormationHandoff:IsLockedForUser(userId) == false, 'no handoff lock before entry')

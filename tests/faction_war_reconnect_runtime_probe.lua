@@ -140,14 +140,14 @@ local ok, reason = pcall(function()
     war:Remember(PROFILE, "zuoying")
     assert(await(function() return readTown() == "zuoying" end, 80), "the next arrival repairs it")
     -- Failures: one failed write leaves the old value and releases the slot (best effort, logged); one failed read reads as unreadable.
-    _FormationStorage:ConfigureMakerFaults(0, 1, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 1, 0)
     war:Remember(PROFILE, "nanzih")
     assert(await(function() return war._T.remembering[PROFILE] == nil end, 80), "a failed write releases the slot")
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     assert(readTown() == "zuoying", "and leaves the old town in place")
-    _FormationStorage:ConfigureMakerFaults(1, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(1, 0, 0)
     assert(readTown() == nil, "a failed read is unreadable, not empty")
-    _FormationStorage:ConfigureMakerFaults(0, 0, 0)
+    _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     war:Remember(PROFILE, "nanzih")
     assert(await(function() return readTown() == "nanzih" end, 80), "after the faults the next write goes through")
     log("[VRF][FactionWarReconnect] last town ok")
@@ -186,7 +186,7 @@ local ok, reason = pcall(function()
 end)
 
 _FactionWarTownDocument.TownStorageName, _FactionWar.TownKey, _FactionWarLanding.LoginReadySeconds = originalStorage, originalKey, originalReady
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 _MatchFaults:Remove()
 _MatchFlow:PlayerFlow("probe-109-early").phase = nil
 _MatchFlow:PlayerFlow("probe-109-early").offline = nil

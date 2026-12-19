@@ -23,7 +23,7 @@ end
 
 local function projectSkillBar(definition, details, state, serverNow)
     local model = newSkillBarState()
-    return model:Sync({ session = {}, matchKey = "test", definition = definition, details = details, state = state },
+    return model:Sync({ caster = {}, matchKey = "test", definition = definition, details = details, state = state },
         0, serverNow, 4, nil).bar.slots
 end
 
