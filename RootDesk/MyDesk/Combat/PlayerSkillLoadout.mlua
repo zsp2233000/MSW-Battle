@@ -150,20 +150,14 @@ script PlayerSkillLoadout extends Logic
 
     @ExecSpace("ServerOnly")
     method table SealEntry(string userId, string profile, number timeout, any stillValid)
-        -- Seal confirmed slots with the room clock for standalone test admission.
-        return self:SealWithRuntime(userId, profile, timeout, stillValid, _MatchRuntime)
-    end
-
-    @ExecSpace("ServerOnly")
-    method table SealWithRuntime(string userId, string profile, number timeout, any stillValid, any runtime)
         -- Return only immutable wire bytes and a recheck closure. Never export the edit session.
-        local player = runtime:User(userId)
+        local player = _MatchRuntime:User(userId)
         local session = self._T.sessions[userId]
         local sequence = session ~= nil and session.sequence or 0
         local raw = session ~= nil and session.record ~= nil and session.record.raw or ""
         local function current()
             if not isvalid(player) or not isvalid(player.PlayerComponent) or player.PlayerComponent.ProfileCode ~= profile
-                or runtime:User(userId) ~= player or self:IsBusyForUser(userId) then return false end
+                or _MatchRuntime:User(userId) ~= player or self:IsBusyForUser(userId) then return false end
             if self._T.sessions[userId] ~= session then return false end
             if session == nil then return true end
             return (session.sequence or 0) == sequence and (session.record ~= nil and session.record.raw or "") == raw
@@ -173,7 +167,7 @@ script PlayerSkillLoadout extends Logic
         self:ReadConfirmed(profile, function(resolved)
             slots, done = resolved, true
         end)
-        _MatchRuntime:Await(runtime, timeout, function() return done end, function()
+        _MatchRuntime:Await(timeout, function() return done end, function()
             return stillValid() and current()
         end)
         if not stillValid() or not current() then return { failure = "SKILL_LOADOUT_PENDING" } end

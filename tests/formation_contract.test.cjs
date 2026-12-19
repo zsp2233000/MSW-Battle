@@ -417,10 +417,9 @@ test('catalog options use named fields and one rule decides a confirmed read', (
 
 test('only FormationHandoff owns the profile edit lock', () => {
   const match = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
-  const locked = match.match(/method boolean IsFormationLocked\(string userId\)[\s\S]*?\n    end/);
-  assert.ok(locked, 'IsFormationLocked exists');
-  assert.match(locked[0], /return _FormationHandoff:IsLockedForUser\(userId\)/);
-  assert.doesNotMatch(locked[0], /_T\.|PlayerFlow/);
+  assert.doesNotMatch(match, /IsFormationLocked/);
+  const owner = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
+  assert.match(owner, /method boolean IsLockedForUser\(string forUserId\)[^]*self\._T\.profileOf\[forUserId\][^]*self:IsLocked\(profile\)/);
   assert.match(match, /_FormationHandoff:OpenForUser\(/);
   assert.doesNotMatch(match, /_FormationHandoff:Reconcile\(|method boolean Finish\(/);
   assert.match(match, /_FormationHandoff:Read\(otherProfile\)/);
@@ -438,8 +437,8 @@ test('#156 queue locks confirmed skills in existing ticket without altering adap
 
   assert.match(flow, /_PlayerSkillLoadout:IsBusyForUser\(/, 'match flow rejects queue while skill loadout is busy/unconfirmed');
   assert.doesNotMatch(flow, /PlayerSkillLoadoutV1/, 'match flow does not inspect skill storage keys directly');
-  assert.match(loadout, /method table SealWithRuntime[^]*self:ReadConfirmed\(/);
-  assert.match(handoff, /_PlayerSkillLoadout:SealWithRuntime\([^]*transfer.skillLoadout = snapshot.bytes/, 'reserve captures confirmed skill loadout');
+  assert.match(loadout, /method table SealEntry[^]*self:ReadConfirmed\(/);
+  assert.match(handoff, /_PlayerSkillLoadout:SealEntry\([^]*transfer.skillLoadout = snapshot.bytes/, 'reserve captures confirmed skill loadout');
   assert.match(handoff, /latest\.skillLoadout = record\.transfer\.skillLoadout/, 'seal retains ticket skill loadout');
   assert.match(handoff, /method any SkillLoadout\(string ticketId\)/, 'handoff exposes decoded SkillLoadout lookup');
   assert.match(loadout, /method void RequestDrop\([^]*_MatchFlow:IsBusyForUser[^]*_FormationHandoff:IsLockedForUser/, 'server refuses RequestDrop during active queue/match');

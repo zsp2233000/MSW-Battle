@@ -174,4 +174,21 @@ assert(state:Readiness().blocked)
 assert(state:ReceiveDrop(first.sequence, false, {}, 'TIMEOUT', true, true) == 'ROLLBACK')
 assert(table.concat(state:View().slots, ',') == 'a,b,,' and not state:Held())
 assert(state:Readiness().code == 'SKILL_LOADOUT_UNCONFIRMED')
+-- GM commands keep numeric wire diagnostics distinct from named presentation reasons.
+local listAudit = _GMOperationLog.ListAudit
+for _, case in ipairs({
+    {status = 'TIMEOUT', code = 1000004, reason = 'TIMEOUT', label = '逾時'},
+    {status = 'CREDIT', code = 1000005, reason = 'CREDIT', label = 'Credit 不足'},
+    {status = 'FAILED', code = 1000001, label = '1000001'},
+}) do
+    _GMOperationLog.ListAudit = function(_, profile, reply) reply(case.status, {}) end
+    local result
+    _GMCommandService:Execute('6Y9NGB', {kind = 'LIST_AUDIT', profile = 'fixture'}, function(response) result = response end)
+    assert(result.status == 'STORAGE_ERROR' and result.code == case.code and result.reason == case.reason)
+    assert(result.storageStatus == nil, 'internal storage status must not leak into the RPC')
+    local banner = _GMPanelText:Describe({status = result.status, lastCommand = 'LIST_AUDIT',
+        errorReason = result.reason, diagnosticCode = result.code})
+    assert(string.find(banner.message, '（' .. case.label .. '）', 1, true), banner.message)
+end
+_GMOperationLog.ListAudit = listAudit
 print('PASS storage CAS, offline handoff, standby, overlay and editor boundaries')

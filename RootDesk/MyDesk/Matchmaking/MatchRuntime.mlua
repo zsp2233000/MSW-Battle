@@ -9,12 +9,12 @@ script MatchRuntime extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method boolean Await(any runtime, number timeout, any done, any current)
+    method boolean Await(number timeout, any done, any current)
         -- Bound retries even on a simulated clock that does not advance wall time.
         local remaining = math.max(1, math.min(10, timeout))
         while not done() and remaining > 0 do
             if not current() then return false end
-            runtime:Pause(0.05)
+            self:Pause(0.05)
             remaining = remaining - 0.05
         end
         return done()

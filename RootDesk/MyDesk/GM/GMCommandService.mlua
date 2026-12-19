@@ -27,8 +27,9 @@ script GMCommandService extends Logic
         -- Keep native diagnostics for unknown errors; expose actionable failures as named reasons.
         local reply = complete
         complete = function(response)
-            if response.code ~= nil then
-                local reason = response.code
+            local reason = response.storageStatus
+            if reason ~= nil then
+                response.storageStatus = nil
                 response.code = _DocumentCodes:Diagnostic(reason)
                 if reason == "TIMEOUT" or reason == "CREDIT" then response.reason = reason end
             end
@@ -39,7 +40,7 @@ script GMCommandService extends Logic
         if command.kind == "LOAD_HANDOFF" then self:Load(profile, _FormationHandoff.StorageKey, complete) return end
         if command.kind == "LIST_AUDIT" then
             _GMOperationLog:ListAudit(profile, function(code, records)
-                if code ~= "OK" then complete({ status = "STORAGE_ERROR", profile = profile, code = code }) return end
+                if code ~= "OK" then complete({ status = "STORAGE_ERROR", profile = profile, storageStatus = code }) return end
                 complete({ status = "HISTORY_READY", profile = profile, records = records })
                 log("[VRF][GM] history profile=" .. profile .. " records=" .. tostring(#records))
             end)
@@ -74,7 +75,7 @@ script GMCommandService extends Logic
         local catalog = _FormationService:GetCatalog()
         if catalog == nil and key ~= _FormationHandoff.StorageKey then complete({ status = "UNAVAILABLE" }) return end
         self:ReadCurrent(profile, key, catalog, function(code, stored, document, exists)
-            if code ~= "OK" then complete({ status = "STORAGE_ERROR", code = code, profile = profile }) return end
+            if code ~= "OK" then complete({ status = "STORAGE_ERROR", storageStatus = code, profile = profile }) return end
             local response = self:Describe(profile, key, stored, document, exists, catalog)
             complete(response)
             log("[VRF][GM] load profile=" .. profile .. " key=" .. key .. " status=" .. response.status)
@@ -112,7 +113,7 @@ script GMCommandService extends Logic
         if catalog == nil and key ~= _FormationHandoff.StorageKey then complete({ status = "UNAVAILABLE" }) return end
         self:AcquireGuards(profile, key, complete, function(guard, auditGuard, finish)
             self:ReadCurrent(profile, key, catalog, function(readCode, stored, document, exists)
-                if readCode ~= "OK" then finish({ status = "STORAGE_ERROR", code = readCode, profile = profile }, false, false) return end
+                if readCode ~= "OK" then finish({ status = "STORAGE_ERROR", storageStatus = readCode, profile = profile }, false, false) return end
                 if not force and (stored ~= command.expected or exists ~= command.expectedExists) then
                     local response = self:Describe(profile, key, stored, document, exists, catalog)
                     response.status = "CONFLICT"
@@ -129,11 +130,11 @@ script GMCommandService extends Logic
         -- A shared audit guard serializes the target's ring across all save items; then the item's own guard.
         -- finish(response, retainGuard, retainAuditGuard) releases whichever guards are not retained, then replies.
         _GMOperationLog:Begin(profile, function(code, auditGuard)
-            if code ~= "OK" then complete({ status = "BUSY", code = code, profile = profile }) return end
+            if code ~= "OK" then complete({ status = "BUSY", storageStatus = code, profile = profile }) return end
             _FormationStorage:BeginExclusive(profile, key, function(guardCode, guard)
                 if guardCode ~= "OK" then
                     _FormationStorage:EndExclusive(auditGuard)
-                    complete({ status = "BUSY", code = guardCode, profile = profile })
+                    complete({ status = "BUSY", storageStatus = guardCode, profile = profile })
                     return
                 end
                 local function finish(response, retainGuard, retainAuditGuard)
@@ -182,7 +183,7 @@ script GMCommandService extends Logic
         local context = { guard = guard, profile = profile, key = guard.key, action = action, stored = stored,
             exists = exists, after = plan.after, deleting = plan.deleting, catalog = catalog, record = record, finish = finish }
         _GMOperationLog:AppendAudit(auditGuard, record, stored, plan.after, function(auditCode, audit, pending, retainAuditGuard)
-            if auditCode ~= "OK" then finish({ status = "AUDIT_FAILED", code = auditCode, profile = profile }, false, retainAuditGuard) return end
+            if auditCode ~= "OK" then finish({ status = "AUDIT_FAILED", storageStatus = auditCode, profile = profile }, false, retainAuditGuard) return end
             self:Persist(context, audit, pending)
         end)
     end
@@ -228,7 +229,7 @@ script GMCommandService extends Logic
         local code = _GMOperationLog:ReadAuditBefore(guard, command.recordId, snapshot)
         if code ~= "OK" then
             local status = code == "MISSING" and "RECORD_UNAVAILABLE" or "STORAGE_ERROR"
-            return { failure = { status = status, code = code, profile = profile } }
+            return { failure = { status = status, storageStatus = code, profile = profile } }
         end
         return { snapshot = snapshot }
     end
@@ -272,7 +273,7 @@ script GMCommandService extends Logic
         local profile = context.profile
         local finish = context.finish
         if auditResult ~= "OK" then
-            finish({ status = "AUDIT_INCOMPLETE", code = auditResult, profile = profile }, retainWriteGuard, false)
+            finish({ status = "AUDIT_INCOMPLETE", storageStatus = auditResult, profile = profile }, retainWriteGuard, false)
         elseif writeCode == "OK" then
             local saved = self:Decode(context.key, context.after, not context.deleting, context.catalog)
             local response = self:Describe(profile, context.key, context.after, saved, not context.deleting, context.catalog)
@@ -280,13 +281,13 @@ script GMCommandService extends Logic
             finish(response, retainWriteGuard, false)
         elseif status == "CONFLICT" then
             self:ReadCurrent(profile, context.key, context.catalog, function(code, current, currentDocument, currentExists)
-                if code ~= "OK" then finish({ status = "STORAGE_ERROR", code = code, profile = profile }, retainWriteGuard, false) return end
+                if code ~= "OK" then finish({ status = "STORAGE_ERROR", storageStatus = code, profile = profile }, retainWriteGuard, false) return end
                 local response = self:Describe(profile, context.key, current, currentDocument, currentExists, context.catalog)
                 response.status = "CONFLICT"
                 finish(response, retainWriteGuard, false)
             end)
         else
-            finish({ status = status, code = writeCode, profile = profile }, retainWriteGuard, false)
+            finish({ status = status, storageStatus = writeCode, profile = profile }, retainWriteGuard, false)
         end
     end
 

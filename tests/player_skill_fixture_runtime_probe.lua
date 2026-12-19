@@ -39,7 +39,7 @@ local ok, detail = pcall(function()
     local participants = {}
     for _, user in ipairs(users) do
         local id, profile = user.PlayerComponent.UserId, user.PlayerComponent.ProfileCode
-        assert(user.CurrentMapName == "formationlobby" and not _MatchFlow:IsFormationLocked(id), "idle lobby required")
+        assert(user.CurrentMapName == "formationlobby" and not _FormationHandoff:IsLockedForUser(id), "idle lobby required")
         local storage = _DataStorageService:GetUserDataStorage(profile)
         for _, key in ipairs({ FORMATION_KEY, LEVEL_KEY }) do
             local code, raw = storage:GetAndWait(key)
@@ -84,7 +84,7 @@ local ok, detail = pcall(function()
                 for _, p in ipairs(participants) do
                     local user = _UserService:GetUserEntityByUserId(p.id)
                     if not isvalid(user) then return false end
-                    if _MatchFlow:IsFormationLocked(p.id) then
+                    if _FormationHandoff:IsLockedForUser(p.id) then
                         if user.CurrentMapName == "formationlobby" and ticks % 10 == 0 then _MatchFlow:ReturnForUser(p.id) end
                         return false
                     end

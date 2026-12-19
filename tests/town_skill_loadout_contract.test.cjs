@@ -179,7 +179,7 @@ test('#157 faction war confirmation and attack queue enforce the same skill read
   assert.match(body(mapUi, 'ConfirmAttack'), /_PlayerSkillManagementState:Readiness\(\)[^]*if skills.blocked then/);
   assert.match(body(mapUi, 'RenderConfirm'), /confirm\.blocked/);
   assert.match(body(flow, 'QueueForWar'), /self:QueueTicket\(userId, \{ origin = origin, target = target \}\)/);
-  assert.match(body(handoff, 'Reserve'), /_PlayerSkillLoadout:SealWithRuntime\(/);
+  assert.match(body(handoff, 'Reserve'), /_PlayerSkillLoadout:SealEntry\(/);
 });
 
 test('#157 guard battles disallow player skills for guards and preserve absent humans sealed ticket loadouts for late arrival', () => {

@@ -45,7 +45,7 @@ script FormationHandoff extends Logic
     @ExecSpace("ServerOnly")
     method boolean Await(any done, any current)
         -- Stop polling as soon as the room or request loses authority.
-        return _MatchRuntime:Await(_MatchRuntime, _FormationService.SaveTimeoutSeconds, done, function()
+        return _MatchRuntime:Await(_FormationService.SaveTimeoutSeconds, done, function()
             return not self._T.ended and (current == nil or current())
         end) and not self._T.ended
     end
@@ -161,7 +161,7 @@ script FormationHandoff extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean IsLockedForUser(string forUserId)
-        -- The compatibility query uses the same profile authority even after its entity has departed.
+        -- Use the same profile authority even after its entity has departed.
         local player = _MatchRuntime:User(forUserId)
         local profile = isvalid(player) and player.PlayerComponent.ProfileCode or self._T.profileOf[forUserId]
         return profile ~= nil and self:IsLocked(profile)
@@ -397,7 +397,7 @@ script FormationHandoff extends Logic
             return self:Current(ticket, record) and _FormationService:ProfileOwnedBy(forUserId, ticket.profile)
         end
         local snapshot = self:WithOpening(record, function()
-            local seal = _PlayerSkillLoadout:SealWithRuntime(forUserId, ticket.profile, _FormationService.SaveTimeoutSeconds, valid, _MatchRuntime)
+            local seal = _PlayerSkillLoadout:SealEntry(forUserId, ticket.profile, _FormationService.SaveTimeoutSeconds, valid)
             if seal.failure ~= nil then return seal end
             local levels = self:ReadLevelSnapshot(ticket, record)
             if levels == nil then return { failure = "MONSTER_LEVELS_READ_FAILED" } end

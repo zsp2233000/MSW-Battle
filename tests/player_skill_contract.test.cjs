@@ -243,7 +243,7 @@ test('personal loadouts wire per-side replicated bars and read-only TestBattle e
   assert.match(readConfirmed, /self:ReadStorageSlots\(/);
   assert.doesNotMatch(readStorage + readConfirmed, /:Save\(|:Swap\(|:Write\(|SetAsync|SetAndWait|BatchSet/);
   assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_PlayerSkillLoadout:SealEntry\(/);
-  assert.match(body(loadout,'SealWithRuntime'), /self:ReadConfirmed[^]*self:ValidatedLoadoutRaw\(slots\)/);
+  assert.match(body(loadout,'SealEntry'), /self:ReadConfirmed[^]*self:ValidatedLoadoutRaw\(slots\)/);
   assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /_PlayerSkillLoadout:DecodeSeal\(data\.skillLoadout\)/);
   assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /caster:BindSide\(/);
 });

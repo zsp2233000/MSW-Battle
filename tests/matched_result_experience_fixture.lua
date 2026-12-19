@@ -106,7 +106,7 @@ local ok, detail = pcall(function()
             assert(await(function()
                 for _, p in ipairs(participants) do
                     local user = _UserService:GetUserEntityByUserId(p.id)
-                    if not isvalid(user) or user.CurrentMapName ~= "formationlobby" or _MatchFlow:IsFormationLocked(p.id) then return false end
+                    if not isvalid(user) or user.CurrentMapName ~= "formationlobby" or _FormationHandoff:IsLockedForUser(p.id) then return false end
                 end
                 return true
             end, 3000), "participants returned unlocked")

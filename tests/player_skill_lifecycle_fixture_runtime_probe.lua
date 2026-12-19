@@ -23,7 +23,7 @@ end
 local function id(user) return user.PlayerComponent.UserId end
 
 local function unlocked(user)
-    return not _MatchFlow:IsFormationLocked(id(user)) and not _FormationHandoff:IsLockedForUser(id(user))
+    return not _FormationHandoff:IsLockedForUser(id(user))
 end
 
 local function run()

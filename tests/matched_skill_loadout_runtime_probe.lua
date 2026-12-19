@@ -60,7 +60,7 @@ local ok, detail = pcall(function()
                 _TeleportService:TeleportToMapPosition(user, Vector3(0, 0, 0), "formationlobby")
             end
             assert(await(function() return user.CurrentMapName == "formationlobby" end, 100), "lobby map for " .. profile)
-            assert(not _MatchFlow:IsFormationLocked(id), "idle lobby required for " .. profile)
+            assert(not _FormationHandoff:IsLockedForUser(id), "idle lobby required for " .. profile)
             local storage = _DataStorageService:GetUserDataStorage(profile)
             local code, transfer = storage:GetAndWait(_FormationHandoff.StorageKey)
             assert(code == 0 or code == 1000002, "backup transfer read")
@@ -91,22 +91,22 @@ local ok, detail = pcall(function()
             _PlayerSkillLoadout._T.profileOperations[profile] = { busy = true, saves = {}, watchers = {} }
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.3)
             _PlayerSkillLoadout._T.profileOperations[profile] = prevOperation
-            assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "busy profile blocked server queue")
+            assert(not _FormationHandoff:IsLockedForUser(realPlayer.id), "busy profile blocked server queue")
 
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, "CORRUPT_SKILL_DATA") == 0)
             _MatchFlow:QueueForUser(realPlayer.id); wait(0.8)
-            assert(not _MatchFlow:IsFormationLocked(realPlayer.id), "corrupt skill save blocked Reserve")
+            assert(not _FormationHandoff:IsLockedForUser(realPlayer.id), "corrupt skill save blocked Reserve")
 
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
-            assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
             _MatchFlow:CancelForUser(realPlayer.id)
-            assert(await(function() return not _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return not _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
 
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_point_stun", "", "skill_field_damage", "skill_point_knockback" })) == 0)
             assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_field_damage", "skill_point_damage", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
-            assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
             -- Mutate storage after queueing to prove normal admission never re-reads newer preferences.
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(peerPlayer.id)
@@ -120,7 +120,7 @@ local ok, detail = pcall(function()
                     for _, p in ipairs(participants) do
                         local u = _UserService:GetUserEntityByUserId(p.id)
                         if not isvalid(u) then return false end
-                        if _MatchFlow:IsFormationLocked(p.id) then
+                        if _FormationHandoff:IsLockedForUser(p.id) then
                             if u.CurrentMapName == "formationlobby" and ticks % 10 == 0 then _MatchFlow:ReturnForUser(p.id) end
                             return false
                         end
@@ -137,7 +137,7 @@ local ok, detail = pcall(function()
             assert(realPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "", "", "", "" })) == 0)
             assert(peerPlayer.storage:SetAndWait(SKILL_KEY, _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "", "", "" })) == 0)
             _MatchFlow:QueueForUser(realPlayer.id)
-            assert(await(function() return _MatchFlow:IsFormationLocked(realPlayer.id) end, 100))
+            assert(await(function() return _FormationHandoff:IsLockedForUser(realPlayer.id) end, 100))
             _MatchFlow:QueueForUser(peerPlayer.id)
             assert(await(function() return #_UserService.UserEntities.Values == 0 end, 300), "round 2 admission")
             log("[VRF][MatchedSkillLoadoutProbe] INSTANCE_READY round=2")

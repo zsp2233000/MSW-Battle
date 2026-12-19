@@ -32,7 +32,7 @@ local function fixture()
         ActiveFormation = function(_, userId) return { profile = userId, units = {{ monsterId = "tank" }}, slotId = 1, count = 1, revision = 1 } end,
         ExportConfirmed = function() return { coordinateSchema = 2, confirmedRaw = "", saved = "{}", editSlot = 1 } end,
         ImportConfirmed = function() return true end }
-    _PlayerSkillLoadout = { IsBusyForUser = function() return false end, SealWithRuntime = function() return { bytes = ",,,", current = function() return true end } end }
+    _PlayerSkillLoadout = { IsBusyForUser = function() return false end, SealEntry = function() return { bytes = ",,,", current = function() return true end } end }
     _MonsterLevelStorage = { Read = function(_, _, complete) complete("OK", { monsters = { tank = { level = 3 } } }) end }
     _FormationStorage = documentFixture { Read = function(_, profile, key, complete) complete(0, key, h.raw[profile]) end,
         Write = function(_, profile, _, expected, nextRaw, complete)
@@ -109,7 +109,7 @@ do
     local expiration = h.timers[1]
     assert(expiration.at == 11000 and old.req.live())
     flow:CancelForUser("a")
-    assert(expiration.cancelled and not old.req.live() and not flow:IsFormationLocked("a"))
+    assert(expiration.cancelled and not old.req.live() and not _FormationHandoff:IsLockedForUser("a"))
     local fresh = h:enqueue()
     assert(flow:TicketIdForUser("a") ~= oldId and fresh.req.live())
     old.deliver("MATCHED", "")
@@ -160,7 +160,7 @@ do
         return true
     end
     flow:CancelForUser("a")
-    assert(guardJob.cancelled and flow:StateForUser("a") == "TRANSFER" and flow:IsFormationLocked("a"))
+    assert(guardJob.cancelled and flow:StateForUser("a") == "TRANSFER" and _FormationHandoff:IsLockedForUser("a"))
     assert(h.writes[#h.writes].matchKey == "match" and h.writes[#h.writes].state == "TRANSFER")
     assert(h.readyCalls == 1 and h.timers[2].at == h.now + 1000)
     h:fire(h.timers[2])
@@ -182,7 +182,7 @@ do
     assert(h.moves == 2)
     local later = h.timers[3]
     flow:ReturnForUser("a")
-    assert(later.cancelled and flow:StateForUser("a") == "IDLE" and not flow:IsFormationLocked("a"))
+    assert(later.cancelled and flow:StateForUser("a") == "IDLE" and not _FormationHandoff:IsLockedForUser("a"))
     h:fire(later)
     assert(h.moves == 2 and h.land[2].kind == "RESTORE" and h.land[2].origin == "zuoying")
     print("[VRF][MatchFlowLocal] guard admission, failed move and Stop Entry PASS")

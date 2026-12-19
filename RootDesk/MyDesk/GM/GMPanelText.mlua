@@ -10,7 +10,7 @@ script GMPanelText extends Logic
         end
         local message = self:Base(state)
         if status == "STORAGE_ERROR" or status == "AUDIT_FAILED" or status == "AUDIT_INCOMPLETE" or status == "BUSY" then
-            message = message .. "（" .. self:Reason(state.errorCode) .. "）"
+            message = message .. "（" .. self:Reason(state) .. "）"
         end
         return { message = message, status = status }
     end
@@ -83,10 +83,10 @@ script GMPanelText extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string Reason(any code)
+    method string Reason(table state)
         -- Name the two storage failures a GM can act on; show any other code verbatim.
-        if code == "TIMEOUT" then return "逾時" end
-        if code == "CREDIT" then return "Credit 不足" end
-        return tostring(code)
+        if state.errorReason == "TIMEOUT" then return "逾時" end
+        if state.errorReason == "CREDIT" then return "Credit 不足" end
+        return tostring(state.diagnosticCode)
     end
 end

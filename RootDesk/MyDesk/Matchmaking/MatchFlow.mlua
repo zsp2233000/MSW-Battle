@@ -304,12 +304,6 @@ script MatchFlow extends Logic
         self:QueueForUser(senderUserId)
     end
 
-    @ExecSpace("ServerOnly")
-    method boolean IsFormationLocked(string userId)
-        -- Preserve the caller API while all lock authority lives in FormationHandoff.
-        return _FormationHandoff:IsLockedForUser(userId)
-    end
-
 
 
 
