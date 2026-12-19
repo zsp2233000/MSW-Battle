@@ -151,7 +151,7 @@ script PlayerSkillLoadout extends Logic
     @ExecSpace("ServerOnly")
     method table SealEntry(string userId, string profile, number timeout, any stillValid)
         -- Seal confirmed slots with the room clock for standalone test admission.
-        return self:SealWithRuntime(userId, profile, timeout, stillValid, _MatchRuntime:Current())
+        return self:SealWithRuntime(userId, profile, timeout, stillValid, _MatchRuntime)
     end
 
     @ExecSpace("ServerOnly")
@@ -234,6 +234,24 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method table BuildLibraryDefinitions(table library)
+        -- Convert server skill catalog records into structured client definition entries.
+        local definitions = {}
+        if type(library) ~= "table" then return definitions end
+        for _, skill in ipairs(library) do
+            table.insert(definitions, {
+                id = skill.SkillId,
+                name = skill.DisplayName,
+                icon = skill.IconRUID,
+                damage = skill.Damage,
+                cooldown = skill.CooldownSeconds,
+                uses = skill.UsesPerMatch,
+            })
+        end
+        return definitions
+    end
+
+    @ExecSpace("ServerOnly")
     method void LoadFor(table operation, table library, any complete)
         -- A stale or failed read cannot resolve a write that can still commit inside its confirmation window.
         local profile = operation.profile
@@ -241,7 +259,7 @@ script PlayerSkillLoadout extends Logic
         for _, skill in ipairs(library) do
             eligible[skill.SkillId] = true
         end
-        local definitions = _SkillWireCodec:BuildLibraryDefinitions(library)
+        local definitions = self:BuildLibraryDefinitions(library)
         self:ReadStorageSlots(profile, function(slots, missing, raw, errMessage)
             if slots == nil then
                 complete(nil, errMessage)

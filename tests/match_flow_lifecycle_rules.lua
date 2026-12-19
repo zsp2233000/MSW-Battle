@@ -193,24 +193,34 @@ do
     local flow, h = fixture()
     h:enqueue()
     local ticket = root:OpenForUser("a")
-    local matching = { key = "commit", home = "a", away = "b" }
-    assert(root:BeginSave("a", ticket, nil) and root:Seal("a", ticket, nil))
+    local matching = { key = "commit", home = "a", away = "b", homeAttempt = ticket.data.requestId, homeOrigin = "zuoying", awayOrigin = "gushan" }
+    local function eligible() return true end
     h.fault = function() return 1000004, true end
-    assert(not root:Commit("a", ticket, matching, 900) and not root:CanCancel(ticket))
-    assert(root:Commit("a", ticket, matching, 900) and ticket.data.state == "TRANSFER")
+    local final = root:FinalizeMatch("a", ticket, {
+        resolve = function() return matching end, eligible = eligible, lifetime = 900,
+        exclusive = function(write) return write() end,
+    })
+    assert(final == "HANDOFF_SAVE_FAILED" and not root:CanCancel(ticket))
+    assert(root:ResumeTransfer("a", ticket, matching, 900) and ticket.data.state == "TRANSFER")
     h.fault = function() return 1000004, false end
-    assert(not root:MarkWarp("a", ticket))
+    local function duplicateWarp() error("an uncertain or recovered marker must not dispatch") end
+    assert(not root:DispatchWarp("a", ticket, duplicateWarp).issued)
     local pending = h.writes[#h.writes]
-    assert(not root:MarkWarp("a", ticket) and ticket.data.warpIssued)
+    local repeated = root:DispatchWarp("a", ticket, duplicateWarp)
+    assert(not repeated.issued and repeated.previous and ticket.data.warpIssued)
     assert(h.writes[#h.writes].state == pending.state and h.writes[#h.writes].warpIssued)
-    assert(root:Admit("a", ticket))
+    assert(root:EnterMatch("a", ticket, eligible, function() return true end) == "ROOM_MOVE_OK")
     h.fault = function() return 1000004, true end
-    assert(not root:BeginReturn("a", ticket))
+    assert(not root:ReturnToLobby("a", ticket, function() error("unconfirmed return must not move") end).stored)
     local written = #h.writes
-    assert(root:BeginReturn("a", ticket) and #h.writes == written, "already-confirmed return does not write again")
+    assert(root:ReturnToLobby("a", ticket, nil).stored and #h.writes == written, "already-confirmed return does not write again")
     h.fault = function() return 1000004, true end
-    assert(not root:Close("a", ticket, "RETURNED") and root:IsLocked("a"))
-    assert(root:Close("a", ticket, "RETURNED") and not root:IsLocked("a"))
+    local imports = 0
+    _FormationService.ImportConfirmed = function() imports = imports + 1; return true end
+    assert(root:FinishReturn("a", ticket) == nil and root:IsLocked("a") and imports == 1)
+    local landing = root:FinishReturn("a", ticket)
+    assert(landing and landing.origin == "zuoying" and landing.matchKey == "commit" and not root:IsLocked("a") and imports == 1,
+        "terminal reconciliation restores landing metadata and does not reimport the formation")
     assert(ticket.data.transfer == nil and ticket.data.entryFailed == nil and ticket.data.state == "RETURNED")
     print("[VRF][HandoffLocal] automatic reconciliation, one-shot warp and confirmed unlock PASS")
 end

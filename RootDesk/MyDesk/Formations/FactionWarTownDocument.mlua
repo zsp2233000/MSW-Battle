@@ -181,6 +181,7 @@ script FactionWarTownDocument extends Logic
         return towns
     end
 
+    @ExecSpace("ServerOnly")
     method string StorageOwner()
         -- Address the world-wide document through the shared storage seam.
         return _FormationStorage:GlobalOwner(self.TownStorageName)

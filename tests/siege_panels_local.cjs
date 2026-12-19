@@ -16,7 +16,7 @@ process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()
 Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
 Vector2 = function(x, y) return { x = x, y = y } end
-${['FormationMapLayout', 'FactionWarTownDocument', 'FactionWarMap', 'FactionWarTeam', 'FactionWarUI'].map(name => load(name)).concat(load('MatchFlowState', 'Matchmaking')).join('\n')}
+${['FormationMapLayout', 'FactionWarTownDocument', 'FactionWarMap', 'FactionWarTeam', 'FactionWarUI', 'FormationLobby'].map(name => load(name)).concat(load('MatchFlowState', 'Matchmaking')).join('\n')}
 do\n${read('siege_panels_rules.lua')}\nend
 end, debug.traceback)
 if not ok then io.stderr:write(failure, "\\n"); os.exit(1) end\n`);

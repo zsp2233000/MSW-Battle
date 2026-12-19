@@ -35,23 +35,30 @@ local ok, failure = pcall(function()
     ticket = handoff:OpenForUser(userId)
     local id = _UtilLogic:NewGuid()
     assert(handoff:Reserve(userId, ticket, { attempt = id, requestId = _UtilLogic:NewGuid(), source = _WorldInstanceService.WorldInstanceId, adapter = "local" }))
-    assert(handoff:BeginSave(userId, ticket, nil) and handoff:Seal(userId, ticket, nil))
-    local pairing = { key = "phase-probe-" .. id, home = player.PlayerComponent.ProfileCode, away = "phase-probe-peer" }
+    local pairing = { key = "phase-probe-" .. id, home = player.PlayerComponent.ProfileCode,
+        away = "phase-probe-peer", homeAttempt = ticket.data.requestId }
+    local function eligible() return true end
     _StorageFaults:ConfigureMakerFaults(0, 1, 0)
-    assert(not handoff:Commit(userId, ticket, pairing, 900) and not handoff:CanCancel(ticket), "uncertain commit still owns the pairing")
+    local final = handoff:FinalizeMatch(userId, ticket, {
+        resolve = function() return pairing end, eligible = eligible, lifetime = 900,
+        exclusive = function(write) return write() end,
+    })
+    assert(final == "HANDOFF_SAVE_FAILED" and not handoff:CanCancel(ticket), "uncertain commit still owns the pairing")
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
-    assert(handoff:Commit(userId, ticket, pairing, 900) and ticket.data.state == "TRANSFER", "commit automatically reconciles its exact pending bytes")
-    assert(handoff:MarkWarp(userId, ticket) and not handoff:MarkWarp(userId, ticket), "only one marker can authorize warp")
-    assert(handoff:Admit(userId, ticket) and handoff:WithdrawAdmission(userId, ticket), "admission and failed move transition")
-    assert(handoff:BeginReturn(userId, ticket) and handoff:BeginReturn(userId, ticket))
-    assert(handoff:Close(userId, ticket, "RETURNED") and not handoff:IsLockedForUser(userId), "only confirmed close unlocks")
+    assert(handoff:ResumeTransfer(userId, ticket, pairing, 900) and ticket.data.state == "TRANSFER", "retry reconciles exact pending bytes")
+    assert(handoff:DispatchWarp(userId, ticket, function() return 0 end).issued
+        and not handoff:DispatchWarp(userId, ticket, function() error("only one warp allowed") end).issued)
+    assert(handoff:EnterMatch(userId, ticket, eligible, function() return false end) == "ROOM_MOVE_FAILED"
+        and ticket.data.state == "TRANSFER", "admission and failed move transition")
+    assert(handoff:ReturnToLobby(userId, ticket, nil).stored and handoff:ReturnToLobby(userId, ticket, nil).stored)
+    assert(handoff:FinishReturn(userId, ticket) and not handoff:IsLockedForUser(userId), "only confirmed close unlocks")
     log("[VRF][MatchPhaseProbe] HANDOFF PASS commit retry, one-shot warp, admission and terminal close")
 end)
 if not ok then
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     if ticket ~= nil and ticket.data ~= nil then
-        if handoff:CanCancel(ticket) then handoff:Close(userId, ticket, "CANCELLED")
-        elseif handoff:BeginReturn(userId, ticket) then handoff:Close(userId, ticket, "RETURNED") end
+        if handoff:CanCancel(ticket) then handoff:CancelEntry(userId, ticket)
+        elseif handoff:ReturnToLobby(userId, ticket, nil).stored then handoff:FinishReturn(userId, ticket) end
     end
     log_error("[VRF][MatchPhaseProbe] FAIL " .. tostring(failure))
 end

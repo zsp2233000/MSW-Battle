@@ -22,7 +22,7 @@ script StorageFaults extends Logic
             elseif operation == "GUARDED" and self:Consume("writeFailures") then
                 complete(self:FailureCode(), false)
             elseif operation == "WRITE" then
-                self:Dispatch(key, send, complete)
+                self:DispatchWrite(key, send, complete)
             else
                 send(complete)
             end
@@ -112,7 +112,7 @@ script StorageFaults extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void Dispatch(string key, any perform, any complete)
+    method void DispatchWrite(string key, any perform, any complete)
         -- Delay or drop only formation acknowledgements, never unrelated documents.
         if self._T.saveResponse ~= nil and key == self._T.saveKey then
             local mode = self._T.saveResponse or ""

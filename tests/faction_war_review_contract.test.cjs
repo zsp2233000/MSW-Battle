@@ -93,8 +93,8 @@ test('S7: shared rules are written once', () => {
   assert.doesNotMatch(audit, /_StorageFaults|_NativeDocumentStorage|_DocumentCodes|_DataStorageService|:(?:GetAndWait|BatchGetAndWait|TransactSetAndWait|UpdateAsync)\(/);
   assert.match(body(audit, 'AppendAudit'), /_FormationStorage:CommitBatch[^]*if uncertain then[^]*uncertainAudit/);
   assert.match(body(faults, 'Wrap'), /operation == "ATOMIC" and self:Consume\("auditFailures"\) then[^]*complete\(_DocumentCodes.Timeout, false\)/);
-  assert.match(body(faults, 'Dispatch'), /self:MakerWriteFault\(\)/);
-  assert.match(body(faults, 'Wrap'), /operation == "WRITE"[^]*self:Dispatch/);
+  assert.match(body(faults, 'DispatchWrite'), /self:MakerWriteFault\(\)/);
+  assert.match(body(faults, 'Wrap'), /operation == "WRITE"[^]*self:DispatchWrite/);
   for (const name of ['Write', 'Swap']) {
     assert.match(body(guard, name), /self:Backend\(\):Dispatch\("WRITE"/, `${name} takes its fault from the shared helper`);
     assert.doesNotMatch(body(guard, name), /_T\.writeDelay|_T\.writeFailures/, `${name} no longer copies the injection block`);
@@ -113,7 +113,7 @@ test('C3: Vacate tries again a bounded number of times for the passing ticket st
   assert.match(text, /property number VacateRetrySeconds = /);
   const vacate = body(text, 'Vacate');
   assert.match(vacate, /for attempt = 1, self\.VacateAttempts do/, 'the number of tries is bounded');
-  assert.match(vacate, /_MatchRuntime:Current\(\):Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
+  assert.match(vacate, /_MatchRuntime:Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
   assert.match(vacate, /phase\.handoff\.data ~= nil and not phase\.cancelling and not playerFlow\.busy/, 'a cancellation is only started when nothing else owns the ticket');
   assert.doesNotMatch(vacate, /phase\.handoff\.data == nil or not/, 'a ticket without data is no longer a permanent refusal');
   assert.match(vacate, /vacate gave up/, 'giving up is logged');

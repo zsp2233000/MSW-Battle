@@ -22,7 +22,11 @@ local ok, detail = pcall(function()
         return ticket
     end
     local function close(ticket, terminal)
-        assert(_FormationHandoff:Close(userId, ticket, terminal), 'cleanup confirmed')
+        if terminal == 'CANCELLED' then
+            assert(_FormationHandoff:CancelEntry(userId, ticket), 'cancellation confirmed')
+        else
+            assert(_FormationHandoff:FinishReturn(userId, ticket) ~= nil, 'restoration and cleanup confirmed')
+        end
         assert(not _FormationHandoff:IsLockedForUser(userId), 'confirmed terminal record releases the lock')
     end
 
@@ -32,53 +36,65 @@ local ok, detail = pcall(function()
     assert(_FormationHandoff:Renew(userId, queued, renewed), 'renew the same frozen attempt')
     assert(queued.data.state == 'QUEUED' and queued.data.requestId == renewed and queued.data.attempt == queued.id, 'renewal changes only the queue request')
     assert(_FormationHandoff:Roster(queued.id)[1].x == frozen, 'renewal keeps the queue-time roster')
-    assert(not _FormationHandoff:Close(userId, queued, 'RETURNED'), 'a queue cannot be closed as returned')
+    assert(_FormationHandoff:FinishReturn(userId, queued) == nil, 'a queue cannot be closed as returned')
     close(queued, 'CANCELLED')
     log('[VRF][HandoffLifecycle] PASS renewal retains the fixed roster and confirmed cancellation unlocks')
 
     local committing = reserve()
     local matched = { key = 'local-lifecycle', home = profile, away = 'hf2602', homeAttempt = committing.data.requestId, awayAttempt = 'peer', homeSource = committing.data.source, awaySource = 'other', differentSources = false }
-    assert(_FormationHandoff:BeginSave(userId, committing, function() return true end), 'commit follows the matched save mark')
-    assert(_FormationHandoff:Seal(userId, committing, function() return true end), 'commit follows seal')
     _FormationService.SaveTimeoutSeconds = 1
     _StorageFaults:ConfigureMakerFaults(0, 0, 2.5)
     local barrierSeen = false
-    _TimerService:SetTimerOnce(function()
-        -- A caller snapshot may lag across script calls; the authoritative cancellation policy must already be closed.
-        barrierSeen = not _FormationHandoff:CanCancel(committing)
-    end, 0.1)
-    assert(not _FormationHandoff:Commit(userId, committing, matched, 900), 'a timed-out commit stays unconfirmed')
+    local final = _FormationHandoff:FinalizeMatch(userId, committing, {
+        resolve = function() return matched end, eligible = function() return true end, lifetime = 900,
+        exclusive = function(write)
+            -- Time this observation from commit, not from the earlier seal/read waits.
+            _TimerService:SetTimerOnce(function()
+                barrierSeen = not _FormationHandoff:CanCancel(committing)
+            end, 0.1)
+            return write()
+        end,
+    })
+    assert(final == 'HANDOFF_SAVE_FAILED', 'a timed-out commit stays unconfirmed')
     assert(barrierSeen, 'the commit intent cannot be cancelled before its acknowledgement')
     assert(committing.data.state == 'COMMITTING' and _FormationHandoff:IsLockedForUser(userId), 'the commit boundary remains locked')
-    assert(not _FormationHandoff:Close(userId, committing, 'CANCELLED'), 'an unconfirmed commit cannot return to a cancellable queue')
+    assert(not _FormationHandoff:CancelEntry(userId, committing), 'an unconfirmed commit cannot return to a cancellable queue')
     assert(not _FormationHandoff:Reconcile(userId, committing), 'old bytes do not accept the commit')
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     _FormationService.SaveTimeoutSeconds = previousTimeout
     wait(3)
-    assert(_FormationHandoff:Reconcile(userId, committing), 'late durable bytes are accepted before another commit')
-    if committing.data.state ~= 'TRANSFER' then
-        assert(_FormationHandoff:Commit(userId, committing, matched, 900), 'reconciled commit completes the handoff')
-    end
+    assert(_FormationHandoff:ResumeTransfer(userId, committing, matched, 900), 'late durable bytes are reconciled before transfer')
     assert(committing.data.state == 'TRANSFER' and committing.data.matchKey == matched.key and committing.data.warpIssued ~= true, 'commit reaches transfer without issuing warp')
     assert(_FormationHandoff:Roster(committing.id)[1].x == frozen, 'commit keeps the queue-time roster')
     log('[VRF][HandoffLifecycle] PASS failed commit retries without cancellation or movement')
 
     _StorageFaults:ConfigureMakerFaults(0, 1, 0)
-    assert(not _FormationHandoff:Admit(userId, committing), 'unconfirmed admission does not authorize movement')
+    local function eligible() return true end
+    assert(_FormationHandoff:EnterMatch(userId, committing, eligible, function()
+        error('unconfirmed admission must not move')
+    end) == 'ADMISSION_SAVE_FAILED')
     assert(committing.data.state == 'TRANSFER' and _FormationHandoff:IsLockedForUser(userId), 'failed admission retains transfer')
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
-    assert(_FormationHandoff:Admit(userId, committing), 'admission retry confirms the room')
-    assert(committing.data.state == 'IN_ROOM', 'admission records the room without moving the player')
-    assert(_FormationHandoff:WithdrawAdmission(userId, committing), 'an explicit failed move returns to transfer')
-    assert(committing.data.state == 'TRANSFER', 'withdrawal is the only path back from the room')
-    assert(_FormationHandoff:Admit(userId, committing), 'room entry can be recorded again')
+    assert(_FormationHandoff:EnterMatch(userId, committing, eligible, function()
+        assert(committing.data.state == 'IN_ROOM', 'admission records the room before the move')
+        return false
+    end) == 'ROOM_MOVE_FAILED')
+    assert(committing.data.state == 'TRANSFER', 'a failed move returns to transfer')
+    assert(_FormationHandoff:EnterMatch(userId, committing, eligible, function() return true end) == 'ROOM_MOVE_OK')
+    assert(committing.data.state == 'IN_ROOM', 'a move receipt retains the room')
     log('[VRF][HandoffLifecycle] PASS admission failure and withdrawal stay inside the handoff')
 
     _StorageFaults:ConfigureMakerFaults(0, 1, 0)
-    assert(not _FormationHandoff:BeginReturn(userId, committing), 'an unconfirmed return cannot leave the room')
+    assert(not _FormationHandoff:ReturnToLobby(userId, committing, function()
+        error('an unconfirmed return must not move')
+    end).stored, 'an unconfirmed return cannot leave the room')
     assert(committing.data.state == 'IN_ROOM', 'explicit return failure keeps the last confirmed room')
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
-    assert(_FormationHandoff:BeginReturn(userId, committing), 'return retry is confirmed before movement')
+    local returned = _FormationHandoff:ReturnToLobby(userId, committing, function()
+        assert(committing.data.state == 'RETURNING', 'return retry is confirmed before movement')
+        return true
+    end)
+    assert(returned.stored and returned.moved, 'confirmed return may move')
     assert(committing.data.state == 'RETURNING', 'return owns the next lifecycle step')
     close(committing, 'RETURNED')
     log('[VRF][HandoffLifecycle] PASS return failure retains the room and a confirmed return can close')
@@ -90,7 +106,7 @@ local ok, detail = pcall(function()
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     _FormationService.SaveTimeoutSeconds = previousTimeout
     local current = _FormationHandoff:Read(profile)
-    assert(current ~= nil and _FormationHandoff:Close(userId, current, 'CANCELLED'), 'the late queue write is reconciled by cancellation')
+    assert(current ~= nil and _FormationHandoff:CancelEntry(userId, current), 'the late queue write is reconciled by cancellation')
     local newer = reserve()
     assert(not _FormationHandoff:FailQueue(userId, old), 'an old handle cannot change the new ticket')
     wait(3)

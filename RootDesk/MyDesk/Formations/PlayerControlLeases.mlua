@@ -71,15 +71,7 @@ script PlayerControlLeases extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
-        -- Transfer map leases and enforce all remaining spectator claims.
-        local player = _UserService.LocalPlayer
-        if not isvalid(player) then player = nil end
-        -- Acquire the destination before releasing the source when changing maps.
-        local map = isvalid(player) and player.CurrentMapName or ""
-        if map == "formationlobby" then self:Hold("LOBBY_MAP", player, true, true) end
-        if map == "formationsim" then self:Hold("EDITOR_MAP", player, true, false) end
-        if map ~= "formationlobby" then self:Release("LOBBY_MAP") end
-        if map ~= "formationsim" then self:Release("EDITOR_MAP") end
+        -- Reapply live claims if the engine changes controller or visibility during a transition.
         for entity, state in pairs(self._T.players or {}) do self:Apply(entity, state) end
     end
 

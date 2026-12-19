@@ -37,9 +37,21 @@ script FormationLobby extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void SyncMapControl(Entity player)
+        -- The formation screens decide their map policy; the lease module only combines claims.
+        -- Acquire the destination before releasing the source when changing maps.
+        local map = isvalid(player) and player.CurrentMapName or ""
+        if map == "formationlobby" then _PlayerControlLeases:Hold("LOBBY_MAP", player, true, true) end
+        if map == "formationsim" then _PlayerControlLeases:Hold("EDITOR_MAP", player, true, false) end
+        if map ~= "formationlobby" then _PlayerControlLeases:Release("LOBBY_MAP") end
+        if map ~= "formationsim" then _PlayerControlLeases:Release("EDITOR_MAP") end
+    end
+
+    @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
         -- Follow actual map transitions without polling storage or resetting confirmed content.
         local player = _UserService.LocalPlayer
+        self:SyncMapControl(player)
         if not isvalid(player) or not isvalid(self.root) then return end
         local matchLocked = not _MatchFlowInput:AllowsFormationActions()
         if matchLocked then self._T.editWhenSelected = 0 end
@@ -409,7 +421,9 @@ script FormationLobby extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
-        -- Release authored button subscriptions at world session shutdown.
+        -- Release formation map claims and authored subscriptions at world shutdown.
+        _PlayerControlLeases:Release("LOBBY_MAP")
+        _PlayerControlLeases:Release("EDITOR_MAP")
         _OverlayCoordinator:Close(_OverlayCoordinator.TownLobbyLayer)
         _OverlayCoordinator:Close(_OverlayCoordinator.FormationLayer)
         for _, binding in ipairs(self._T.bindings or {}) do

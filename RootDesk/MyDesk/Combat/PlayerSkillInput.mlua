@@ -152,6 +152,7 @@ script PlayerSkillInput extends Logic
     method any ReadBattle(any session)
         -- Resolve the battlefield's caster and ask it for one local input frame.
         if not isvalid(session) or not isvalid(session.Entity) then return nil end
+        ---@type PlayerSkillCaster
         local caster = session.Entity:GetComponent("script.PlayerSkillCaster")
         if not isvalid(caster) then return nil end
         return caster:InputSnapshot(session:SkillSideForPlayer(_UserService.LocalPlayer))

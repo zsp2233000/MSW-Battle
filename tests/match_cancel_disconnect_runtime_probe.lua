@@ -15,7 +15,7 @@ local ok, detail = pcall(function()
     assert(_MatchFlow:Player(id) == nil, 'departed participant is unavailable')
     -- Finish the isolated fixture only after a confirmed retry at the same cancellation boundary.
     assert(_MatchFlow:CancelMatching(profile), 'cleanup cancellation confirmed')
-    assert(_FormationHandoff:Close(id, ticket, 'CANCELLED'), 'cleanup tombstone confirmed')
+    assert(_FormationHandoff:CancelEntry(id, ticket), 'cleanup tombstone confirmed')
     log('[VRF][Cancel52Disconnect] PASS failed cancellation preserves durable queue; confirmed cleanup')
 end)
 _MatchFaults:ConfigureCancel(0, 0)

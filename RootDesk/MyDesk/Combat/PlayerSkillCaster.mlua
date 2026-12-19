@@ -182,6 +182,7 @@ script PlayerSkillCaster extends Component
         if snapshot == nil then return nil end
         local key = self:SkillRequestKey()
         if key == "" then return nil end
+        ---@type BattleView
         local view = self.Entity:GetComponent("script.BattleView")
         local sign = isvalid(view) and view:GetViewerSign() or 1
         snapshot.caster = self

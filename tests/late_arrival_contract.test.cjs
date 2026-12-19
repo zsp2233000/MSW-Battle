@@ -9,7 +9,7 @@ const battle = () => source('RootDesk/MyDesk/Combat/BattleSession.mlua');
 
 test('#121: a side that arrives after the fight began is let in, unless it stopped the entry or the room is gone', () => {
   const recover = body(flow(), 'RecoverAdmission');
-  assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), _MatchRuntime:Current\(\):Now\(\)\) and not self:LateEntryOpen\(userId, phase\)/,
+  assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), _MatchRuntime:Now\(\)\) and not self:LateEntryOpen\(userId, phase\)/,
     'an expired entry time or a failed move must not stop the walk-in while the room lives');
   const open = body(flow(), 'LateEntryOpen');
   assert.match(open, /phase\.entryFailed == true then return false/, 'Stop Entry is final');

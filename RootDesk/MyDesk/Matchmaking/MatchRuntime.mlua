@@ -9,12 +9,6 @@ script MatchRuntime extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method any Current()
-        -- Native room services are the default until a simulation supplies its own adapter.
-        return self._T.adapter or self
-    end
-
-    @ExecSpace("ServerOnly")
     method boolean Await(any runtime, number timeout, any done, any current)
         -- Bound retries even on a simulated clock that does not advance wall time.
         local remaining = math.max(1, math.min(10, timeout))
@@ -29,60 +23,80 @@ script MatchRuntime extends Logic
     @ExecSpace("ServerOnly")
     method number Now()
         -- Match deadlines and stored timestamps use UTC milliseconds.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.Now ~= nil then return adapter:Now() end
         return DateTime.UtcNow.Elapsed
     end
 
     @ExecSpace("ServerOnly")
     method void Pause(number seconds)
         -- Yield to the room while an in-flight operation settles.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.Pause ~= nil then adapter:Pause(seconds) return end
         wait(seconds)
     end
 
     @ExecSpace("ServerOnly")
     method integer After(number seconds, any callback)
         -- Schedule in the coordinator's own room context.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.After ~= nil then return adapter:After(seconds, callback) end
         return _TimerService:SetTimerOnce(callback, seconds)
     end
 
     @ExecSpace("ServerOnly")
     method void CancelTimer(integer timerId)
         -- The coordinator owns the life of every timer it schedules.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.CancelTimer ~= nil then adapter:CancelTimer(timerId) return end
         _TimerService:ClearTimer(timerId)
     end
 
     @ExecSpace("ServerOnly")
     method string RoomKey()
         -- Reports and admission use the same room identity.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.RoomKey ~= nil then return adapter:RoomKey() end
         return _RoomService.RoomKey
     end
 
     @ExecSpace("ServerOnly")
     method boolean IsInstanceRoom()
         -- Only the match room can admit a battle; the static room owns matchmaking.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.IsInstanceRoom ~= nil then return adapter:IsInstanceRoom() end
         return _RoomService:IsInstanceRoom()
     end
 
     @ExecSpace("ServerOnly")
     method string WorldId()
         -- The source instance is part of the durable ticket and the client sequence key.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.WorldId ~= nil then return adapter:WorldId() end
         return _WorldInstanceService.WorldInstanceId
     end
 
     @ExecSpace("ServerOnly")
     method any User(string userId)
         -- A retained disconnected entity is filtered by MatchFlow, not by this adapter.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.User ~= nil then return adapter:User(userId) end
         return _UserService:GetUserEntityByUserId(userId)
     end
 
     @ExecSpace("ServerOnly")
     method table Users()
         -- Expose the engine's list as a plain table to the coordinator.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.Users ~= nil then return adapter:Users() end
         return _UserService.UserEntities.Values
     end
 
     @ExecSpace("ServerOnly")
     method any MatchMap()
         -- Non-match rooms (including GM rooms) have no match map.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.MatchMap ~= nil then return adapter:MatchMap() end
         local map = _EntityService:GetEntityByPath("/maps/matchprobe")
         return isvalid(map) and map or nil
     end
@@ -90,12 +104,16 @@ script MatchRuntime extends Logic
     @ExecSpace("ServerOnly")
     method any CreateMatchRoom(string matchKey)
         -- Room creation is separate from the native move behind MatchTransfer.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.CreateMatchRoom ~= nil then return adapter:CreateMatchRoom(matchKey) end
         return _RoomService:CreateInstanceRoom(matchKey, { "matchprobe" }, 120)
     end
 
     @ExecSpace("ServerOnly")
     method void SendReady(string matchKey, string destination, any complete)
         -- Deliver only a hint; the destination still validates durable authority.
+        local adapter = self._T.adapter
+        if adapter ~= nil and adapter.SendReady ~= nil then adapter:SendReady(matchKey, destination, complete) return end
         local event = MatchTransferReadyEvent()
         event.MatchKey = matchKey
         _WorldInstanceService:RequestSendEventToWorldInstanceAsync(event, destination, function(code)
