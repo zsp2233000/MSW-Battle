@@ -1,0 +1,70 @@
+@Component
+script NanzihScenery extends Component
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Preserve the editor composition as the origin, independent of the arrival gate.
+        self._T.elapsed = 0
+        self._T.layers = {}
+        self._T.glints = {}
+        local function track(node, correction)
+            if not isvalid(node) then return end
+            local transform = node.TransformComponent
+            table.insert(self._T.layers, {transform = transform, origin = transform.Position, correction = correction})
+        end
+
+        local sky = self.Entity:GetChildByName("Sky")
+        local transit = self.Entity:GetChildByName("Transit")
+        track(sky, 0.94)
+        track(self.Entity:GetChildByName("Horizon"), 0.62)
+        track(transit, 0.50)
+        track(self.Entity:GetChildByName("Campus"), 0.05)
+
+        -- The train moves in rail-local space.
+        local train = isvalid(transit) and transit:GetChildByName("RedLine") or nil
+        if isvalid(train) then
+            self._T.train = train.TransformComponent
+            self._T.railStart = self._T.train.Position
+        end
+        local creek = self.Entity:GetChildByName("Creek")
+        if isvalid(creek) then
+            for _, child in ipairs(creek.Children:ToTable()) do
+                if string.match(child.Name, "^Glint") then
+                    local renderer = child.SpriteRendererComponent
+                    table.insert(self._T.glints, {renderer = renderer, tint = renderer.Color})
+                end
+            end
+        end
+        log("[VRF][Nanzih] layers=" .. tostring(#self._T.layers) .. " glints=" .. tostring(#self._T.glints))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Track only horizontal camera motion so the scenery stays planted during jumps.
+        if self._T.layers == nil then return end
+        local center = _UILogic:ScreenToWorldPosition(Vector2(_UILogic.ScreenWidth / 2, _UILogic.ScreenHeight / 2))
+        local pan = center.x
+        if pan ~= self._T.lastPan then
+            self._T.lastPan = pan
+            for _, layer in ipairs(self._T.layers) do
+                if not isvalid(layer.transform) then continue end
+                local p = layer.origin
+                layer.transform.Position = Vector3(p.x + pan * layer.correction, p.y, p.z)
+            end
+        end
+
+        self._T.elapsed += delta
+        local t = self._T.elapsed
+        -- Wrap beyond both camera limits, never on the visible portion of the viaduct.
+        if isvalid(self._T.train) then
+            local p = self._T.railStart
+            self._T.train.Position = Vector3((p.x + 14 + t * 1.52) % 28 - 14, p.y, p.z)
+        end
+        for i, glint in ipairs(self._T.glints) do
+            if not isvalid(glint.renderer) then continue end
+            local c = glint.tint
+            local intensity = 0.58 + 0.42 * math.sin(t * 1.75 + i * 2.4)
+            glint.renderer.Color = Color(c.r, c.g, c.b, c.a * intensity)
+        end
+    end
+end
