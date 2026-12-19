@@ -256,92 +256,42 @@ local function newWarHarness()
         if uid == h.localUser then _MatchFlowInput:Observe(snap) end
     end
 
-    -- Minimal UI stubs for PlayerSkillManagement, MatchFlowInput, FactionWarMapUI.
-    local skillNodes, mapNodes = {}, {}
-    local function mkNode(path, x)
-        return {
-            Name = path, Enable = true,
-            UITransformComponent = { x = x or -100, RectSize = Vector2(2, 2), Pivot = Vector2(0.5, 0.5), anchoredPosition = Vector2(0, 0), UIScale = Vector3(1, 1, 1) },
-            TextGUIRendererComponent = { Text = "" },
-            SpriteGUIRendererComponent = { Color = Color(1, 1, 1, 1) },
-            ButtonComponent = { Enable = true },
-            Children = { ToTable = function() return {} end },
-            SetEnable = function(self, v) self.Enable = v end,
-            ConnectEvent = function() return 1 end,
-            DisconnectEvent = function() end,
-            GetChildByName = function() return nil end,
-        }
-    end
-    for i = 1, 4 do
-        skillNodes["Window/Slot" .. i] = mkNode("Window/Slot" .. i, i * 10)
-        skillNodes["Window/Slot" .. i .. "/Name"] = mkNode("Window/Slot" .. i .. "/Name")
-        skillNodes["Window/Slot" .. i .. "/Icon"] = mkNode("Window/Slot" .. i .. "/Icon")
-        skillNodes["Window/Library/Row" .. i] = mkNode("Window/Library/Row" .. i, 100 + i * 10)
-        skillNodes["Window/Library/Row" .. i .. "/Name"] = mkNode("Window/Library/Row" .. i .. "/Name")
-        skillNodes["Window/Library/Row" .. i .. "/Detail"] = mkNode("Window/Library/Row" .. i .. "/Detail")
-        skillNodes["Window/Library/Row" .. i .. "/Badge"] = mkNode("Window/Library/Row" .. i .. "/Badge")
-        skillNodes["Window/Library/Row" .. i .. "/Icon"] = mkNode("Window/Library/Row" .. i .. "/Icon")
-    end
-    skillNodes["Window/Library"] = mkNode("Window/Library", 125)
-    skillNodes["Window/Library"].UITransformComponent.RectSize = Vector2(60, 10)
-    for _, p in ipairs({ "Overlay", "Input", "Ghost", "Ghost/Icon", "Ghost/Name", "Window/Status", "Window/Count", "Window/Retry" }) do
-        skillNodes[p] = mkNode(p, 0)
-    end
-    skillNodes.Overlay.Enable = false
-    for _, p in ipairs({
-        "OpenButton", "Overlay", "Confirm", "Confirm/Window", "Confirm/Window/Title", "Confirm/Window/Origin",
-        "Confirm/Window/Target", "Confirm/Window/Note", "Confirm/Window/Status", "Confirm/Window/Yes", "Confirm/Window/No",
-        "Message", "Message/Window/Text", "Overlay/Window/Side/Header", "Overlay/Window/Side/Notice",
-        "Overlay/Window/Side/Faction", "Overlay/Window/Side/Status",
-        "Overlay/Window/Map", "Overlay/Window/Map/Content", "Overlay/Window/Map/Input", "Overlay/Window/Map/Content/Places",
-    }) do
-        mapNodes[p] = mkNode(p, 0)
-    end
-    mapNodes.Overlay.Enable = false
-    mapNodes.Confirm.Enable = false
-    mapNodes.Message.Enable = false
-    mapNodes["Overlay/Window/Map"].UITransformComponent.RectSize = Vector2(1500, 810)
-    mapNodes["Overlay/Window/Map/Content"].UITransformComponent.RectSize = Vector2(740, 810)
-
     _EntityService = {
         GetEntityByPath = function(_, path)
             if path == "/maps/matchprobe" and h.activeRoomMap ~= nil then return h.activeRoomMap end
             if path == "/maps/formationlobby" then return lobbyMap end
             if townMaps[path:match("^/maps/(.+)$") or ""] then return townMaps[path:match("^/maps/(.+)$")] end
-            if path:match("^/ui/SkillManagementGroup/Overlay/") then return skillNodes[path:match("^/ui/SkillManagementGroup/Overlay/(.*)$")] end
-            if path:match("^/ui/SkillManagementGroup/") then return skillNodes[path:match("^/ui/SkillManagementGroup/(.*)$")] end
-            if path:match("^/ui/WorldMapGroup/") then return mapNodes[path:match("^/ui/WorldMapGroup/(.*)$")] end
             return nil
         end
     }
-    _UILogic = { ScreenToLocalUIPosition = function(_, p, frame) return Vector2(p.x - frame.x, p.y) end }
-    _InputService = { GetCursorPosition = function() return Vector2(0, 0) end, ConnectEvent = function() return 1 end, DisconnectEvent = function() end }
-    local vecMt = { __add = function(a, b) return Vector2(a.x + b.x, a.y + b.y) end }
-    Vector2 = function(x, y) return setmetatable({ x = x, y = y }, vecMt) end
-    KeyboardKey = { Escape = 27, Mouse1 = 324, M = 77 }
-    DataRef = function(r) return r end
-
-    _PlayerSkillManagement.overlay = skillNodes.Overlay
-    _PlayerSkillManagement.openButton = mkNode("OpenSkillBtn")
-    _PlayerSkillManagement.townButton = mkNode("TownSkillBtn")
+    -- Run the real match and skill state machines. Only observe the rendered controls under test.
+    _OverlayCoordinator:OnEndPlay()
+    _OverlayCoordinator:OnBeginPlay()
     _PlayerSkillManagementState:Reset()
-    _OverlayCoordinator._T.layers = {}
-    _PlayerSkillManagement:OnBeginPlay()
-
-    _MatchFlowInput.root = mkNode("MatchRoot")
-    _MatchFlowInput.status = mkNode("MatchStatus")
-    _MatchFlowInput.action = mkNode("MatchAction")
-    _MatchFlowInput:OnBeginPlay()
-    _MatchFlowInput._T.panel = mkNode("Match")
-
     _FactionWarMapSession:Reset()
-    _FactionWarMapUI:OnBeginPlay()
+    _MatchFlowInput.root = { GetChildByName = function() return nil end }
+    _MatchFlowInput.Render = function() end
+    _MatchFlowInput:OnBeginPlay()
+
+    h.townEntry = { ButtonComponent = {}, SetEnable = function(self, enabled) self.Enable = enabled end }
+    _PlayerSkillManagement.townButton = h.townEntry
+    _PlayerSkillManagement.overlay = nil
+    h.confirm = { SetEnable = function(self, enabled) self.Enable = enabled end }
+    h.yes = { ButtonComponent = {} }
+    h.status = { TextGUIRendererComponent = {} }
+    function _FactionWarMapUI:Ui(path)
+        if path == "Confirm" then return h.confirm end
+        if path == "Confirm/Window/Yes" then return h.yes end
+        if path == "Confirm/Window/Status" then return h.status end
+    end
+    _FactionWarMapUI.FocusOrigin = function() end
+    _FactionWarMapUI.PaintBoard = function() end
 
     function _PlayerSkillLoadout:RequestOpen(seq) senderUserId = h.localUser; return ORIG.RequestOpen(self, seq) end
     function _PlayerSkillLoadout:RequestDrop(seq, pred, afterRollback, skillId, dest) senderUserId = h.localUser; return ORIG.RequestDrop(self, seq, pred, afterRollback, skillId, dest) end
     function _PlayerSkillLoadout:RequestState() senderUserId = h.localUser; return ORIG.RequestState(self) end
-    _PlayerSkillLoadout.ReceiveOpen = function(_, seq, ok, slots, defs, msg, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveOpen(seq, ok, slots, defs, msg) end end
-    _PlayerSkillLoadout.ReceiveDrop = function(_, seq, ok, slots, msg, reload, unconfirmed, uid) if uid == h.localUser then _PlayerSkillManagement:ReceiveDrop(seq, ok, slots, msg, reload, unconfirmed) end end
+    _PlayerSkillLoadout.ReceiveOpen = function(_, seq, ok, slots, defs, msg, uid) if uid == h.localUser then _PlayerSkillManagementState:ReceiveOpen(seq, ok, slots, msg) end end
+    _PlayerSkillLoadout.ReceiveDrop = function(_, seq, ok, slots, msg, reload, unconfirmed, uid) if uid == h.localUser then _PlayerSkillManagementState:ReceiveDrop(seq, ok, slots, msg, reload, unconfirmed) end end
     _PlayerSkillLoadout.ReceiveState = function(_, state, uid) if uid == h.localUser then _PlayerSkillManagementState:ReceiveServerState(state) end end
 
     function _FactionWarAttack:RequestSelect() senderUserId = h.localUser; return ORIG.RequestSelect(self) end
@@ -360,7 +310,11 @@ local function newWarHarness()
         h.pendingSkillWrite = nil
         cb()
     end
-    h.mapNodes = mapNodes
+    function h.openSkills()
+        local sequence = _PlayerSkillManagementState:Open()
+        assert(sequence > 0, "fresh skill read requested")
+        _PlayerSkillLoadout:RequestOpen(sequence)
+    end
     return h
 end
 
@@ -369,19 +323,25 @@ do
     local h = newWarHarness()
     _PlayerSkillManagement:OnUpdate(0.016)
     -- Open skill editor in zuoying, start an in-flight write, close editor while saving.
-    _PlayerSkillManagement:Open()
-    _PlayerSkillManagement:Grab(1, Vector2(10, 0))
-    _PlayerSkillManagement:Release(1, Vector2(30, 0))
-    _PlayerSkillManagement:Close()
+    h.openSkills()
+    local editor = _PlayerSkillManagementState
+    local first = editor:View().slots[1]
+    local command = assert(editor:Place(first, 3), "move first skill to slot three")
+    _PlayerSkillLoadout:RequestDrop(command.sequence, command.predecessor, command.afterRollback, command.skillId, command.destination)
+    editor:Close(false)
     check(_PlayerSkillManagementState:Readiness().code == "SKILL_LOADOUT_PENDING", "saving state observed in town")
 
     -- Clicking WarNpc still opens target selection normally, then picking target disables Yes / explains skill saving.
     _FactionWarAttack:RequestSelect()
     _FactionWarMapUI:Pick("gushan")
-    _FactionWarMapUI:OnUpdate(0.016)
-    check(h.mapNodes["Confirm"].Enable, "confirmation popup shows in town")
-    check(not h.mapNodes["Confirm/Window/Yes"].ButtonComponent.Enable, "Confirm Yes disabled while skill save is in flight")
-    check(h.mapNodes["Confirm/Window/Status"].TextGUIRendererComponent.Text ~= "", "Confirm status explains pending skill save")
+    _FactionWarMapUI:RenderSelection()
+    check(h.confirm.Enable, "confirmation popup shows in town")
+    check(not h.yes.ButtonComponent.Enable, "Confirm Yes disabled while skill save is in flight")
+    local pending = editor:Readiness()
+    check(pending.message ~= "" and h.status.TextGUIRendererComponent.Text == pending.message, "Confirm status explains pending skill save")
+    local attempts = #h.attackResults
+    _FactionWarMapUI:ConfirmAttack()
+    check(#h.attackResults == attempts, "pending confirmation must not send an attack")
 
     -- Even direct server AttackFor while busy/unconfirmed refuses without queuing.
     _FactionWarAttack:AttackFor("alice", "gushan")
@@ -392,24 +352,27 @@ do
     h.writeSkillError = 1000004
     h.finishSkillWrite()
     h.writeSkillError = 0
-    _FactionWarMapUI:OnUpdate(0.016)
-    check(not h.mapNodes["Confirm/Window/Yes"].ButtonComponent.Enable, "Confirm Yes stays disabled on UNCONFIRMED timeout")
+    _FactionWarMapUI:RenderSelection()
+    check(not h.yes.ButtonComponent.Enable, "Confirm Yes stays disabled on UNCONFIRMED timeout")
+    local uncertain = editor:Readiness()
+    check(uncertain.code == "SKILL_LOADOUT_UNCONFIRMED" and h.status.TextGUIRendererComponent.Text == uncertain.message,
+        "the confirmation explains why a reload is needed")
     _FactionWarAttack:AttackFor("alice", "gushan")
     check(_MatchFlow:StateForUser("alice") == "IDLE" and h.attackResults[#h.attackResults].result == "SKILL_LOADOUT_PENDING",
         "server AttackFor refuses on UNCONFIRMED")
 
     _FactionWarMapUI:Decline()
     _FactionWarMapUI:Close()
-    _PlayerSkillManagement:Open()
-    _PlayerSkillManagement:Close()
+    h.openSkills()
+    editor:Close(false)
     check(_PlayerSkillManagementState:Readiness().code == "", "reopening in town clears UNCONFIRMED state")
 
     -- Storage read error during war queue also fails closed.
     h.readSkillError = 1000004
     _FactionWarAttack:RequestSelect()
     _FactionWarMapUI:Pick("gushan")
-    _FactionWarMapUI:OnUpdate(0.016)
-    check(h.mapNodes["Confirm/Window/Yes"].ButtonComponent.Enable, "Confirm Yes re-enabled once confirmed")
+    _FactionWarMapUI:RenderSelection()
+    check(h.yes.ButtonComponent.Enable, "Confirm Yes re-enabled once confirmed")
     _FactionWarMapUI:ConfirmAttack()
     check(_MatchFlow:StateForUser("alice") == "IDLE" and h.notifications[#h.notifications].snapshot.reasonCode == "SKILL_LOADOUT_READ_FAILED",
         "storage read failure during war QueueForWar fails closed cleanly")
@@ -429,7 +392,7 @@ do
 
     -- Attempting to open or drop in town while queued is rejected.
     _PlayerSkillManagement:OnUpdate(0.016)
-    check(not _PlayerSkillManagement.townButton.ButtonComponent.Enable, "town skill button disabled while queued")
+    check(not h.townEntry.ButtonComponent.Enable, "town skill button disabled while queued")
     _PlayerSkillLoadout:RequestDrop(99, 1, false, "skill_field_damage", 1)
     check(h.pendingSkillWrite == nil, "server rejects skill drop while queued in town")
 
@@ -442,7 +405,7 @@ do
     -- Cancelling and re-queueing picks up new town edit and waits 10s -> GuardFire -> Seal -> IN_ROOM!
     _MatchFlow:CancelForUser("alice")
     _PlayerSkillManagement:OnUpdate(0.016)
-    check(_PlayerSkillManagement.townButton.ButtonComponent.Enable, "cancel re-enables town skill management")
+    check(h.townEntry.ButtonComponent.Enable, "cancel re-enables town skill management")
     _FactionWarAttack:RequestSelect()
     _FactionWarMapUI:Pick("gushan")
     _FactionWarMapUI:ConfirmAttack()
