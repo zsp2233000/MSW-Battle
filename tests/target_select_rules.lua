@@ -210,7 +210,6 @@ _FormationLobby = { OpenTownPanel = function() command = "LOBBY" end }
 local function allowed(kind, now, remote)
     local state = session:View()
     _OverlayCoordinator:SetLayer("MAP", state.open)
-    _OverlayCoordinator:SetLayer("MAP_REQUEST", state.awaitingSelection)
     _OverlayCoordinator:SetLayer("MESSAGE", state.message)
     DateTime.UtcNow.Elapsed = now or 0
     command = ""
@@ -228,12 +227,16 @@ end
 session:Reset()
 check(allowed("SELECT", 0, true) == "", "not the local player's press")
 check(allowed("GATE") == "GATE" and allowed("LOBBY") == "LOBBY", "town interactions available")
-check(allowed("SELECT") == "SELECT", "one press returns one select command")
+check(allowed("SELECT") == "SELECT" and _OverlayCoordinator:IsOpen(_OverlayCoordinator.MapRequestLayer), "one press issues one command and claims the request layer")
 blocked("unanswered press")
+command = ""
+session:RequestSelection()
+check(command == "" and session:View().awaitingSelection and _OverlayCoordinator:IsOpen(_OverlayCoordinator.MapRequestLayer),
+    "a duplicate request cannot release or replace the pending request")
 check(not session:Tick(5000), "exact deadline is still waiting")
-check(session:Tick(5001) and allowed("GATE", 5001) == "GATE", "timeout releases gate too")
+check(session:Tick(5001) and not _OverlayCoordinator:IsOpen(_OverlayCoordinator.MapRequestLayer) and allowed("GATE", 5001) == "GATE", "timeout releases the actual request layer without the UI")
 check(allowed("SELECT", 5001) == "SELECT", "may ask again")
-check(rejected("UNAVAILABLE").message == "暫時無法讀取國戰資料，請再試一次", "unavailable NPC answer requests a message")
+check(session:ReceiveSelection(origin, "UNAVAILABLE", {}, {}, {}).message == "暫時無法讀取國戰資料，請再試一次", "unavailable NPC answer requests a message")
 session:Message(true)
 blocked("message", 5001)
 check(not session:Open(), "map button cannot open behind the message")

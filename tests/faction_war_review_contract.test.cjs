@@ -86,7 +86,13 @@ test('S7: shared rules are written once', () => {
   const guard = storage();
   const faults = source('RootDesk/MyDesk/Formations/StorageFaults.mlua');
   assert.doesNotMatch(guard, /ConfigureMaker|WriteMakerGlobalFixture|_FormationService/, 'storage must not expose Maker controls or depend on its callers');
-  assert.match(body(faults, 'WriteMakerGlobalFixture'), /if not Environment:IsMakerPlay\(\) then complete\(false\) return end[^]*self:MakerBackend\(\):Storage\(prefix \.\. name, prefix\)[^]*storage:SetAsync/, 'only Maker can seed a global key through the selected adapter');
+  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarTownDocument.mlua'), 'WriteTowns'), /if not Environment:IsMakerPlay\(\) then complete\(false\) return end[^]*_FormationStorage:Mutate/, 'Maker fixtures still write through the selected adapter');
+  assert.match(body(guard, 'Backend'), /if self\._T\.backend ~= nil then return self\._T\.backend end[^]*_StorageFaults:Wrap/, 'a substitute does not require fault decoration');
+  assert.match(body(guard, 'UseBackend'), /if Environment:IsPublishedPlay\(\) then return end[^]*self\._T\.backend = backend/);
+  const audit = source('RootDesk/MyDesk/GM/GMOperationLog.mlua');
+  assert.doesNotMatch(audit, /_StorageFaults|_NativeDocumentStorage|_DocumentCodes|_DataStorageService|:(?:GetAndWait|BatchGetAndWait|TransactSetAndWait|UpdateAsync)\(/);
+  assert.match(body(audit, 'AppendAudit'), /_FormationStorage:CommitBatch[^]*if uncertain then[^]*uncertainAudit/);
+  assert.match(body(faults, 'Wrap'), /operation == "ATOMIC" and self:Consume\("auditFailures"\) then[^]*complete\(_DocumentCodes.Timeout, false\)/);
   assert.match(body(faults, 'Dispatch'), /self:MakerWriteFault\(\)/);
   assert.match(body(faults, 'Wrap'), /operation == "WRITE"[^]*self:Dispatch/);
   for (const name of ['Write', 'Swap']) {

@@ -9,17 +9,64 @@ script FactionWarMapSession extends Logic
         -- Reserve town input until a reply or timeout; the server validates the request.
         local player = _UserService.LocalPlayer
         if not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) then return end
-        if not _OverlayCoordinator:Open(_OverlayCoordinator.MapRequestLayer) then return end
         if self._T.state == nil then self:Reset() end
-        if not self:BeginSelection(DateTime.UtcNow.Elapsed, self.AskTimeout * 1000) then
-            _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
+        local now = DateTime.UtcNow.Elapsed
+        self:Tick(now)
+        if self._T.state.deadline ~= nil then return end
+        if not _OverlayCoordinator:Open(_OverlayCoordinator.MapRequestLayer) then return end
+        if not self:BeginSelection(now, self.AskTimeout * 1000) then
+            self:ReleaseSelection()
             return
         end
         _FactionWarAttack:RequestSelect()
     end
 
     @ExecSpace("ClientOnly")
+    method boolean CanOpenMap()
+        -- Only active town residents without a conflicting modal can open the map.
+        local player = _UserService.LocalPlayer
+        return isvalid(player) and _FactionWar:IsTown(player.CurrentMapName) and _OverlayCoordinator:CanOpen(_OverlayCoordinator.MapLayer)
+    end
+
+    @ExecSpace("ClientOnly")
+    method table ReceiveSelection(string town, string status, table header, table targets, table board)
+        -- Release the pending request before deciding whether the reply may open the map.
+        self:ReleaseSelection()
+        local player = _UserService.LocalPlayer
+        local sameTown = isvalid(player) and player.CurrentMapName == town
+        return self:SelectReply(status, header, targets, board, sameTown, sameTown and self:CanOpenMap(), DateTime.UtcNow.Elapsed)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReleaseSelection()
+        -- Drop the deadline and input claim together, regardless of why the request ended.
+        if self._T.state ~= nil then self._T.state.deadline = nil end
+        _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Preserve any selection routed before this lifecycle callback.
+        if self._T.state == nil then self:Reset() end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Expire a request even if no viewport exists to render its answer.
+        if self:Tick(DateTime.UtcNow.Elapsed) then log("[VRF][FactionWarMap] ui select answer timed out") end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- A room exit must not keep the request's world-input claim.
+        self:ReleaseSelection()
+        self._T.state = nil
+    end
+
+    @ExecSpace("ClientOnly")
     method void Reset()
+        -- Clear view state and any pending request before a fresh session.
+        self:ReleaseSelection()
         self._T.state = { open = false, mode = "view", origin = "", targets = {}, pending = false,
             noticeKind = "", noticeTown = "", relists = 0, zoom = 0, x = 0, y = 0, hover = "",
             town = "", faction = "", factionStatus = "", age = -1 }
@@ -49,9 +96,10 @@ script FactionWarMapSession extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean Tick(number now)
+        -- Expire only beyond the deadline; at the exact deadline the request still owns input.
         local s = self._T.state
-        if s.deadline == nil or now <= s.deadline then return false end
-        s.deadline = nil
+        if s == nil or s.deadline == nil or now <= s.deadline then return false end
+        self:ReleaseSelection()
         return true
     end
 

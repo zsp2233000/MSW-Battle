@@ -62,23 +62,6 @@ script PlayerSkillLoadout extends Logic
         return self:DecodeLoadout(raw) ~= nil and raw or ""
     end
 
-    method table BuildLibraryDefinitions(table library)
-        -- Convert server skill catalog records into structured client definition entries.
-        local definitions = {}
-        if type(library) ~= "table" then return definitions end
-        for _, skill in ipairs(library) do
-            table.insert(definitions, {
-                id = skill.SkillId,
-                name = skill.DisplayName,
-                icon = skill.IconRUID,
-                damage = skill.Damage,
-                cooldown = skill.CooldownSeconds,
-                uses = skill.UsesPerMatch,
-            })
-        end
-        return definitions
-    end
-
     @ExecSpace("ServerOnly")
     method number ServerNow()
         -- Read server elapsed seconds safely when running in offline unit harnesses.
@@ -258,7 +241,7 @@ script PlayerSkillLoadout extends Logic
         for _, skill in ipairs(library) do
             eligible[skill.SkillId] = true
         end
-        local definitions = self:BuildLibraryDefinitions(library)
+        local definitions = _SkillWireCodec:BuildLibraryDefinitions(library)
         self:ReadStorageSlots(profile, function(slots, missing, raw, errMessage)
             if slots == nil then
                 complete(nil, errMessage)

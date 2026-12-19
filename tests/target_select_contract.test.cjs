@@ -229,6 +229,11 @@ test('the Maker client probe implements every step its header orders, ends each 
   assert.match(probe, /if not ok then log_error\("\[VRF\]\[TargetSelect\] " \.\. STEP \.\. " FAIL "/, 'a failed step reports itself');
   assert.match(probe, /_OverlayCoordinator:AllowsWorldInput\(player\)[^]*_FactionWarMapSession:RequestSelection\(\)/, 'the probe uses the NPC\'s guarded command');
   const session = source('RootDesk/MyDesk/Formations/FactionWarMapSession.mlua');
+  const view = source('RootDesk/MyDesk/Formations/FactionWarMapUI.mlua');
+  assert.doesNotMatch(view, /MapRequestLayer|ExpireAsk/);
+  assert.match(body(session, 'ReceiveSelection'), /self:ReleaseSelection\(\)[^]*self:CanOpenMap\(\)/, 'release the request before testing the new layer');
+  assert.match(body(session, 'Tick'), /now <= s.deadline[^]*self:ReleaseSelection\(\)/);
+  assert.match(body(session, 'OnEndPlay'), /self:ReleaseSelection\(\)/);
   assert.match(body(session, 'RequestSelection'), /:Open\(_OverlayCoordinator\.MapRequestLayer\)[^]*:BeginSelection\([^]*_FactionWarAttack:RequestSelect\(\)/, 'the pending layer is reserved before the real request');
   assert.match(probe, /SendEvent\(ButtonClickEvent\(entity\)\)/, 'and presses the real buttons');
   assert.doesNotMatch(probe, /_FactionWarAttack\.RequestAttack = /, 'it never replaces a production method');

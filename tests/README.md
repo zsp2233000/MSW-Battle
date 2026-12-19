@@ -516,7 +516,7 @@ node tests/target_select_local.cjs | npm exec --yes --package=fengari-node-cli@0
 node --test tests/target_select_contract.test.cjs
 ```
 
-Expect `[VRF][TargetSelect] target selection rules PASS` (now also the four messages and their exact words, no map and no further request for each, the highlight, `ExpireAsk`, the press guard run through the real `FactionWarNpc` / `FactionWarLobbyNpc` handlers: one request per press, none behind the map, the confirmation window or a message, the timeout, the message that survives the landing, and `NO_TARGETS` / `ENGAGED` on the server) and the contract tests (the authored `Message` window: Cardgame, one 確定 button, above `Confirm`; both NPC scripts ask `BlocksInteraction`; the words of each message; the probe's steps).
+Expect `[VRF][TargetSelect] target selection rules PASS` (now also the four messages and their exact words, no map and no further request for each, the highlight, the session-owned request timeout, the press guard run through the real `FactionWarNpc` / `FactionWarLobbyNpc` handlers: one request per press, none behind the map, the confirmation window or a message, the timeout, the message that survives the landing, and `NO_TARGETS` / `ENGAGED` on the server) and the contract tests (the authored `Message` window: Cardgame, one 確定 button, above `Confirm`; both NPC scripts ask `BlocksInteraction`; the words of each message; the probe's steps).
 
 ### Maker client probe: the queued message and the key guard
 

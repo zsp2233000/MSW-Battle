@@ -1,7 +1,8 @@
 -- Exercise actual policies with an isolated byte store and a deterministic clock.
-Environment = { IsMakerPlay = function() return true end }
+Environment = { IsMakerPlay = function() return true end, IsPublishedPlay = function() return false end }
 local storage = _FormationStorage
-_StorageFaults:UseBackend(_MemoryDocumentStorage:Create())
+local memory = _MemoryDocumentStorage:Create()
+storage:UseBackend(_StorageFaults:Wrap(memory))
 local function save(expected, bytes)
     local result
     storage:Save('P', 'doc', expected, bytes, false, function(status) result = status end)
@@ -98,7 +99,48 @@ local returned = handoff:ReturnToLobby('owner', entry, function()
     return false
 end)
 assert(returned.stored and not returned.moved and handoff:Read('Q').data.state == 'RETURNING')
-_StorageFaults:UseBackend(nil)
+-- The audit ring uses the same replacement port, with or without fault decoration.
+local audit = _GMOperationLog
+local owner = storage:GlobalOwner(audit.StorageKey)
+local nextGuid = 0
+_UtilLogic.NewGuid = function() nextGuid = nextGuid + 1; return tostring(nextGuid) end
+local guard = { profile = 'audit-player', key = 'example', lockName = 'audit-lock' }
+local function metadata()
+    return { target = guard.profile, key = guard.key, gm = 'test', timeMs = 1, outcome = 'PENDING', beforeExists = true }
+end
+local function append(status, uncertain)
+    local key, bytes
+    audit:AppendAudit(guard, metadata(), 'before', 'after', function(result, storedKey, pending, retained)
+        assert(result == status and retained == uncertain)
+        key, bytes = storedKey, pending
+    end)
+    return key, bytes
+end
+_StorageFaults:ConfigureMakerAuditFailures(1)
+assert(append('TIMEOUT', false) == nil and storage:ReadNow(owner, guard.profile).status == 'MISSING',
+    'the decorator never dispatches the failed transaction')
+storage:UseBackend(memory)
+_StorageFaults:ConfigureMakerAuditFailures(1)
+local key, bytes = append('OK', false)
+assert(key == guard.profile .. '_1' and bytes ~= nil)
+assert(storage:ReadNow(guard.profile, guard.profile).status == 'MISSING', 'the global cursor is not stored under a player')
+local documents = storage:ReadBatch(owner, { guard.profile, key, key .. '_before', key .. '_after' })
+assert(documents.status == 'OK' and documents.values[key] == bytes
+    and documents.values[key .. '_before'] == 'before' and documents.values[key .. '_after'] == 'after')
+local record = _HttpService:JSONDecode(bytes)
+local replacement = metadata()
+replacement.id, replacement.outcome = record.id, 'SAVED'
+audit:CompleteAudit(key, 'stale', replacement, function(status) assert(status ~= 'OK') end)
+audit:CompleteAudit(key, bytes, replacement, function(status) assert(status == 'OK') end)
+audit:ListAudit(guard.profile, function(status, records)
+    assert(status == 'OK' and #records == 1 and records[1].id == record.id and records[1].outcome == 'SAVED')
+end)
+local snapshot = {}
+assert(audit:ReadAuditBefore(guard, record.id, snapshot) == 'OK' and snapshot.exists and snapshot.raw == 'before')
+storage:UseBackend(_StorageFaults:Wrap(memory))
+assert(append('TIMEOUT', false) == nil and storage:ReadNow(owner, guard.profile).bytes == record.id,
+    'direct injection did not consume the fault intended for a decorated adapter')
+storage:UseBackend(nil)
 
 -- Nested input owners must restore the original controller, never a guessed default.
 local player = { PlayerControllerComponent = { Enable = true } }

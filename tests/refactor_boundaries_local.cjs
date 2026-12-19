@@ -4,5 +4,5 @@ process.stdout.write(chunk([
   ...['DocumentCodes', 'NativeDocumentStorage', 'FormationStorage', 'MemoryDocumentStorage', 'StorageFaults',
     'FormationHandoff', 'StandbyGuard', 'OverlayCoordinator', 'PlayerControlLeases']
     .map(name => [name, 'Formations']),
-  ['MatchRuntime', 'Matchmaking'], ['PlayerSkillLoadout'], ['PlayerSkillManagementState'],
+  ['MatchRuntime', 'Matchmaking'], ['GMOperationLog', 'GM'], ['PlayerSkillLoadout'], ['PlayerSkillManagementState'],
 ], 'refactor_boundaries_rules.lua'));

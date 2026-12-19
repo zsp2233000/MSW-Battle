@@ -10,8 +10,9 @@ script NativeDocumentStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method any Storage(string owner, string prefix)
+    method any Storage(string owner)
         -- A profile code names that player's storage; "global:<name>" names a world-wide table, which shares this boundary's compare-and-swap and guard.
+        local prefix = self.GlobalPrefix
         if string.sub(owner, 1, #prefix) == prefix then
             return _DataStorageService:GetGlobalDataStorage(string.sub(owner, #prefix + 1))
         end

@@ -19,8 +19,9 @@ test('the document uses the shared storage seam; the native adapter guards only 
   assert.doesNotMatch(attack(), /ReadTownsRaw|SwapTowns|WriteTowns|\.settled/, 'the attack flow never sees bytes or the history list');
   const guard = storage();
   const native = source('RootDesk/MyDesk/Formations/NativeDocumentStorage.mlua');
-  assert.match(body(guard, 'Storage'), /self:Backend\(\):Storage\(owner, _NativeDocumentStorage\.GlobalPrefix\)/);
+  assert.match(body(guard, 'Storage'), /self:Backend\(\):Storage\(owner\)/);
   assert.ok(methods(guard).includes('Storage'), 'the storage boundary resolves which storage an owner means');
+  assert.match(body(document(), 'StorageOwner'), /_FormationStorage:GlobalOwner\(self\.TownStorageName\)/);
   assert.match(body(native, 'Storage'), /GetGlobalDataStorage/, 'a world-wide table is addressed through the same boundary');
   assert.match(body(native, 'Storage'), /GetUserDataStorage\(owner\)/, 'a player profile still means that player\'s storage');
   assert.doesNotMatch(guard.replace(body(guard, 'Storage'), ''), /_DataStorageService:GetUserDataStorage\(/, 'no other call bypasses the resolver');

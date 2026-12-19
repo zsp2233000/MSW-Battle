@@ -8,7 +8,7 @@ script MemoryDocumentStorage extends Logic
         local sequence = 0
         local backend = {}
         backend.Dispatch = function(_, operation, key, perform, complete) perform(complete) end
-        backend.Storage = function(_, owner, prefix)
+        backend.Storage = function(_, owner)
             if buckets[owner] == nil then buckets[owner] = self:Bucket() end
             return buckets[owner]
         end

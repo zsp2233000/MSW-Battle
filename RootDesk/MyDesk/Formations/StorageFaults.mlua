@@ -2,26 +2,10 @@
 script StorageFaults extends Logic
 
     @ExecSpace("ServerOnly")
-    method void UseBackend(any backend)
-        -- Substitute storage only between Maker scenarios, never during a write.
-        if not Environment:IsMakerPlay() then return end
-        self._T.backend, self._T.decorated = backend, nil
-    end
-
-    @ExecSpace("ServerOnly")
-    method any MakerBackend()
-        -- Share the same isolated adapter between document operations and fixture setup.
-        if self._T.decorated == nil then
-            self._T.decorated = self:Wrap(self._T.backend or _NativeDocumentStorage)
-        end
-        return self._T.decorated
-    end
-
-    @ExecSpace("ServerOnly")
     method table Wrap(any backend)
         -- Decorate either native or isolated storage without making callers aware of faults.
         local adapter = {}
-        adapter.Storage = function(_, owner, prefix) return backend:Storage(owner, prefix) end
+        adapter.Storage = function(_, owner) return backend:Storage(owner) end
         adapter.Acquire = function(_, profile, key, name, complete)
             backend:Acquire(profile, key, name, complete)
         end
@@ -32,6 +16,9 @@ script StorageFaults extends Logic
             local function send(reply) backend:Dispatch(operation, key, perform, reply) end
             if operation == "READ" and self:Consume("readFailures") then
                 complete(self:FailureCode(), key, nil)
+            elseif operation == "ATOMIC" and self:Consume("auditFailures") then
+                -- No transaction was started, so it cannot have committed.
+                complete(_DocumentCodes.Timeout, false)
             elseif operation == "GUARDED" and self:Consume("writeFailures") then
                 complete(self:FailureCode(), false)
             elseif operation == "WRITE" then
@@ -60,7 +47,6 @@ script StorageFaults extends Logic
         -- Never deliver delayed Maker acknowledgements into the next play session.
         for timer, _ in pairs(self._T.timers or {}) do _TimerService:ClearTimer(timer) end
         self._T.timers = {}
-        self._T.backend, self._T.decorated = nil, nil
     end
 
     @ExecSpace("ServerOnly")
@@ -97,22 +83,6 @@ script StorageFaults extends Logic
         self._T.saveKey = key
         self._T.saveResponse = mode
         self._T.saveResponseDelay = math.max(0, math.min(15, delaySeconds))
-    end
-
-    @ExecSpace("ServerOnly")
-    method void WriteMakerGlobalFixture(string name, string key, string raw, any complete)
-        -- Seed only a Maker global document; never accept a player storage owner.
-        if not Environment:IsMakerPlay() then complete(false) return end
-        local prefix = _NativeDocumentStorage.GlobalPrefix
-        local storage = self:MakerBackend():Storage(prefix .. name, prefix)
-        storage:SetAsync(key, raw, function(code) complete(code == 0) end)
-    end
-
-    @ExecSpace("ServerOnly")
-    method void RunAudit(any perform, any complete)
-        -- A fault injected before the transaction never retains the audit guard.
-        if self:Consume("auditFailures") then complete("TIMEOUT", nil, nil, false) return end
-        perform(complete)
     end
 
     @ExecSpace("ServerOnly")

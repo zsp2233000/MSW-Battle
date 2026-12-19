@@ -2,16 +2,76 @@
 script FormationStorage extends Logic
 
     @ExecSpace("ServerOnly")
+    method void UseBackend(any backend)
+        -- Compose storage between scenarios, never during a write or in published play.
+        if Environment:IsPublishedPlay() then return end
+        self._T.backend = backend
+    end
+
+    @ExecSpace("ServerOnly")
+    method string GlobalOwner(string storageName)
+        -- Construct a global namespace without exposing the native adapter to document owners.
+        return _NativeDocumentStorage.GlobalPrefix .. storageName
+    end
+
+    @ExecSpace("ServerOnly")
     method any Backend()
         -- Production bypasses fault injection entirely.
+        if self._T.backend ~= nil then return self._T.backend end
         if not Environment:IsMakerPlay() then return _NativeDocumentStorage end
-        return _StorageFaults:MakerBackend()
+        if self._T.makerBackend == nil then self._T.makerBackend = _StorageFaults:Wrap(_NativeDocumentStorage) end
+        return self._T.makerBackend
     end
 
     @ExecSpace("ServerOnly")
     method any Storage(string owner)
         -- Resolve the storage namespace once for each native operation.
-        return self:Backend():Storage(owner, _NativeDocumentStorage.GlobalPrefix)
+        return self:Backend():Storage(owner)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ReadNow(string owner, string key)
+        -- Fetch exact bytes for a synchronous multi-key protocol (for example, a cursor fence).
+        local code, raw = self:Storage(owner):GetAndWait(key)
+        return { status = _DocumentCodes:ReadStatus(code, raw), bytes = raw }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ReadBatch(string owner, table keys)
+        -- Drain every page before publishing the result. Partial batches never escape.
+        local code, pages = self:Storage(owner):BatchGetAndWait(keys)
+        local status = _DocumentCodes:Status(code)
+        if status ~= "OK" then return { status = status } end
+        local values = {}
+        while true do
+            for _, item in ipairs(pages:GetCurrentPageDatas() or {}) do
+                values[item.KeyInfo.Key] = item.Value
+            end
+            if pages.IsLastPage then break end
+            status = _DocumentCodes:Status(pages:LoadNextPageAndWait())
+            if status ~= "OK" then return { status = status } end
+            pages:MoveToNextPageAndWait()
+        end
+        return { status = "OK", values = values }
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CommitBatch(string owner, table values, any complete)
+        -- Atomically replace related entries; only a dispatched timeout may have committed.
+        self:Backend():Dispatch("ATOMIC", owner, function(reply)
+            local code = self:Storage(owner):TransactSetAndWait(values)
+            reply(code, code == _DocumentCodes.Timeout)
+        end, function(code, uncertain)
+            complete(_DocumentCodes:Status(code), uncertain)
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CompareSnapshot(string owner, string key, string expected, string raw, any complete)
+        -- Update an existing entry only when its exact snapshot still owns the slot.
+        self:Storage(owner):UpdateAsync(key, expected, raw, function(code, savedKey, saved)
+            complete(_DocumentCodes:Status(code))
+        end)
     end
 
     @ExecSpace("ServerOnly")
@@ -271,5 +331,6 @@ script FormationStorage extends Logic
     method void OnEndPlay()
         -- Cancel all outstanding room-owned mutations.
         for job, _ in pairs(self._T.jobs or {}) do self:CancelMutation(job) end
+        self._T.backend, self._T.makerBackend = nil, nil
     end
 end
