@@ -1001,4 +1001,129 @@ do
     check(caster:ResolveSkill("home", 1).SkillId == "skill_field_damage", "Configure starts a fresh match with cleared personal loadouts")
 end
 
+-- POINT (#137): pure PlayerSkillCaster rules over the 4-method BattleSession seam and a RectTileMap stub (no BattleSession fixture loaded).
+do
+    local function pointArena()
+        local blocked, missing, units, queued = {}, {}, {}, {}
+        local tiles = {
+            ToCellPosition = function(_, pos) return { x = math.floor(pos.x), y = math.floor(pos.y) } end,
+            GetTile = function(_, cell)
+                local key = tostring(cell.x) .. "," .. tostring(cell.y)
+                if missing[key] then return nil end
+                return { IsCollidable = blocked[key] == true }
+            end,
+        }
+        local sides = {
+            ["u-home"] = { profile = "home", side = "PLAYER" },
+            ["u-away"] = { profile = "away", side = "ENEMY" },
+        }
+        local session = { MatchKey = "match-1", SessionGeneration = 7, Phase = "DEPLOYMENT", active = true }
+        function session:IsBattleActive() return self.active end
+        function session:SkillSideForUser(userId) return sides[userId] end
+        function session:GetLivingUnits(faction)
+            local living = {}
+            for _, unit in ipairs(units) do
+                if unit.faction == faction and unit.hp > 0 then table.insert(living, unit) end
+            end
+            return living
+        end
+        function session:QueueSkillHit(target, skill, playEffectOnTarget, afterHit)
+            target.hp = math.max(0, target.hp - skill.Damage)
+            table.insert(queued, { target = target, amount = skill.Damage, playEffectOnTarget = playEffectOnTarget, afterHit = afterHit })
+        end
+        local entity = {
+            GetChildByName = function(_, name)
+                if name == "RectTileMap" then
+                    return { GetComponent = function(_, typeName) if typeName == "RectTileMapComponent" then return tiles end end }
+                end
+            end,
+            GetComponent = function(_, typeName)
+                if typeName == "script.BattleSession" then return session end
+            end,
+        }
+        local caster = instance(_PlayerSkillCaster)
+        caster.Entity = entity
+        caster._T.catalog, caster._T.session = shippedCatalog(), session
+        caster._T.loadouts, caster._T.sides = {}, {}
+        caster:Reset()
+        assert(caster:BindSide("PLAYER", "home", nil))
+        assert(caster:BindSide("ENEMY", "away", nil))
+        session.Phase = "BATTLE"
+        local function addUnit(name, faction, hp, x, y)
+            local unit = { name = name, faction = faction, hp = hp, TransformComponent = { WorldPosition = { x = x, y = y } } }
+            table.insert(units, unit)
+            return unit
+        end
+        return { caster = caster, session = session, blocked = blocked, missing = missing, queued = queued, addUnit = addUnit }
+    end
+
+    local arena = pointArena()
+    local caster = arena.caster
+    local mine = arena.addUnit("home_1", "PLAYER", 400, 3.2, 1)
+    local near = arena.addUnit("away_near", "ENEMY", 400, 3, 1)
+    local far = arena.addUnit("away_far", "ENEMY", 400, -6, 0)
+    arena.blocked["2,2"] = true
+    arena.missing["5,5"] = true
+
+    check(caster:CheckSkillPoint(0, 0) == "", "ordinary ground is a legal centre")
+    check(caster:CheckSkillPoint(-15, -8) == "" and caster:CheckSkillPoint(14.99, 7.99) == "", "the smallest edge of the field is inside, up to just short of the largest")
+    check(caster:CheckSkillPoint(15, 0) == "OUT_OF_BOUNDS" and caster:CheckSkillPoint(0, 8) == "OUT_OF_BOUNDS", "the largest edge is outside")
+    check(caster:CheckSkillPoint(-15.01, 0) == "OUT_OF_BOUNDS" and caster:CheckSkillPoint(0, -8.01) == "OUT_OF_BOUNDS", "so is anything past the smallest edge")
+    check(caster:CheckSkillPoint(0 / 0, 0) == "OUT_OF_BOUNDS", "a number that is not a number is outside")
+    check(caster:CheckSkillPoint(2.5, 2.5) == "BLOCKED", "an obstacle cell is not a centre")
+    check(caster:CheckSkillPoint(5.5, 5.5) == "BLOCKED", "a cell with no ground is not a centre")
+    check(caster:CheckSkillPoint(7, 0) == "" and caster:CheckSkillPoint(-7, 0) == "", "either half of the field is open: the point is not bound to the caster's side")
+    check(caster:CheckSkillPoint(3, 1) == "" and caster:CheckSkillPoint(3.2, 1) == "", "standing on or near a unit does not make it illegal")
+
+    local home = caster:TryCastSkillForUser("u-home", 4, { x = 3, y = 1 })
+    check(home.accepted == true and home.skillId == "skill_point_damage", "the home player sends the point skill: " .. tostring(home.reason))
+    caster:Advance(1 / 60)
+    check(near.hp == 390 and far.hp == 400 and mine.hp == 400, "it hits the enemy in the circle for the table's damage and nobody else")
+    check(#arena.queued == 1 and arena.queued[1].amount == 10 and arena.queued[1].playEffectOnTarget == false and type(arena.queued[1].afterHit) == "function", "point hit delegates centre VFX and attaches control callback for SLOW slot")
+    local away = caster:TryCastSkillForUser("u-away", 4, { x = 3, y = 1 })
+    check(away.accepted == true, "the away player sends at the same field coordinates: " .. tostring(away.reason))
+    caster:Advance(1 / 60)
+    check(mine.hp == 390 and near.hp == 390, "it hits the home unit in the circle and spares its own side")
+    for _, who in ipairs({ "u-home", "u-away" }) do
+        local refused = caster:TryCastSkillForUser(who, 4, { x = 2.5, y = 2.5 })
+        check(refused.accepted == false and refused.reason == "BAD_POINT", who .. " is refused the obstacle cell by the same rule: " .. tostring(refused.reason))
+    end
+    local stranger = caster:TryCastSkillForUser("u-spectator", 4, { x = 3, y = 1 })
+    check(stranger.accepted == false and stranger.reason == "NOT_PARTICIPANT", "a spectator casts nothing")
+
+    -- An obstacle between the centre and an enemy inside the circle blocks nothing: the damage has no line of sight.
+    local walled = pointArena()
+    local behind = walled.addUnit("away_behind", "ENEMY", 400, 4.4, 1.5)
+    walled.blocked["3,1"] = true
+    check(walled.caster:CheckSkillPoint(2.9, 1.5) == "" and walled.caster:CheckSkillPoint(3.5, 1.5) == "BLOCKED", "the centre is on open ground, the cell between it and the enemy is an obstacle")
+    check(walled.caster:TryCastSkillForUser("u-home", 4, { x = 2.9, y = 1.5 }).accepted == true, "the cast is accepted")
+    walled.caster:Advance(1 / 60)
+    check(behind.hp == 390, "an enemy inside the circle behind an obstacle is struck all the same")
+
+    -- The sender is told what became of every confirmation, once, with the match and the serial it sent.
+    local replies = {}
+    local fresh = pointArena()
+    fresh.blocked["2,2"] = true
+    fresh.caster.ReceiveCastReply = function(_, matchKey, serial, accepted, reason, targetUserId)
+        table.insert(replies, { matchKey = matchKey, serial = serial, accepted = accepted, reason = reason, to = targetUserId })
+    end
+    local previousSender = senderUserId
+    senderUserId = "u-home"
+    fresh.caster:RequestCastPlayerSkillAt(4, 3, 1, 7)
+    check(#replies == 1 and replies[1].serial == 7 and replies[1].accepted == true and replies[1].reason == "" and replies[1].matchKey == "match-1" and replies[1].to == "u-home", "an accepted confirmation is answered to its sender with its serial")
+    senderUserId = "u-away"
+    fresh.caster:RequestCastPlayerSkillAt(4, 2.5, 2.5, 3)
+    check(#replies == 2 and replies[2].serial == 3 and replies[2].accepted == false and replies[2].reason == "BAD_POINT" and replies[2].to == "u-away", "a refused one is answered with the reason, to its sender only")
+    check(fresh.caster:GetStatus("away", 4).usesLeft == 3, "and it cost nothing")
+    senderUserId = "u-spectator"
+    fresh.caster:RequestCastPlayerSkillAt(4, 3, 1, 1)
+    check(#replies == 3 and replies[3].accepted == false and replies[3].reason == "NOT_PARTICIPANT" and replies[3].to == "u-spectator", "a spectator is answered too")
+    fresh.session.active = false
+    fresh.session.Phase = "RESULT"
+    senderUserId = "u-away"
+    fresh.caster:RequestCastPlayerSkillAt(4, 3, 1, 9)
+    check(#replies == 4 and replies[4].accepted == false and replies[4].reason == "NOT_BATTLE" and replies[4].serial == 9, "a confirmation that arrives after the battle is over is refused, and answered")
+    senderUserId = previousSender
+end
+
 print("[VRF][PlayerSkill] rules PASS checks=" .. tostring(checkCount()))

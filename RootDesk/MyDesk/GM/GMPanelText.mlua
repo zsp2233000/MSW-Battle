@@ -85,8 +85,8 @@ script GMPanelText extends Logic
     @ExecSpace("ClientOnly")
     method string Reason(table state)
         -- Name the two storage failures a GM can act on; show any other code verbatim.
-        if state.errorReason == "TIMEOUT" then return "逾時" end
-        if state.errorReason == "CREDIT" then return "Credit 不足" end
+        if state.errorReason == _DocumentCodes.TimeoutStatus then return "逾時" end
+        if state.errorReason == _DocumentCodes.CreditStatus then return "Credit 不足" end
         return tostring(state.diagnosticCode)
     end
 end

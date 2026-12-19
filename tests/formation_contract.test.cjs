@@ -135,8 +135,8 @@ test('#50 saving submits one group with identity from the RPC sender and a versi
   assert.match(save, /doc\.slots\[key\]\.units = clean/, 'only the submitted group changes');
   assert.doesNotMatch(save, /activeSlot/, 'saving never changes the active group');
   const write = method(service, 'Write');
-  assert.match(write, /status = timedOut and "UNCONFIRMED" or "FAILED"/, 'timeouts are reported as unconfirmed, not failed');
-  assert.match(write, /status = "OK"/);
+  assert.match(write, /status = timedOut and "UNCONFIRMED" or _DocumentCodes\.FailedStatus/, 'timeouts are reported as unconfirmed, not failed');
+  assert.match(write, /status = _DocumentCodes\.OkStatus/);
 });
 
 test('#50 client states: dirty by content comparison, three-way confirmation, no stale actions', () => {

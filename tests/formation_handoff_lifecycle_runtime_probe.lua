@@ -46,7 +46,7 @@ local ok, detail = pcall(function()
     _StorageFaults:ConfigureMakerFaults(0, 0, 2.5)
     local barrierSeen = false
     local final = _FormationHandoff:FinalizeMatch(userId, committing, {
-        resolve = function() return matched end, eligible = function() return true end, lifetime = 900,
+        resolve = function() return matched end, lifetime = 900,
         exclusive = function(write)
             -- Time this observation from commit, not from the earlier seal/read waits.
             _TimerService:SetTimerOnce(function()

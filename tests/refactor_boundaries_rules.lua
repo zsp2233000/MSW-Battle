@@ -5,7 +5,7 @@ local memory = _MemoryDocumentStorage:Create()
 storage:UseBackend(_StorageFaults:Wrap(memory))
 local function save(expected, bytes)
     local result
-    storage:Save('P', 'doc', expected, bytes, false, function(status) result = status end)
+    storage:Write('P', 'doc', expected, bytes, function(status) result = status end)
     return result
 end
 local function read()

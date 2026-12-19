@@ -41,7 +41,7 @@ script FormationStorage extends Logic
         -- Drain every page before publishing the result. Partial batches never escape.
         local code, pages = self:Storage(owner):BatchGetAndWait(keys)
         local status = _DocumentCodes:Status(code)
-        if status ~= "OK" then return { status = status } end
+        if status ~= _DocumentCodes.OkStatus then return { status = status } end
         local values = {}
         while true do
             for _, item in ipairs(pages:GetCurrentPageDatas() or {}) do
@@ -49,10 +49,10 @@ script FormationStorage extends Logic
             end
             if pages.IsLastPage then break end
             status = _DocumentCodes:Status(pages:LoadNextPageAndWait())
-            if status ~= "OK" then return { status = status } end
+            if status ~= _DocumentCodes.OkStatus then return { status = status } end
             pages:MoveToNextPageAndWait()
         end
-        return { status = "OK", values = values }
+        return { status = _DocumentCodes.OkStatus, values = values }
     end
 
     @ExecSpace("ServerOnly")
@@ -75,16 +75,9 @@ script FormationStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void Save(string owner, string key, string expected, string raw, boolean swap, any complete)
-        -- Choose direct CAS only for documents that never use exclusive replacement.
-        if swap then self:Swap(owner, key, expected, raw, complete)
-        else self:Write(owner, key, expected, raw, complete) end
-    end
-
-    @ExecSpace("ServerOnly")
     method boolean NeedsReconciliation(string status)
         -- Either a late acknowledgement or competing bytes require a fresh read.
-        return status == "TIMEOUT" or status == "CONFLICT"
+        return status == _DocumentCodes.TimeoutStatus or status == _DocumentCodes.ConflictStatus
     end
 
     @ExecSpace("ServerOnly")
@@ -130,7 +123,7 @@ script FormationStorage extends Logic
             local uncertain = self._T.uncertain and self._T.uncertain[lockName] or nil
             local status = _DocumentCodes:ReadStatus(code, raw)
             if uncertain ~= nil and uncertain.key == key
-                and ((uncertain.deleting and status == "MISSING") or (not uncertain.deleting and code == 0 and raw == uncertain.raw)) then
+                and ((uncertain.deleting and status == _DocumentCodes.MissingStatus) or (not uncertain.deleting and code == 0 and raw == uncertain.raw)) then
                 self._T.uncertain[lockName] = nil
                 self:ReleaseGuard(uncertain.memory, uncertain.lockName, uncertain.etag)
             end
@@ -144,7 +137,7 @@ script FormationStorage extends Logic
         self:Backend():Dispatch("WRITE", key, function(reply)
             -- All documents subject to GM deletion share the same guard, even on updates.
             self:BeginExclusive(owner, key, function(status, guard)
-                if status ~= "OK" then reply(_DocumentCodes:Diagnostic(status)) return end
+                if status ~= _DocumentCodes.OkStatus then reply(_DocumentCodes:Diagnostic(status)) return end
                 self:StoreGuarded(guard, expected ~= "", expected, raw, function(writeCode, retainGuard)
                     if not retainGuard then self:EndExclusive(guard) end
                     reply(writeCode, retainGuard)
@@ -207,7 +200,7 @@ script FormationStorage extends Logic
         -- First creation has no native CAS, so recheck absence with the guard held.
         local storage = self:Storage(guard.profile)
         storage:GetAsync(guard.key, function(readCode, loadedKey, current)
-            if _DocumentCodes:ReadStatus(readCode, current) ~= "MISSING" then
+            if _DocumentCodes:ReadStatus(readCode, current) ~= _DocumentCodes.MissingStatus then
                 complete(readCode == 0 and _DocumentCodes.Conflict or readCode, false)
                 return
             end
@@ -259,6 +252,33 @@ script FormationStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method any NextConflictRetryDelay(table job, table policy)
+        -- Advance the time-budgeted conflict backoff (ADR 0013); nil stops retrying.
+        job.conflicts = job.conflicts + 1
+        local elapsed = (DateTime.UtcNow.Elapsed - job.started) / 1000
+        if policy.onConflict then policy.onConflict(job.conflicts, elapsed) end
+        if elapsed >= policy.conflictBudget then return nil end
+        return policy.conflictDelay(job.conflicts)
+    end
+
+    @ExecSpace("ServerOnly")
+    method any NextAttemptRetryDelay(table job, table policy, boolean conflict)
+        -- Advance the fixed-attempt retry count; nil stops retrying.
+        job.failures = job.failures + 1
+        if (not conflict and not policy.retryErrors) or job.failures >= policy.attempts then return nil end
+        return policy.delay or 0
+    end
+
+    @ExecSpace("ServerOnly")
+    method any NextRetryDelay(table job, table policy, string status)
+        -- Dispatch conflict budget backoff separately from fixed-attempt retries.
+        local conflict = status == _DocumentCodes.ConflictStatus
+            or (policy.busyConflict and status == _DocumentCodes.BusyStatus)
+        if conflict and policy.conflictBudget then return self:NextConflictRetryDelay(job, policy) end
+        return self:NextAttemptRetryDelay(job, policy, conflict)
+    end
+
+    @ExecSpace("ServerOnly")
     method table Mutate(string owner, string key, table policy, any decide, any complete)
         -- decide(bytes or nil) returns { bytes?, value?, retry?, failed? }. No bytes means no write.
         -- Only opt into timeout retries for decisions idempotent across a possible late commit.
@@ -279,25 +299,9 @@ script FormationStorage extends Logic
                 if not active or job.closed then return end
                 active = false
                 if job.timer ~= nil then _TimerService:ClearTimer(job.timer) job.timer = nil end
-                if status == "OK" or status == "INVALID" then finish(status, value) return end
-                local delay = policy.delay or 0
-                local conflict = status == "CONFLICT" or (policy.busyConflict and status == "BUSY")
-                if conflict and policy.conflictBudget then
-                    job.conflicts = job.conflicts + 1
-                    local elapsed = (DateTime.UtcNow.Elapsed - job.started) / 1000
-                    if policy.onConflict then policy.onConflict(job.conflicts, elapsed) end
-                    if elapsed >= policy.conflictBudget then
-                        finish(status, nil)
-                        return
-                    end
-                    delay = policy.conflictDelay(job.conflicts)
-                else
-                    job.failures = job.failures + 1
-                    if (not conflict and not policy.retryErrors) or job.failures >= policy.attempts then
-                        finish(status, nil)
-                        return
-                    end
-                end
+                if status == _DocumentCodes.OkStatus or status == _DocumentCodes.InvalidStatus then finish(status, value) return end
+                local delay = self:NextRetryDelay(job, policy, status)
+                if delay == nil then finish(status, nil) return end
                 if delay <= 0 then attempt() return end
                 job.timer = _TimerService:SetTimerOnce(function()
                     job.timer = nil
@@ -305,22 +309,26 @@ script FormationStorage extends Logic
                 end, delay)
             end
             if policy.timeout then
-                job.timer = _TimerService:SetTimerOnce(function() resolve("TIMEOUT", nil) end, policy.timeout)
+                job.timer = _TimerService:SetTimerOnce(function() resolve(_DocumentCodes.TimeoutStatus, nil) end, policy.timeout)
             end
             self:Read(owner, key, function(status, loadedKey, raw)
                 if not active or job.closed then return end
-                if status == "MISSING" then raw = nil
-                elseif status ~= "OK" then resolve(status, nil) return end
+                if status == _DocumentCodes.MissingStatus then raw = nil
+                elseif status ~= _DocumentCodes.OkStatus then resolve(status, nil) return end
                 local decision = decide(raw)
-                if decision.failed then resolve("INVALID", nil) return end
-                if decision.retry then resolve("FAILED", nil) return end
-                if decision.bytes == nil then resolve("OK", decision.value) return end
+                if decision.failed then resolve(_DocumentCodes.InvalidStatus, nil) return end
+                if decision.retry then resolve(_DocumentCodes.FailedStatus, nil) return end
+                if decision.bytes == nil then resolve(_DocumentCodes.OkStatus, decision.value) return end
                 local function written(result)
                     if not active or job.closed then return end
                     if policy.onWrite then policy.onWrite(result) end
                     resolve(result, decision.value)
                 end
-                self:Save(owner, key, raw or "", decision.bytes, policy.swap == true, written)
+                if policy.swap == true then
+                    self:Swap(owner, key, raw or "", decision.bytes, written)
+                else
+                    self:Write(owner, key, raw or "", decision.bytes, written)
+                end
             end)
         end
         attempt()

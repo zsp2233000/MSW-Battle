@@ -87,14 +87,14 @@ script FormationHandoff extends Logic
         if self._T.ended or (previous ~= nil and previous.writing ~= nil) then return nil end
         local epoch = previous ~= nil and previous.epoch or 0
         local pending = previous ~= nil and previous.pending or nil
-        local done, code, raw = false, "FAILED", nil
+        local done, code, raw = false, _DocumentCodes.FailedStatus, nil
         _FormationStorage:Read(profile, self.StorageKey, function(result, key, value)
             code, raw, done = result, value, true
         end)
         if not self:Await(function() return done end, nil) then return nil end
         local data = nil
-        if code ~= "MISSING" then
-            if code ~= "OK" then return nil end
+        if code ~= _DocumentCodes.MissingStatus then
+            if code ~= _DocumentCodes.OkStatus then return nil end
             local ok, parsed = pcall(function() return _HttpService:JSONDecode(raw) end)
             if not ok or not self:ValidEnvelope(parsed, profile) then return nil end
             data = parsed
@@ -273,7 +273,7 @@ script FormationHandoff extends Logic
         record.pending = { state = target, raw = raw, metadata = metadata, transfer = record.transfer }
         self:Retain(record, ticket.id)
         local outcome = self:Write(ticket, record, raw, metadata)
-        if outcome == "FAILED" or outcome == "REJECTED" then
+        if outcome == _DocumentCodes.FailedStatus or outcome == "REJECTED" then
             record.pending = nil
             self:Publish(ticket, record)
             return false
@@ -306,9 +306,9 @@ script FormationHandoff extends Logic
         if not self:Current(ticket, record) then return "REJECTED" end
         local operation = {}
         record.writing = operation
-        local done, result = false, "FAILED"
+        local done, result = false, _DocumentCodes.FailedStatus
         local ok, failure = pcall(function()
-            _FormationStorage:Save(ticket.profile, self.StorageKey, record.raw, raw, false, function(code)
+            _FormationStorage:Write(ticket.profile, self.StorageKey, record.raw, raw, function(code)
                 result, done = code, true
             end)
             self:Await(function() return done end, nil)
@@ -323,26 +323,26 @@ script FormationHandoff extends Logic
             log("[VRF][Handoff] write requires reconciliation code=" .. tostring(result))
             return "UNCERTAIN"
         end
-        if result ~= "OK" then
+        if result ~= _DocumentCodes.OkStatus then
             log("[VRF][Handoff] write failed code=" .. tostring(result))
-            return "FAILED"
+            return _DocumentCodes.FailedStatus
         end
         record.raw = raw
         record.metadata = self:Metadata(metadata)
         record.pending = nil
         record.epoch = record.epoch + 1
         ticket.epoch = record.epoch
-        return "OK"
+        return _DocumentCodes.OkStatus
     end
 
     @ExecSpace("ServerOnly")
     method any ReadLevelSnapshot(table ticket, table record)
         -- Load confirmed monster levels once before sealing a queue ticket.
-        local done, code, levels = false, "FAILED", nil
+        local done, code, levels = false, _DocumentCodes.FailedStatus, nil
         _MonsterLevelStorage:Read(ticket.profile, function(result, document)
             code, levels, done = result, document ~= nil and document.monsters or nil, true
         end)
-        if not self:Await(function() return done end, function() return self:Current(ticket, record) end) or code ~= "OK" then
+        if not self:Await(function() return done end, function() return self:Current(ticket, record) end) or code ~= _DocumentCodes.OkStatus then
             return nil
         end
         return levels
@@ -369,14 +369,14 @@ script FormationHandoff extends Logic
         record.metadata = self:Metadata(metadata)
         record.pending = { state = "QUEUED", raw = raw, metadata = metadata, transfer = transfer }
         local outcome = self:Write(ticket, record, raw, metadata)
-        if outcome == "FAILED" or outcome == "REJECTED" then
+        if outcome == _DocumentCodes.FailedStatus or outcome == "REJECTED" then
             self._T.byId[record.attempt] = nil
             record.attempt, record.metadata, record.transfer = previous.attempt, previous.metadata, previous.transfer
             record.pending, record.lockAttempt = nil, ""
             if record.attempt ~= "" then self._T.byId[record.attempt] = record end
         end
         self:Publish(ticket, record)
-        if outcome ~= "OK" then ticket.failure = "RESERVATION_SAVE_FAILED" return false end
+        if outcome ~= _DocumentCodes.OkStatus then ticket.failure = "RESERVATION_SAVE_FAILED" return false end
         return true
     end
 
@@ -444,19 +444,35 @@ script FormationHandoff extends Logic
         -- Recognition must precede lookup. The caller stamps the board before waiting on
         -- cancellation or storage; only the final durable transition excludes Stop Entry.
         if ticket.data == nil then return "STALE" end
-        if ticket.data.state == "QUEUED" and not self:BeginSave(userId, ticket, intent.live) then
+        local isCurrent = intent.isCurrent
+        local deadline = intent.deadline or 0
+        local function live()
+            return isCurrent == nil or isCurrent(false)
+        end
+        local function eligible()
+            return ticket.data ~= nil and ticket.data.state == "SAVING"
+                and (deadline == 0 or _MatchRuntime:Now() < deadline)
+                and (isCurrent == nil or isCurrent(true))
+        end
+        if ticket.data.state == "QUEUED" and not self:BeginSave(userId, ticket, live) then
             return "HANDOFF_SAVE_FAILED"
         end
         if ticket.data.state ~= "SAVING" then return "STALE" end
         local matched = intent.resolve()
-        if matched == nil or not intent.eligible() then return "STALE" end
+        if matched == nil or not eligible() then return "STALE" end
         if not self:Belongs(ticket.data, matched) then return "QUEUE_RESULT_INVALID" end
-        local sealed = self:Seal(userId, ticket, intent.eligible)
-        if not intent.eligible() then return "STALE" end
+        local sealed = self:Seal(userId, ticket, eligible)
+        if not eligible() then return "STALE" end
         if not sealed then return "HANDOFF_SEAL_FAILED" end
-        local committed = intent.exclusive(function()
+        local function write()
             return self:Commit(userId, ticket, matched, intent.lifetime)
-        end)
+        end
+        local committed = false
+        if intent.exclusive ~= nil then
+            committed = intent.exclusive(write)
+        else
+            committed = write()
+        end
         return committed and "SEALED" or "HANDOFF_SAVE_FAILED"
     end
 
@@ -546,7 +562,7 @@ script FormationHandoff extends Logic
             log("[VRF][Handoff] transition=SAVING->COMMITTING; cancellation closed")
             self:Publish(ticket, record)
             record.pending = { state = "COMMITTING", raw = raw, metadata = metadata, transfer = record.transfer }
-            if self:Write(ticket, record, raw, metadata) ~= "OK" then self:Publish(ticket, record) return false end
+            if self:Write(ticket, record, raw, metadata) ~= _DocumentCodes.OkStatus then self:Publish(ticket, record) return false end
             self:Publish(ticket, record)
         elseif record.metadata.state ~= "COMMITTING" or record.metadata.matchKey ~= matched.key then
             return false
@@ -663,7 +679,7 @@ script FormationHandoff extends Logic
         _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
             if self._T.ended then return end
             local units, skillLoadout, reason = nil, nil, "READ_FAILED"
-            if status == "OK" and raw ~= nil then
+            if status == _DocumentCodes.OkStatus and raw ~= nil then
                 local ok, data = pcall(function() return _HttpService:JSONDecode(raw) end)
                 if not ok or not self:ValidEnvelope(data, profile) or type(data.transfer) ~= "table" then
                     reason = "NO_ROSTER"
@@ -698,7 +714,7 @@ script FormationHandoff extends Logic
         end
         if record.pending ~= pending or record.observedRaw ~= record.raw then return false end
         local outcome = self:Write(ticket, record, pending.raw, pending.metadata)
-        if outcome ~= "OK" then return false end
+        if outcome ~= _DocumentCodes.OkStatus then return false end
         record.transfer = pending.transfer
         self:Publish(ticket, record)
         log("[VRF][Handoff] reconciled=" .. pending.state)
@@ -737,8 +753,8 @@ script FormationHandoff extends Logic
         if raw == nil then return false end
         record.pending = { state = terminalState, raw = raw, metadata = metadata, transfer = nil }
         local outcome = self:Write(ticket, record, raw, metadata)
-        if outcome ~= "OK" then
-            if outcome == "FAILED" or outcome == "REJECTED" then record.pending = nil end
+        if outcome ~= _DocumentCodes.OkStatus then
+            if outcome == _DocumentCodes.FailedStatus or outcome == "REJECTED" then record.pending = nil end
             return false
         end
         record.transfer = nil

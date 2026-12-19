@@ -17,8 +17,7 @@ local ok, detail = pcall(function()
         local matched = { key = 'local-failure-' .. ticket.id, home = profile, away = 'hf2602',
             homeAttempt = ticket.data.requestId, awayAttempt = 'peer', homeSource = ticket.data.source, awaySource = 'other' }
         return _FormationHandoff:FinalizeMatch(userId, ticket, {
-            resolve = function() return matched end, eligible = function() return true end, lifetime = 900,
-            exclusive = exclusive or function(write) return write() end,
+            resolve = function() return matched end, lifetime = 900, exclusive = exclusive,
         })
     end
     local session = _FormationService:GetSession(userId)

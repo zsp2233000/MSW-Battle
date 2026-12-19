@@ -75,9 +75,9 @@ script FactionWar extends Logic
     method void ReadProfileKey(string profile, string storageKey, any read, any complete)
         -- One small per-profile value: "" when nothing was stored yet, read(raw) when storage returned a value (read gives the value to deliver, or nil for something that is not one), nil when storage failed.
         _FormationStorage:Read(profile, storageKey, function(status, stored, raw)
-            if status == "MISSING" then
+            if status == _DocumentCodes.MissingStatus then
                 complete("")
-            elseif status == "OK" then
+            elseif status == _DocumentCodes.OkStatus then
                 complete(read(raw))
             else
                 complete(nil)
@@ -135,16 +135,16 @@ script FactionWar extends Logic
             end
         end
         _FormationStorage:Read(profile, self.TownKey, function(status, key, raw)
-            local missing = status == "MISSING"
-            if not missing and status ~= "OK" then
+            local missing = status == _DocumentCodes.MissingStatus
+            if not missing and status ~= _DocumentCodes.OkStatus then
                 log("[VRF][FactionWar] town not remembered profile=" .. profile .. " town=" .. town .. " read code=" .. tostring(status))
                 done()
             elseif raw == town then
                 log("[VRF][FactionWar] town already remembered profile=" .. profile .. " town=" .. town)
                 done()
             else
-                _FormationStorage:Save(profile, self.TownKey, missing and "" or raw, town, false, function(writeCode)
-                    if writeCode == "OK" then
+                _FormationStorage:Write(profile, self.TownKey, missing and "" or raw, town, function(writeCode)
+                    if writeCode == _DocumentCodes.OkStatus then
                         log("[VRF][FactionWar] town remembered profile=" .. profile .. " town=" .. town)
                     else
                         log("[VRF][FactionWar] town not remembered profile=" .. profile .. " town=" .. town .. " write code=" .. tostring(writeCode))
@@ -174,8 +174,8 @@ script FactionWar extends Logic
                 return
             end
             if faction == "" and choice ~= "" then
-                _FormationStorage:Save(profile, self.FactionKey, "", choice, false, function(code)
-                    if code == "OK" then
+                _FormationStorage:Write(profile, self.FactionKey, "", choice, function(code)
+                    if code == _DocumentCodes.OkStatus then
                         self:EnterFrontline(userId, player, choice)
                     else
                         self:ReadFaction(profile, function(saved)

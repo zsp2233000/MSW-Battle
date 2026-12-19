@@ -40,8 +40,7 @@ local ok, failure = pcall(function()
     local function eligible() return true end
     _StorageFaults:ConfigureMakerFaults(0, 1, 0)
     local final = handoff:FinalizeMatch(userId, ticket, {
-        resolve = function() return pairing end, eligible = eligible, lifetime = 900,
-        exclusive = function(write) return write() end,
+        resolve = function() return pairing end, lifetime = 900,
     })
     assert(final == "HANDOFF_SAVE_FAILED" and not handoff:CanCancel(ticket), "uncertain commit still owns the pairing")
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)

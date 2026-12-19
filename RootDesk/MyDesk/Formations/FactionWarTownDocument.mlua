@@ -197,9 +197,9 @@ script FactionWarTownDocument extends Logic
     method void ReadTownsRaw(any complete)
         -- Keep the exact bytes for a subsequent CAS; nil bytes on a valid board mean the key is absent.
         _FormationStorage:Read(self:StorageOwner(), self.TownStorageKey, function(status, key, raw)
-            if status == "MISSING" then
+            if status == _DocumentCodes.MissingStatus then
                 complete(self:InitialTowns(), nil)
-            elseif status == "OK" then
+            elseif status == _DocumentCodes.OkStatus then
                 local towns = self:DecodeTowns(raw)
                 complete(towns, towns ~= nil and raw or nil)
             else
@@ -211,7 +211,7 @@ script FactionWarTownDocument extends Logic
     @ExecSpace("ServerOnly")
     method void SwapTowns(any expected, table towns, any complete)
         -- Match the exact bytes read; the shared seam guards only creation of an absent document.
-        _FormationStorage:Save(self:StorageOwner(), self.TownStorageKey, expected or "", _HttpService:JSONEncode(towns), true, function(code)
+        _FormationStorage:Swap(self:StorageOwner(), self.TownStorageKey, expected or "", _HttpService:JSONEncode(towns), function(code)
             complete(self:SwapResult(code))
         end)
     end
@@ -219,7 +219,8 @@ script FactionWarTownDocument extends Logic
     @ExecSpace("ServerOnly")
     method string SwapResult(string status)
         -- Treat competing creation and a CAS miss as the same board conflict.
-        local result = status == "OK" and "OK" or ((status == "CONFLICT" or status == "BUSY") and "CONFLICT" or "FAILED")
+        local result = status == _DocumentCodes.OkStatus and _DocumentCodes.OkStatus
+            or ((status == _DocumentCodes.ConflictStatus or status == _DocumentCodes.BusyStatus) and _DocumentCodes.ConflictStatus or _DocumentCodes.FailedStatus)
         log("[VRF][FactionWar] swap code=" .. status .. " result=" .. result)
         return result
     end
@@ -230,7 +231,7 @@ script FactionWarTownDocument extends Logic
         if not Environment:IsMakerPlay() then complete(false) return end
         local raw = _HttpService:JSONEncode(towns)
         _FormationStorage:Mutate(self:StorageOwner(), self.TownStorageKey, { swap = true, attempts = 2, timeout = 10 },
-            function() return { bytes = raw } end, function(status) complete(status == "OK") end)
+            function() return { bytes = raw } end, function(status) complete(status == _DocumentCodes.OkStatus) end)
     end
 
     method integer Deduction(string target, string result, any kind)
@@ -393,7 +394,7 @@ script FactionWarTownDocument extends Logic
         end, function(status, decision, job)
             if self._T.settling[operation.matchKey] ~= operation then return end
             self._T.settling[operation.matchKey] = nil
-            if status ~= "OK" then decision = { outcome = self:Outcome(operation, "FAILED", nil) } end
+            if status ~= _DocumentCodes.OkStatus then decision = { outcome = self:Outcome(operation, "FAILED", nil) } end
             local outcome = decision.outcome
             outcome.conflicts = job.conflicts
             log("[VRF][FactionWarAttack] settle match=" .. operation.matchKey .. " status=" .. outcome.status .. " conflicts=" .. tostring(job.conflicts))

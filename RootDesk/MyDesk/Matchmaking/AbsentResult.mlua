@@ -50,8 +50,8 @@ script AbsentResult extends Logic
     method void Read(string profile, any complete)
         -- complete(record, raw, readable): record is nil when nothing usable is stored; readable is false only when storage failed.
         _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
-            if status == "MISSING" then complete(nil, "", true) return end
-            if status ~= "OK" then complete(nil, "", false) return end
+            if status == _DocumentCodes.MissingStatus then complete(nil, "", true) return end
+            if status ~= _DocumentCodes.OkStatus then complete(nil, "", false) return end
             complete(self:Decode(raw), raw, true)
         end)
     end
@@ -79,10 +79,10 @@ script AbsentResult extends Logic
             elseif same then return {} end
             return { bytes = _HttpService:JSONEncode(record) }
         end, function(status, value, job)
-            if status ~= "OK" then
+            if status ~= _DocumentCodes.OkStatus then
                 log_error("[VRF][AbsentResult] update failed profile=" .. profile .. " match=" .. record.id .. " status=" .. status .. " attempts=" .. tostring(job.attempts))
             end
-            complete(status == "OK")
+            complete(status == _DocumentCodes.OkStatus)
         end)
     end
 

@@ -21,7 +21,7 @@ local ok, detail = pcall(function()
     local matched = { key = 'reserve-' .. ticket.id, home = profile, away = 'hf2602', homeAttempt = ticket.data.requestId }
     local sealed = false
     local result = _FormationHandoff:FinalizeMatch(userId, ticket, {
-        resolve = function() return matched end, eligible = function() return true end, lifetime = 900,
+        resolve = function() return matched end, lifetime = 900,
         exclusive = function()
             -- Observe the sealed boundary without starting a durable match.
             sealed = ticket.data.state == 'SAVING'

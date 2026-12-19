@@ -197,8 +197,7 @@ do
     local function eligible() return true end
     h.fault = function() return 1000004, true end
     local final = root:FinalizeMatch("a", ticket, {
-        resolve = function() return matching end, eligible = eligible, lifetime = 900,
-        exclusive = function(write) return write() end,
+        resolve = function() return matching end, lifetime = 900,
     })
     assert(final == "HANDOFF_SAVE_FAILED" and not root:CanCancel(ticket))
     assert(root:ResumeTransfer("a", ticket, matching, 900) and ticket.data.state == "TRANSFER")

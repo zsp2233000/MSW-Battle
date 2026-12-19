@@ -8,32 +8,41 @@ script DocumentCodes extends Logic
     property integer Busy = 1000007
     property integer Conflict = 2000000
     property integer Invalid = 2000001
+    property string OkStatus = "OK"
+    property string MissingStatus = "MISSING"
+    property string TimeoutStatus = "TIMEOUT"
+    property string ConflictStatus = "CONFLICT"
+    property string BusyStatus = "BUSY"
+    property string CreditStatus = "CREDIT"
+    property string InvalidStatus = "INVALID"
+    property string FailedStatus = "FAILED"
 
     @ExecSpace("ServerOnly")
     method integer Diagnostic(string status)
         -- Preserve the numeric field on existing GM and formation RPC replies.
-        local values = { OK = 0, MISSING = self.NotFound, TIMEOUT = self.Timeout, CREDIT = self.Credit,
-            BUSY = self.Busy, CONFLICT = self.Conflict, INVALID = self.Invalid }
+        local values = { [self.OkStatus] = 0, [self.MissingStatus] = self.NotFound, [self.TimeoutStatus] = self.Timeout,
+            [self.CreditStatus] = self.Credit, [self.BusyStatus] = self.Busy, [self.ConflictStatus] = self.Conflict,
+            [self.InvalidStatus] = self.Invalid }
         return values[status] or self.Failure
     end
 
     @ExecSpace("ServerOnly")
     method string ReadStatus(any code, any raw)
         -- Some adapters return success and no bytes for an absent key.
-        if code == 0 and raw == nil then return "MISSING" end
+        if code == 0 and raw == nil then return self.MissingStatus end
         return self:Status(code)
     end
 
     @ExecSpace("ServerOnly")
     method string Status(any code)
         -- Only the storage boundary translates native and synthetic CAS results.
-        if code == 0 then return "OK" end
-        if code == self.NotFound then return "MISSING" end
-        if code == self.Timeout then return "TIMEOUT" end
-        if code == self.Conflict then return "CONFLICT" end
-        if code == self.Busy then return "BUSY" end
-        if code == self.Credit then return "CREDIT" end
-        if code == self.Invalid then return "INVALID" end
-        return "FAILED"
+        if code == 0 then return self.OkStatus end
+        if code == self.NotFound then return self.MissingStatus end
+        if code == self.Timeout then return self.TimeoutStatus end
+        if code == self.Conflict then return self.ConflictStatus end
+        if code == self.Busy then return self.BusyStatus end
+        if code == self.Credit then return self.CreditStatus end
+        if code == self.Invalid then return self.InvalidStatus end
+        return self.FailedStatus
     end
 end

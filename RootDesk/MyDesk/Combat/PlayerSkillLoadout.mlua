@@ -189,7 +189,7 @@ script PlayerSkillLoadout extends Logic
     @ExecSpace("ServerOnly")
     method void SwapStorageSlots(string profile, string expected, string raw, any complete)
         -- Preserve the exact attempted bytes only when the storage operation can still commit.
-        _FormationStorage:Save(profile, self.StorageKey, expected, raw, true, function(code, mayCommit)
+        _FormationStorage:Swap(profile, self.StorageKey, expected, raw, function(code, mayCommit)
             complete(code, mayCommit == true and raw or nil)
         end)
     end
@@ -202,8 +202,8 @@ script PlayerSkillLoadout extends Logic
             return
         end
         _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
-            local missing = status == "MISSING"
-            if not missing and status ~= "OK" then
+            local missing = status == _DocumentCodes.MissingStatus
+            if not missing and status ~= _DocumentCodes.OkStatus then
                 complete(nil, false, "", "讀取技能配置失敗（" .. tostring(status) .. "）")
                 return
             end
@@ -288,7 +288,7 @@ script PlayerSkillLoadout extends Logic
             -- Persist only the targeted removal. A republished skill must not silently re-equip itself.
             local cleaned = self:EncodeLoadout(slots)
             self:SwapStorageSlots(profile, raw, cleaned, function(code, unconfirmedRaw)
-                if code == "OK" then
+                if code == _DocumentCodes.OkStatus then
                     record.raw = cleaned
                     complete(record, message)
                 else
@@ -309,7 +309,7 @@ script PlayerSkillLoadout extends Logic
         if nextSlots == nil then complete(false, "無法放到這個鍵位", false, nil) return end
         local raw = self:EncodeLoadout(nextSlots)
         self:SwapStorageSlots(record.profile, record.raw, raw, function(code, unconfirmedRaw)
-            if code == "OK" then
+            if code == _DocumentCodes.OkStatus then
                 record.slots, record.raw = nextSlots, raw
                 complete(true, "", false, nil)
             else

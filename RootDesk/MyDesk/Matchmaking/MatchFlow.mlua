@@ -584,18 +584,16 @@ script MatchFlow extends Logic
         self:ClearGuardClock(userId)
         self:PublishState(userId, "OPPONENT_FOUND")
         local matched = nil
-        local function live()
-            return playerFlow.phase == phase and self:Player(userId) ~= nil
+        local function isCurrent(requireIdle)
+            return playerFlow.phase == phase and self:Player(userId) ~= nil and (not requireIdle or not playerFlow.busy)
         end
         local status = _FormationHandoff:FinalizeMatch(userId, phase.handoff, {
-            lifetime = self.TransferLifetimeSeconds, live = live,
+            lifetime = self.TransferLifetimeSeconds,
+            deadline = self:EntryDeadline(phase),
+            isCurrent = isCurrent,
             resolve = function()
                 matched = self:ResolvePairing(userId, phase, pairing)
                 return matched
-            end,
-            eligible = function()
-                return live() and phase.handoff.data ~= nil and phase.handoff.data.state == "SAVING"
-                    and not playerFlow.busy and _MatchRuntime:Now() < self:EntryDeadline(phase)
             end,
             exclusive = function(commit)
                 return self:WithBusy(userId, function()

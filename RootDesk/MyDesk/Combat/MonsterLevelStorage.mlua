@@ -41,17 +41,17 @@ script MonsterLevelStorage extends Logic
     method void Read(string profile, any complete)
         -- An absent key is a read-only Lv1 default; errors never become writable defaults.
         _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
-            if status == "MISSING" then
-                complete("OK", { schema = 1, monsters = {}, settled = {} }, "")
-            elseif status ~= "OK" then
+            if status == _DocumentCodes.MissingStatus then
+                complete(_DocumentCodes.OkStatus, { schema = 1, monsters = {}, settled = {} }, "")
+            elseif status ~= _DocumentCodes.OkStatus then
                 complete(status, nil, nil)
             else
                 local document = self:Decode(raw)
                 if document == nil then
                     log_error("[VRF][MonsterLevels] invalid document profile=" .. profile)
-                    complete("INVALID", nil, nil)
+                    complete(_DocumentCodes.InvalidStatus, nil, nil)
                 else
-                    complete("OK", document, raw)
+                    complete(_DocumentCodes.OkStatus, document, raw)
                 end
             end
         end)
@@ -78,7 +78,7 @@ script MonsterLevelStorage extends Logic
             return decision
         end, function(status, result, job)
             operation.attempts = job.attempts
-            if status ~= "OK" then self:Finish(operation, "FAILED") return end
+            if status ~= _DocumentCodes.OkStatus then self:Finish(operation, "FAILED") return end
             operation.duplicate = result.duplicate
             operation.levels = result.levels
             self:Finish(operation, "SAVED")

@@ -56,14 +56,14 @@ test('the last town is one small per-profile key written through the storage bou
   assert.match(reader, /complete\(""\)[^]*complete\(read\(raw\)\)[^]*complete\(nil\)/, 'nothing stored reads as "", a stored value as what read() makes of it (nil when it is not a value), a storage error as unreadable, never as a guess');
   const codes = source('RootDesk/MyDesk/Formations/DocumentCodes.mlua');
   assert.equal((codes.match(/code == 0 and raw == nil/g) || []).length, 1, 'one missing-bytes rule');
-  assert.match(body(codes, 'ReadStatus'), /code == 0 and raw == nil then return "MISSING" end/);
-  assert.match(body(codes, 'Status'), /code == self\.NotFound then return "MISSING" end/);
-  assert.match(body(text, 'StoreTown'), /status == "MISSING"/, 'remembering a town uses the same missing-profile rule');
+  assert.match(body(codes, 'ReadStatus'), /code == 0 and raw == nil then return self\.MissingStatus end/);
+  assert.match(body(codes, 'Status'), /code == self\.NotFound then return self\.MissingStatus end/);
+  assert.match(body(text, 'StoreTown'), /status == _DocumentCodes\.MissingStatus/, 'remembering a town uses the same missing-profile rule');
   assert.deepEqual(silentExits(body(text, 'Remember')), [], 'a request that is refused or coalesced says so instead of returning silently');
   assert.match(body(text, 'Remember'), /town remember skipped[^\n]*\n\s+return/, 'the invalid input is logged');
   assert.match(body(text, 'Remember'), /town remember coalesced[^\n]*\n\s+return/, 'the write that is already running is logged');
   const store = body(text, 'StoreTown');
-  assert.match(store, /_FormationStorage:Save\(profile, self\.TownKey/, 'the write goes through FormationStorage');
+  assert.match(store, /_FormationStorage:Write\(profile, self\.TownKey/, 'the write goes through FormationStorage');
   assert.match(store, /raw == town/, 'an unchanged town costs no write');
   assert.match(store, /\[VRF\]\[FactionWar\] town not remembered/, 'a failed write is logged, never raised');
   assert.match(body(text, 'Remember'), /_T\.remembering\[profile\]/, 'one write per profile runs at a time; the newest town is written afterwards');

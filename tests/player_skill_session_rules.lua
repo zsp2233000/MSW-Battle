@@ -73,6 +73,20 @@ do
     check(#settled == 2, "both human sides were settled once")
 end
 
+-- POINT HIT PIPELINE: a point skill through BattleSession.QueueSkillHit delivers attacker = nil and allowHitStop = true.
+do
+    local match = newMatch()
+    local session = match.session
+    match:user("u-home", "home")
+    match:unit("home_1", "PLAYER", "monster_home", 400).entity.TransformComponent.WorldPosition = { x = -6, y = 0 }
+    local near = match:unit("away_near", "ENEMY", "monster_away", 400)
+    near.entity.TransformComponent.WorldPosition = { x = 3, y = 1 }
+    match:begin()
+    check(session._T.skillCaster:TryCastSkillForUser("u-home", 4, { x = 3, y = 1 }).accepted == true, "point skill accepted")
+    match:steps(1)
+    check(near.unit.Hp == 390 and near.unit.applied[1].amount == 10 and near.unit.applied[1].attacker == nil and near.unit.applied[1].allowHitStop == true, "point skill hits with no attacker and usual hit stop")
+end
+
 -- A guard's falling roster ends the battle but earns no player storage record.
 do
     local match = newMatch({ away = "guard:gushan" })

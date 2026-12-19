@@ -111,13 +111,13 @@ script GMPanel extends Logic
             self._T.pending = false
             self._T.loadRequest = 0
             self._T.activeRequest = 0
-            self._T.status = "TIMEOUT"
+            self._T.status = _DocumentCodes.TimeoutStatus
             self:Render()
         end
         if self._T.enteringTestBattle and _UtilLogic.ElapsedSeconds - (self._T.testBattleStartedAt or 0) > self.LoadTimeoutSeconds then
             self._T.enteringTestBattle = false
             self._T.testBattleStartedAt = 0
-            self:ShowTestBattleStatus("TIMEOUT")
+            self:ShowTestBattleStatus(_DocumentCodes.TimeoutStatus)
         end
     end
 
@@ -435,7 +435,7 @@ script GMPanel extends Logic
         if kind == "IDENTITY" then
             if requestId ~= self._T.identityRequest or self._T.identityRequest == 0 then return end
             self._T.identityRequest = 0
-            self._T.authorized = response.status == "OK"
+            self._T.authorized = response.status == _DocumentCodes.OkStatus
             self._T.profile = response.profile or ""
             if not self._T.authorized then self:Close() end
             log("[VRF][GMPanel] authorized=" .. tostring(self._T.authorized))
@@ -859,7 +859,7 @@ script GMPanel extends Logic
         self.deleteButton.Entity:SetEnable(canDelete)
         self.deleteButton.Enable = canDelete and not busy
         self.deleteButton.Entity.TextGUIRendererComponent.Text = layout.formations and "清空編隊" or "刪除"
-        local conflicted = self._T.status == "CONFLICT"
+        local conflicted = self._T.status == _DocumentCodes.ConflictStatus
         self.forceButton.Entity:SetEnable(conflicted and self._T.draft ~= nil)
         self.forceButton.Enable = conflicted and self._T.draft ~= nil and not busy
         self.reloadButton.Entity:SetEnable(conflicted)
