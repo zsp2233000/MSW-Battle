@@ -50,7 +50,7 @@ script GMPanelText extends Logic
             TEST_BATTLE_ROOM_FAILED = "建立測試戰場失敗，請稍後再試",
             TEST_BATTLE_MOVE_FAILED = "進入測試戰場失敗，請稍後再試" }
         if state.item == "ECONOMY" and status == "INVALID_PROGRESS" then return "楓幣或技能等級無效，存檔未改" end
-        if state.item == "ECONOMY" and status == "UNAVAILABLE" then return "技能庫尚未就緒，請重試" end
+        if state.item == "ECONOMY" and status == "UNAVAILABLE" and not state.online then return "技能庫尚未就緒，請重試" end
         if status == "CORRUPT" then return self:Damaged(state.item) end
         if status == "UNAVAILABLE" and state.online then return "在線名單讀取失敗，請重新整理" end
         if status == "STORAGE_ERROR" then

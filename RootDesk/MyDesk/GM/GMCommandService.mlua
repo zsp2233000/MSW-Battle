@@ -75,6 +75,7 @@ script GMCommandService extends Logic
 
     @ExecSpace("ServerOnly")
     method any Catalog(string key)
+        -- Resolve the authoritative catalog for the selected save item.
         if key ~= _PlayerEconomyStorage.StorageKey then return _FormationService:GetCatalog() end
         -- Offline targets have no player entity. All published skills come from the lobby catalog.
         local catalog = _PlayerSkillLoadout:ResolveCatalog(nil)
@@ -327,7 +328,7 @@ script GMCommandService extends Logic
         local rules = _PlayerEconomyRules
         if action == "RESET_ECONOMY" then
             document.mesos = rules.DefaultMesos
-            document.skillLevels = {}
+            for _, skill in ipairs(library) do document.skillLevels[skill.SkillId] = nil end
         else
             local rows = command.rows
             if rows == nil then rows = {} end

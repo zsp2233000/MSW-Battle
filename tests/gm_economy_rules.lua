@@ -59,6 +59,7 @@ assert(#history == 2 and history[1].gm == gm and history[1].timeMs == 12345 and 
 assert(history[1].key == "PlayerEconomyV1" and history[1].outcome == "SAVED")
 local reset = run("RESET_ECONOMY", forced)
 assert(reset.mesos == 0 and reset.rows[2].level == 1 and _PlayerEconomyStorage:Decode(reset.expected).settled[1] == "match")
+assert(_PlayerEconomyStorage:Decode(reset.expected).skillLevels.hidden == 4, "reset must preserve delisted skills")
 local restored = run("RESTORE_ECONOMY", reset, {recordId = history[1].id})
 assert(restored.expected == newer)
 replace(newer, "broken")

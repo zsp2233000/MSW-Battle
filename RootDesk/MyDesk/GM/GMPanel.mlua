@@ -324,6 +324,7 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void SaveEconomy()
+        -- Keep unchanged fields out of the draft so forced writes preserve concurrent updates.
         local draft = { action = "SAVE_ECONOMY", rows = {} }
         local balance = self.mesosInput.Text
         local mesos = string.match(balance, "^%d+$") and tonumber(balance) or nil
@@ -607,12 +608,14 @@ script GMPanel extends Logic
             local view = self._T.rowViews[index]
             if isvalid(view) then
                 local levelText = self:InputText(data, "LevelInput")
-                local experienceText = self:InputText(data, "ExperienceInput")
-                local dirty = levelText ~= tostring(data.level) or experienceText ~= tostring(data.experience)
-                local invalid = self:InvalidProgress(levelText, experienceText)
+                local dirty = levelText ~= tostring(data.level)
+                local invalid
                 if data.skillId ~= nil then
-                    dirty = levelText ~= tostring(data.level)
                     invalid = not _PlayerEconomyRules:IsValidSkillLevel(self:Integer(levelText))
+                else
+                    local experienceText = self:InputText(data, "ExperienceInput")
+                    dirty = dirty or experienceText ~= tostring(data.experience)
+                    invalid = self:InvalidProgress(levelText, experienceText)
                 end
                 local state = invalid and "invalid" or (dirty and "dirty" or "clean")
                 -- Recolor only on a state change so idle rows cost nothing per tick.
