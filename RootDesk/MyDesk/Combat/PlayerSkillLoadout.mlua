@@ -336,6 +336,18 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean EnsureLoaded(any catalog)
+        -- Both town screens can be the first consumer of the lobby catalog.
+        if not isvalid(catalog) then return false end
+        if not catalog.IsLoaded and not self._T.loadingCatalog then
+            self._T.loadingCatalog = true
+            catalog:Load("SkillData")
+            self._T.loadingCatalog = false
+        end
+        return catalog.IsLoaded
+    end
+
+    @ExecSpace("ServerOnly")
     method Entity EditablePlayer(string userId)
         -- Resolve the actual requester on an editable lobby or town map, never a client-supplied target.
         local player = _UserService:GetUserEntityByUserId(userId)
@@ -397,14 +409,7 @@ script PlayerSkillLoadout extends Logic
                 self:PushState(userId)
             end
         end
-        if not isvalid(catalog) or not catalog.IsLoaded then
-            if isvalid(catalog) and not self._T.loadingCatalog then
-                self._T.loadingCatalog = true
-                catalog:Load("SkillData")
-                self._T.loadingCatalog = false
-            end
-            if not isvalid(catalog) or not catalog.IsLoaded then respond(nil, "技能庫尚未就緒，請重試") return end
-        end
+        if not self:EnsureLoaded(catalog) then respond(nil, "技能庫尚未就緒，請重試") return end
         if self:EditablePlayer(userId) ~= player then respond(nil, "") return end
         self:LoadFor(operation, catalog:GetLibrary(userId), respond)
     end

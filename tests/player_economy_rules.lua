@@ -265,6 +265,18 @@ check(opCas.status == "SAVED" and opCas.gained == 20 and opCas.mesos == 120, "CA
 st, doc = readDoc("p6")
 check(doc.mesos == 120 and doc.skillLevels.s1 == 4 and #doc.settled == 2, "both concurrent update and settlement survive CAS retry")
 
+-- A spender must not replay against a newly credited balance after a CAS conflict.
+firstWrite, injected = true, false
+local conflict
+storage:Upgrade("p6", "s1", 4, function() return {{SkillId="s1"}} end, function(status) conflict=status end)
+check(conflict == "FUNDS", "insufficient balance cannot be charged")
+seedRaw(backend, "p6", storage:Encode({ schema=1, mesos=300, skillLevels={s1=4}, settled={} }))
+injected = false
+storage:Upgrade("p6", "s1", 4, function() return {{SkillId="s1"}} end, function(status) conflict=status end)
+drainTimers()
+st, doc = readDoc("p6")
+check(conflict == _DocumentCodes.ConflictStatus and doc.mesos == 100 and doc.skillLevels.s1 == 4, "CAS loser must reload without charging")
+
 -- 9. Invalid inputs fail immediately; OnEndPlay abandons pending work.
 backend = resetBackend()
 local opInvalidProfile = storage:Settle("", "m-x", { slime = 1 }, false)
@@ -302,5 +314,44 @@ check(opNotifyDup.duplicate and #sentRoomEvents == 1, "duplicate settlement with
 _RoomService.IsInstanceRoom = function() return false end
 local opLocalNotify = storage:Settle("p9", "m-notify-local", { slime = 1 }, false)
 check(opLocalNotify.status == "SAVED" and #localRefreshes == 1 and localRefreshes[1] == "p9", "static room settlement refreshes town balance directly")
+
+-- #163: quote a published skill and buy exactly the level displayed.
+do
+    local skill = { SkillId = "fire", Damage = 20, DamagePerLevel = 2 }
+    local library = { skill }
+    local function buy(level, allowed)
+        local status, result
+        storage:Upgrade("buyer", "fire", level, function()
+            if allowed ~= false then return library end
+        end, function(s, r) status, result = s, r end)
+        drainTimers()
+        return status, result
+    end
+    backend = resetBackend()
+    check(buy(1) == "FUNDS", "new players cannot spend")
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=2250, settled={"match"}, skillLevels={removed=7}}))
+    check(buy(1, false) == "LOCKED", "locked player cannot spend")
+    library = {}
+    check(buy(1) == "UNLISTED", "delisted skill cannot be bought")
+    library = {skill}
+    for level = 1, 9 do
+        local status, result = buy(level)
+        check(status == "OK" and result.skillLevels.fire == level + 1, "upgrade once")
+        check(buy(level) == "STALE", "replayed click never buys another level")
+    end
+    st, doc = readDoc("buyer")
+    check(doc.mesos == 0 and doc.settled[1] == "match" and doc.skillLevels.removed == 7, "2250 total; history and unlisted levels survive")
+    check(buy(10) == "MAX" and rules:SkillDamage(skill, 10) == 38, "max damage and cap")
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=200, settled={}, skillLevels={}}))
+    local dispatch = backend.Dispatch
+    backend.Dispatch = function(self, op, key, perform, cb)
+        if op == "WRITE" then
+            dispatch(self, op, key, perform, function() cb(_DocumentCodes.Timeout, false) end)
+        else dispatch(self, op, key, perform, cb) end
+    end
+    check(buy(1) == _DocumentCodes.TimeoutStatus, "lost acknowledgement requires reread")
+    st, doc = readDoc("buyer")
+    check(doc.mesos == 150 and doc.skillLevels.fire == 2, "confirmed by reread, not blind repeat")
+end
 
 print("[VRF][PlayerEconomy] PASS checks=" .. tostring(checks))

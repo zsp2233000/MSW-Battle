@@ -34,6 +34,15 @@ script PlayerEconomyRules extends Logic
             and level <= self.MaxSkillLevel and level % 1 == 0
     end
 
+    method integer SkillDamage(table skill, integer level)
+        -- Only damage scales; never mutate the shared catalog definition.
+        return skill.Damage + skill.DamagePerLevel * (level - 1)
+    end
+
+    method integer UpgradeCost(integer level)
+        return 50 * level
+    end
+
     method integer KillReward(boolean isGuardOpponent)
         -- Human opponent kills grant 10 mesos; town guard kills grant 5 mesos.
         return isGuardOpponent and self.GuardKillReward or self.HumanKillReward

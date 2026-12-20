@@ -125,7 +125,7 @@ test('Zuoying has a continuous, gently raised waterfront that supports every arr
     assert.equal(position(map, anchor).x, 0, anchor);
     assertSupported(map, anchor, ground);
   }
-  const interactions = Object.entries({ Gate_nanzih: -11.5, LobbyNpc: -2.2, WarNpc: 2.2, Gate_gushan: 11.5 });
+  const interactions = Object.entries({ Gate_nanzih: -11.5, SkillUpgradeNpc: -4.4, LobbyNpc: -2.2, WarNpc: 2.2, Gate_gushan: 11.5 });
   for (const [i, [name, x]] of interactions.entries()) {
     assert.ok(Math.abs(position(map, name).x - x) <= 0.3, name);
     assertSupported(map, name, ground);
@@ -144,7 +144,7 @@ function categoryModels(category) {
 test('Zuoying uses sourced static scenery and reuses models without adding actors or sounds', () => {
   const map = MapBuilder.read('map/zuoying.map');
   const entities = map.listEntities();
-  const actors = ['Gate_gushan', 'Gate_nanzih', 'LobbyNpc', 'WarNpc'];
+  const actors = ['Gate_gushan', 'Gate_nanzih', 'LobbyNpc', 'SkillUpgradeNpc', 'WarNpc'];
   assert.deepEqual(entities.filter(e => core(map, e.path, 'InteractionComponent')).map(e => e.name).sort(), actors);
   const otherTowns = ['nanzih', 'gushan', 'yancheng'].map(id => MapBuilder.read(`map/${id}.map`));
   for (const actor of actors) {
@@ -227,7 +227,7 @@ test('Zuoying uses sourced static scenery and reuses models without adding actor
 test('Zuoying shore rocks are non-blocking, and foreground accents are drawn in front of world actors', () => {
   const map = MapBuilder.read('map/zuoying.map');
   const scenery = map.listEntities();
-  const actors = ['WarNpc', 'LobbyNpc', 'Gate_nanzih', 'Gate_gushan']
+  const actors = ['WarNpc', 'LobbyNpc', 'SkillUpgradeNpc', 'Gate_nanzih', 'Gate_gushan']
     .map(name => core(map, name, 'SpriteRendererComponent'));
   const worldLayer = actors[0].SortingLayer;
   assert.ok(actors.every(actor => actor.SortingLayer === worldLayer));

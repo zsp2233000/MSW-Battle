@@ -78,6 +78,9 @@ do
         check(catalog.IsLoaded == false and catalog:GetSkillBySlot(1) == nil, label .. " leaves no skill behind")
         check(string.find(catalog.ErrorMessage, expected, 1, true) ~= nil, label .. " reports " .. expected .. ", got: " .. catalog.ErrorMessage)
     end
+    for _, value in ipairs({ "", "-1", "1.5", "bad" }) do
+        rejects("invalid growth", { copyRow(base, { DamagePerLevel = value }) }, "DamagePerLevel")
+    end
     rejects("negative damage", { copyRow(base, { Damage = "-1" }) }, "Damage")
     rejects("fractional damage", { copyRow(base, { Damage = "12.5" }) }, "Damage")
     rejects("negative hit delay", { copyRow(base, { HitDelayFrames = "-1" }) }, "HitDelayFrames")

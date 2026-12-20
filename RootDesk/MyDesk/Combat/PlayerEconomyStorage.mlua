@@ -41,6 +41,41 @@ script PlayerEconomyStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method void Upgrade(string profile, string skillId, integer expectedLevel, any eligibleLibrary, any complete)
+        -- Empty id is a read-only quote. Revalidate after async read, immediately before CAS.
+        local policy = { attempts = 1, timeout = self.TimeoutSeconds }
+        _FormationStorage:Mutate(profile, self.StorageKey, policy, function(raw)
+            local library = eligibleLibrary()
+            if library == nil then return { value = "LOCKED" } end
+            local doc = _PlayerEconomyRules:DefaultDocument()
+            if raw ~= nil then
+                doc = self:Decode(raw)
+                if doc == nil then return { failed = true } end
+            end
+            if skillId == "" then return { value = doc } end
+            local listed = false
+            for _, skill in ipairs(library) do
+                if skill.SkillId == skillId then listed = true break end
+            end
+            if not listed then return { value = "UNLISTED" } end
+            local level = doc.skillLevels[skillId] or _PlayerEconomyRules.MinSkillLevel
+            if level ~= expectedLevel then return { value = "STALE" } end
+            if level >= _PlayerEconomyRules.MaxSkillLevel then return { value = "MAX" } end
+            local cost = _PlayerEconomyRules:UpgradeCost(level)
+            if doc.mesos < cost then return { value = "FUNDS" } end
+            doc.mesos = doc.mesos - cost
+            doc.skillLevels[skillId] = level + 1
+            local bytes = self:Encode(doc)
+            if #bytes > _PlayerEconomyRules.MaxDocumentBytes then return { failed = true } end
+            return { bytes = bytes, value = doc }
+        end, function(status, value)
+            if status ~= _DocumentCodes.OkStatus then complete(status, nil)
+            elseif type(value) == "string" then complete(value, nil)
+            else complete(status, value) end
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
     method table Settle(string profile, string matchId, table enemyDeaths, boolean isGuardOpponent)
         -- Atomically credit kill rewards once per matchId using CAS while preserving stored skill levels.
         local operation = { profile = profile, matchId = matchId, key = self.StorageKey,

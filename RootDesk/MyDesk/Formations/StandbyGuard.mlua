@@ -57,6 +57,19 @@ script StandbyGuard extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean ReserveUpgrade(string userId, table lease)
+        -- Queue admission and travel both consult TravelBlock while the CAS is pending.
+        if self:HasLease(userId) or self:BlockedBy(userId, "UPGRADE", nil) ~= "" then return false end
+        self._T.leases[userId] = lease
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReleaseUpgrade(string userId, table lease)
+        if self._T.leases[userId] == lease then self._T.leases[userId] = nil end
+    end
+
+    @ExecSpace("ServerOnly")
     method string CheckGM(string userId, table lease)
         -- Revalidate identity, origin and standby state after any yielding operation.
         local player = _UserService:GetUserEntityByUserId(userId)
