@@ -6,6 +6,7 @@ process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(chunk([
   ['SkillWireCodec'],
   ['PlayerSkillCatalog'],
+  ['PlayerEconomyRules'],
   ['PlayerSkillLoadout'],
   ['PlayerSkillManagement'],
   ['FactionWarTownDocument', 'Formations'],

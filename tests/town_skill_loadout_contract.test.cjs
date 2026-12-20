@@ -8,6 +8,20 @@ const { UIBuilder } = require('../.agents/skills/msw-ui-system/scripts/msw_ui_bu
 const read = (path) => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const body = (text, name) => text.match(new RegExp(`method \\w+ ${name}\\([^]*?(?=\\n    @|\\n    method|\\nend)`))?.[0] || '';
 
+test('#165 skill management keeps a single current-stat line per row, no upgrade controls, and a retry action', () => {
+  const ui = UIBuilder.read('ui/SkillManagementGroup.ui');
+  const window = 'Overlay/Window';
+  assert.ok(ui.getComponent(window + '/Retry', 'MOD.Core.ButtonComponent'));
+  for (let i = 1; i <= 4; i++) {
+    const row = window + '/Library/Row' + i;
+    const children = ui.entities.filter(e => e.path.startsWith('/ui/SkillManagementGroup/' + row + '/'));
+    assert.deepEqual(children.map(e => e.path.split('/').pop()).sort(), ['Badge', 'Detail', 'Icon', 'Name']);
+    for (const label of ['Name', 'Detail']) {
+      assert.ok(ui.getComponent(row + '/' + label, 'MOD.Core.TextGUIRendererComponent'));
+    }
+  }
+});
+
 function worldRect(builder, path) {
   const parts = path.split('/').filter(Boolean);
   let cur = '';

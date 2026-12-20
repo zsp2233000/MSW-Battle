@@ -5,6 +5,8 @@ const { chunk } = require('./player_skill_lowering.cjs');
 const body = chunk([
   ['SkillWireCodec'],
   ['PlayerSkillCatalog'],
+  ['PlayerEconomyRules'],
+  ['PlayerEconomyStorage'],
   ['PlayerSkillLoadout'],
   ['PlayerSkillManagement'],
   ['PlayerSkillCaster'],

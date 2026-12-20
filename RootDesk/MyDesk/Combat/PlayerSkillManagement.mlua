@@ -196,6 +196,7 @@ script PlayerSkillManagement extends Logic
                 for _, entry in ipairs(definitions) do
                     local row = {
                         id = entry.id,
+                        level = entry.level,
                         name = entry.name ~= "" and entry.name or entry.id,
                         icon = entry.icon or "",
                         detail = "傷害 " .. tostring(entry.damage) .. "　冷卻 " .. tostring(entry.cooldown) .. " 秒　每場 " .. tostring(entry.uses) .. " 次",
@@ -463,13 +464,14 @@ script PlayerSkillManagement extends Logic
         local view = _PlayerSkillManagementState:View()
         local slots = view.slots
         local rows, offset = self._T.rows or {}, self._T.offset or 0
+        if not view.editable then rows, offset, slots = {}, 0, nil end
         for index = 1, self.VisibleRows do
             local path = "Window/Library/Row" .. tostring(index)
             local node, row = self:Ui(path), rows[offset + index]
             if isvalid(node) then node:SetEnable(row ~= nil) end
             if row ~= nil then
                 local equipped = slots and _PlayerSkillLoadout:FindLoadoutSlot(slots, row.id) or 0
-                self:SetText(path .. "/Name", row.name)
+                self:SetText(path .. "/Name", row.name .. "　Lv." .. tostring(row.level))
                 self:SetText(path .. "/Detail", row.detail)
                 self:SetText(path .. "/Badge", equipped > 0 and ("已裝 " .. tostring(equipped)) or "未裝")
                 self:SetIcon(path .. "/Icon", row.icon)

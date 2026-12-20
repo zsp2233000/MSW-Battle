@@ -228,16 +228,18 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method table BuildLibraryDefinitions(table library)
+    method table BuildLibraryDefinitions(table library, table levels)
         -- Convert server skill catalog records into structured client definition entries.
         local definitions = {}
         if type(library) ~= "table" then return definitions end
         for _, skill in ipairs(library) do
+            local level = levels[skill.SkillId] or _PlayerEconomyRules.MinSkillLevel
             table.insert(definitions, {
                 id = skill.SkillId,
                 name = skill.DisplayName,
                 icon = skill.IconRUID,
-                damage = skill.Damage,
+                level = level,
+                damage = _PlayerEconomyRules:SkillDamage(skill, level),
                 cooldown = skill.CooldownSeconds,
                 uses = skill.UsesPerMatch,
             })
@@ -246,14 +248,14 @@ script PlayerSkillLoadout extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void LoadFor(table operation, table library, any complete)
+    method void LoadFor(table operation, table library, table levels, any complete)
         -- A stale or failed read cannot resolve a write that can still commit inside its confirmation window.
         local profile = operation.profile
         local eligible = {}
         for _, skill in ipairs(library) do
             eligible[skill.SkillId] = true
         end
-        local definitions = self:BuildLibraryDefinitions(library)
+        local definitions = self:BuildLibraryDefinitions(library, levels)
         self:ReadStorageSlots(profile, function(slots, missing, raw, errMessage)
             if slots == nil then
                 complete(nil, errMessage)
@@ -411,7 +413,17 @@ script PlayerSkillLoadout extends Logic
         end
         if not self:EnsureLoaded(catalog) then respond(nil, "技能庫尚未就緒，請重試") return end
         if self:EditablePlayer(userId) ~= player then respond(nil, "") return end
-        self:LoadFor(operation, catalog:GetLibrary(userId), respond)
+        _PlayerEconomyStorage:Read(profile, function(status, document)
+            if self._T.sessions[userId] ~= operation or self:EditablePlayer(userId) ~= player then
+                respond(nil, "")
+                return
+            end
+            if status ~= _DocumentCodes.OkStatus or document == nil then
+                respond(nil, "讀取技能等級失敗，請重新載入")
+                return
+            end
+            self:LoadFor(operation, catalog:GetLibrary(userId), document.skillLevels, respond)
+        end)
     end
 
     @ExecSpace("Server")

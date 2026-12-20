@@ -157,7 +157,9 @@ local function newWarHarness()
     local skillStorageKey = _PlayerSkillLoadout.StorageKey
     _FormationStorage = documentFixture {
         Read = function(_, profile, key, complete)
-            if key == skillStorageKey then
+            if key == _PlayerEconomyStorage.StorageKey then
+                complete(1000002, key, nil)
+            elseif key == skillStorageKey then
                 local raw = h.skillSaves[profile]
                 local code = h.readSkillError ~= 0 and h.readSkillError or (raw and 0 or 1000002)
                 complete(code, key, code == 0 and raw or nil)

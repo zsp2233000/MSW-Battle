@@ -89,7 +89,17 @@ local function button()
         ConnectEvent = function() return 1 end,
         DisconnectEvent = function() end }
 end
+local levels = {}
+_PlayerEconomyStorage = { Read = function(_, profile, done)
+    if not levels then done(_DocumentCodes.InvalidStatus, nil) return end
+    done(_DocumentCodes.OkStatus, {skillLevels = levels})
+end }
+local first, name, detail = button(), {TextGUIRendererComponent = {}}, {TextGUIRendererComponent = {}}
+local rowPath = "/ui/SkillManagementGroup/Overlay/Window/Library/Row1"
 _EntityService = { GetEntityByPath = function(_, path)
+    if path == rowPath then return first end
+    if path == rowPath .. "/Name" then return name end
+    if path == rowPath .. "/Detail" then return detail end
     if path == "/maps/formationlobby" then return lobbyMap end
 end }
 _InputService = button()
@@ -117,6 +127,8 @@ end
 _PlayerSkillManagement:OnUpdate(0.016)
 check(lobbyBtn.Enable and not townBtn.Enable, "in formationlobby only lobby open button is shown")
 _PlayerSkillManagement:Open()
+check(name.TextGUIRendererComponent.Text == "天怒　Lv.1", "lobby shows base level")
+check(detail.TextGUIRendererComponent.Text == "傷害 20　冷卻 14 秒　每場 2 次", "only current damage and combat stats")
 dropSkill(state:View().slots[1], 0)
 finishWrite()
 check(state:View().slots[1] == "", "lobby unequipped slot 1")
@@ -131,6 +143,16 @@ for _, town in ipairs({ "nanzih", "zuoying", "gushan", "yancheng" }) do
     _PlayerSkillManagement:Open()
     check(_PlayerSkillManagementState:IsOpen(), "skill management opens in " .. town)
     check(state:View().slots[1] == "", town .. " sees lobby save")
+    _PlayerSkillManagement:Close()
+    levels = false
+    _PlayerSkillManagement:Open()
+    check(not first.Enable and state:View().retry and not state:View().editable
+        and state:View().message:find("技能等級"), "unreadable levels hide stale skills and allow retry")
+    levels = {skill_field_damage = 10}
+    _PlayerSkillManagement:Load()
+    check(first.Enable and name.TextGUIRendererComponent.Text == "天怒　Lv.10"
+        and detail.TextGUIRendererComponent.Text == "傷害 38　冷卻 14 秒　每場 2 次", town .. " retry shows current strength")
+    levels = {skill_field_damage = 3}
     _PlayerSkillManagement:Close()
 end
 
