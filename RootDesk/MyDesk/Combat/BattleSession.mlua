@@ -880,6 +880,15 @@ script BattleSession extends Component
                     self.EnemyAlive = math.max(0, self.EnemyAlive - 1)
                 end
                 self:EmitPresentation("DEAD", entity, nil, 0)
+                if self:BattleMode() == "MATCHED" then
+                    ---@type BattleView
+                    local view = self:GetMapEntity():GetComponent("script.BattleView")
+                    local transform = entity.TransformComponent
+                    if isvalid(view) and isvalid(transform) then
+                        local pos = transform.WorldPosition
+                        view:PresentMesosDrop(entity.Name, record.faction, pos.x, pos.y, pos.z, self.SessionGeneration)
+                    end
+                end
                 log("[M1][BattleSession] DEATH faction=" .. record.faction
                     .. " playerAlive=" .. tostring(self.PlayerAlive) .. " enemyAlive=" .. tostring(self.EnemyAlive))
                 return
