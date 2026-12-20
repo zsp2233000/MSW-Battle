@@ -334,11 +334,25 @@ uiCtrl:RenderMesosResult(uiSession, "MATCHED")
 check(mesosNode.TextGUIRendererComponent.Text == "本場獲得楓幣 +25" and mesosNode.TextGUIRendererComponent.FontColor == "GOLD", "SAVED +25 uses reward color")
 
 local hudMesos = { TextGUIRendererComponent = { Text = "" } }
-local fwUi = setmetatable({ _T = {}, Ui = function(_, p) return p == "TownHUD/Mesos" and hudMesos or nil end }, { __index = _FactionWarUI })
+local fwUi = setmetatable({ _T = {}, Ui = function(_, p) return p == "MesosHUD/Value" and hudMesos or nil end }, { __index = _FactionWarUI })
 _UserService.LocalPlayer = makePlayer("u-town", "p-town", {}, "zuoying")
 fwUi:ShowTownMesos("gushan", "999")
 check(hudMesos.TextGUIRendererComponent.Text == "", "ShowTownMesos ignores updates for another town")
 fwUi:ShowTownMesos("zuoying", "9007199254740991")
 check(hudMesos.TextGUIRendererComponent.Text == "楓幣 9007199254740991", "ShowTownMesos displays full safe balance")
+
+local townHudNode = { Enable = false, SetEnable = function(self, v) self.Enable = v end }
+local mesosHudNode = { Enable = false, SetEnable = function(self, v) self.Enable = v end }
+_FactionWar = { IsTown = function(_, name) return name == "zuoying" end }
+_OverlayCoordinator = { HudVisible = function() return true end, IsOpen = function() return false end, CanOpen = function() return false end, TownLobbyLayer = "TOWN_LOBBY" }
+local fwSync = setmetatable({ _T = {}, Ui = function(_, p) return p == "MesosHUD" and mesosHudNode or nil end }, { __index = _FactionWarUI })
+fwSync:SyncTownPanel("zuoying", townHudNode)
+check(townHudNode.Enable == true and mesosHudNode.Enable == true, "SyncTownPanel enables both TownHUD and MesosHUD in town")
+_OverlayCoordinator.HudVisible = function() return false end
+fwSync:SyncTownPanel("zuoying", townHudNode)
+check(townHudNode.Enable == false and mesosHudNode.Enable == false, "SyncTownPanel hides MesosHUD when overlay owns HUD")
+_OverlayCoordinator.HudVisible = function() return true end
+fwSync:SyncTownPanel("formationlobby", townHudNode)
+check(townHudNode.Enable == false and mesosHudNode.Enable == false, "SyncTownPanel hides MesosHUD outside towns")
 
 print("[VRF][MatchedEconomy] PASS checks=" .. tostring(checks))

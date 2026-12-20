@@ -96,19 +96,22 @@ elseif STEP == "CLIENT_UI" then
     assert(isvalid(player), "no local player")
     local mapName = player.CurrentMapName
     local townHud = _EntityService:GetEntityByPath("/ui/FactionWarGroup/TownHUD")
-    local mesosLabel = _EntityService:GetEntityByPath("/ui/FactionWarGroup/TownHUD/Mesos")
+    local mesosHud = _EntityService:GetEntityByPath("/ui/FactionWarGroup/MesosHUD")
+    local mesosLabel = _EntityService:GetEntityByPath("/ui/FactionWarGroup/MesosHUD/Value")
     local resultMesos = _EntityService:GetEntityByPath("/ui/BattleGroup/BattleResultPanel/Window/MesosResult")
     local absentRoot = _EntityService:GetEntityByPath("/ui/AbsentResultGroup")
-    assert(isvalid(townHud) and isvalid(mesosLabel), "TownHUD/Mesos missing")
+    assert(isvalid(townHud) and isvalid(mesosHud) and isvalid(mesosLabel), "MesosHUD/Value missing")
     assert(isvalid(resultMesos), "BattleResultPanel/Window/MesosResult missing")
     assert(isvalid(absentRoot), "AbsentResultGroup missing")
     if _FactionWar:IsTown(mapName) then
         assert(townHud.Enable == true, "TownHUD should be visible in town")
-        assert(mesosLabel.TextGUIRendererComponent.Text == "楓幣 45", "expected TownHUD mesos text '楓幣 45', got: " .. tostring(mesosLabel.TextGUIRendererComponent.Text))
+        assert(mesosHud.Enable == true, "MesosHUD should be visible in town")
+        assert(mesosLabel.TextGUIRendererComponent.Text == "楓幣 45", "expected MesosHUD text '楓幣 45', got: " .. tostring(mesosLabel.TextGUIRendererComponent.Text))
         log("[VRF][EconomyProbe] CLIENT_TOWN_PASS map=" .. mapName .. " text=" .. tostring(mesosLabel.TextGUIRendererComponent.Text))
     else
         assert(townHud.Enable == false, "TownHUD must stay hidden outside towns: " .. mapName)
-        log("[VRF][EconomyProbe] CLIENT_NON_TOWN_PASS map=" .. mapName .. " hudEnabled=false resultMesosEnabled=" .. tostring(resultMesos.Enable))
+        assert(mesosHud.Enable == false, "MesosHUD must stay hidden outside towns: " .. mapName)
+        log("[VRF][EconomyProbe] CLIENT_NON_TOWN_PASS map=" .. mapName .. " hudEnabled=false mesosHudEnabled=false resultMesosEnabled=" .. tostring(resultMesos.Enable))
     end
 elseif STEP == "CLEANUP" then
     local player = _UserService.UserEntities.Values[1]

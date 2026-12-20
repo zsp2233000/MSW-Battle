@@ -81,9 +81,11 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void SyncTownPanel(string map, Entity hud)
-        -- Hide the town panel while another layer owns the HUD.
+        -- Hide the town panel and mesos HUD while another layer owns the HUD.
         local visible = _FactionWar:IsTown(map) and _OverlayCoordinator:HudVisible()
         if hud.Enable ~= visible then hud:SetEnable(visible) end
+        local mesos = self:Ui("MesosHUD")
+        if isvalid(mesos) and mesos.Enable ~= visible then mesos:SetEnable(visible) end
         local close = self:Ui("LobbyClose")
         local showClose = _OverlayCoordinator:IsOpen(_OverlayCoordinator.TownLobbyLayer) and _OverlayCoordinator:CanOpen(_OverlayCoordinator.TownLobbyLayer)
         if isvalid(close) and close.Enable ~= showClose then close:SetEnable(showClose) end
@@ -212,9 +214,9 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowTownMesos(string town, string mesos)
-        -- Display the player's own mesos balance on the town HUD while standing in that town.
+        -- Display the player's own mesos balance in the bottom-right MesosHUD while standing in that town.
         if not self:IsCurrentTown(town) then return end
-        local label = self:Ui("TownHUD/Mesos")
+        local label = self:Ui("MesosHUD/Value")
         if not isvalid(label) then return end
         label.TextGUIRendererComponent.Text = "楓幣 " .. mesos
         log("[VRF][FactionWar] hud mesos town=" .. town .. " mesos=" .. mesos)

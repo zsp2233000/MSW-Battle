@@ -128,40 +128,53 @@ test('#161 AbsentResult, lobby, sim, and battle HUD never display mesos balances
   }
 });
 
-test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping nearby town UI or reserved zones', () => {
+test('#161 town mesos HUD sits standalone at bottom-right and leaves TownHUD compact without overlapping UI or reserved zones', () => {
   const fwg = UIBuilder.read('ui/FactionWarGroup.ui');
   const mapUi = UIBuilder.read('ui/WorldMapGroup.ui');
   const gmUi = UIBuilder.read('ui/GMPanelGroup.ui');
   const entryUi = UIBuilder.read('ui/SkillManagementEntryGroup.ui');
 
-  assert.ok(fwg.find('TownHUD/Mesos'), 'TownHUD/Mesos exists');
-  assert.ok(fwg.hasComponent('TownHUD/Mesos', 'MOD.Core.TextGUIRendererComponent'));
-  assert.equal(fwg.find('TownHUD').jsonString.enable, false, 'hidden outside the four towns');
-
+  assert.equal(fwg.find('TownHUD').jsonString.enable, false, 'TownHUD hidden outside the four towns');
+  for (const oldChild of ['TownHUD/Mesos', 'TownHUD/MesosIcon', 'TownHUD/MesosDivider']) {
+    assert.equal(fwg.find(oldChild), null, `${oldChild} is moved out of TownHUD`);
+  }
   const hudRect = worldRect(fwg, 'TownHUD');
+  assert.equal(hudRect.maxX - hudRect.minX, 484, 'TownHUD restored to compact title width');
+  assert.equal(hudRect.maxY - hudRect.minY, 64, 'TownHUD keeps title height');
   const strengthRect = worldRect(fwg, 'TownHUD/Strength');
-  const dividerRect = worldRect(fwg, 'TownHUD/MesosDivider');
-  const iconRect = worldRect(fwg, 'TownHUD/MesosIcon');
-  const mesosRect = worldRect(fwg, 'TownHUD/Mesos');
-  const iconSprite = fwg.getComponent('TownHUD/MesosIcon', 'MOD.Core.SpriteGUIRendererComponent');
-  assert.ok(iconSprite, 'TownHUD/MesosIcon exists');
+  assert.equal(strengthRect.maxX - strengthRect.minX, 456, 'TownHUD/Strength restored to original width');
+
+  const mesosHud = fwg.find('MesosHUD');
+  assert.ok(mesosHud, 'MesosHUD exists as a standalone panel');
+  assert.equal(mesosHud.jsonString.enable, false, 'MesosHUD hidden outside the four towns');
+  assert.ok(fwg.find('MesosHUD/Value'), 'MesosHUD/Value exists');
+  assert.ok(fwg.hasComponent('MesosHUD/Value', 'MOD.Core.TextGUIRendererComponent'));
+
+  const mesosTransform = fwg.getComponent('MesosHUD', 'MOD.Core.UITransformComponent');
+  assert.equal(mesosTransform.AlignmentOption, 8, 'MesosHUD anchors bottom-right');
+  const mesosHudRect = worldRect(fwg, 'MesosHUD');
+  const iconRect = worldRect(fwg, 'MesosHUD/Icon');
+  const mesosRect = worldRect(fwg, 'MesosHUD/Value');
+  const iconSprite = fwg.getComponent('MesosHUD/Icon', 'MOD.Core.SpriteGUIRendererComponent');
+  assert.ok(iconSprite, 'MesosHUD/Icon exists');
   assert.equal(iconSprite.ImageRUID.DataId, 'thumbnail://9a8432ee58654e75b5c6e3c984ca9efd');
   assert.equal(iconSprite.Type, 0);
   assert.equal(iconSprite.PreserveSprite, 1);
   assert.equal(iconSprite.RaycastTarget, false);
   assert.deepEqual(iconSprite.Color, { r: 1, g: 1, b: 1, a: 1 }, 'no dark skin tint on custom coin icon');
-  assert.ok(mesosRect.minX >= hudRect.minX && mesosRect.maxX <= hudRect.maxX, 'Mesos fits inside TownHUD width');
-  assert.ok(mesosRect.maxX - mesosRect.minX >= 180, 'Mesos label fits full safe integer balances with BestFit');
-  const mesosText = fwg.getComponent('TownHUD/Mesos', 'MOD.Core.TextGUIRendererComponent');
-  assert.equal(mesosText.Overflow, 1, 'TownHUD/Mesos clips safely with ellipsis if needed');
-  assert.ok(mesosText.MinSize <= 14, 'TownHUD/Mesos shrinks down for very long balances');
-  assert.ok(mesosRect.minY >= hudRect.minY && mesosRect.maxY <= hudRect.maxY, 'Mesos fits inside TownHUD height');
-  assert.equal(overlaps(strengthRect, mesosRect), false, 'Strength and Mesos do not overlap');
-  assert.equal(overlaps(strengthRect, dividerRect), false, 'Strength and divider do not overlap');
-  assert.equal(overlaps(dividerRect, iconRect), false, 'divider and MesosIcon do not overlap');
-  assert.equal(overlaps(iconRect, mesosRect), false, 'MesosIcon and Mesos do not overlap');
+
+  assert.ok(iconRect.minX >= mesosHudRect.minX && iconRect.maxX <= mesosHudRect.maxX, 'Icon fits inside MesosHUD width');
+  assert.ok(mesosRect.minX >= mesosHudRect.minX && mesosRect.maxX <= mesosHudRect.maxX, 'Value fits inside MesosHUD width');
+  assert.ok(mesosRect.minY >= mesosHudRect.minY && mesosRect.maxY <= mesosHudRect.maxY, 'Value fits inside MesosHUD height');
+  assert.ok(mesosRect.maxX - mesosRect.minX >= 180, 'Value label fits full safe integer balances with BestFit');
+  assert.equal(overlaps(iconRect, mesosRect), false, 'MesosHUD/Icon and MesosHUD/Value do not overlap');
+  const mesosText = fwg.getComponent('MesosHUD/Value', 'MOD.Core.TextGUIRendererComponent');
+  assert.equal(mesosText.Overflow, 1, 'MesosHUD/Value clips safely with ellipsis if needed');
+  assert.ok(mesosText.MinSize <= 14, 'MesosHUD/Value shrinks down for very long balances');
+  assert.ok(mesosHud.jsonString.displayOrder < fwg.find('TeamPreview').jsonString.displayOrder, 'MesosHUD sits below modal overlays');
 
   for (const [label, rect] of [
+    ['TownHUD', hudRect],
     ['TownHUD/Notice', worldRect(fwg, 'TownHUD/Notice')],
     ['SiegePanel', worldRect(fwg, 'SiegePanel')],
     ['TeamButton', worldRect(fwg, 'TeamButton')],
@@ -171,7 +184,10 @@ test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping ne
     ['MSW top-left reserved', { minX: -960, minY: 370, maxX: -700, maxY: 540 }],
     ['MSW top-right reserved', { minX: 740, minY: 410, maxX: 960, maxY: 540 }],
   ]) {
-    assert.equal(overlaps(hudRect, rect), false, `TownHUD does not overlap ${label}`);
+    assert.equal(overlaps(mesosHudRect, rect), false, `MesosHUD does not overlap ${label}`);
+    if (label !== 'TownHUD') {
+      assert.equal(overlaps(hudRect, rect), false, `TownHUD does not overlap ${label}`);
+    }
   }
 
   const fw = read('RootDesk/MyDesk/Formations/FactionWar.mlua');
@@ -183,7 +199,10 @@ test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping ne
   assert.match(fw, /handler HandleRoomPlayerEconomyUpdated\(PlayerEconomyUpdatedEvent event\)/);
   assert.match(fw, /handler HandleInstancePlayerEconomyUpdated\(PlayerEconomyUpdatedEvent event\)/);
   assert.match(fw, /@ExecSpace\("Client"\)\n    method void ReceiveTownMesos\(string town, string mesos\)/);
+  assert.match(body(fwUi, 'SyncTownPanel'), /self:Ui\("MesosHUD"\)/);
+  assert.match(body(fwUi, 'SyncTownPanel'), /mesos\.Enable ~= visible then mesos:SetEnable\(visible\)/);
   assert.match(body(fwUi, 'EnterMap'), /self:ShowTownMesos\(name, "讀取中"\)/);
+  assert.match(body(fwUi, 'ShowTownMesos'), /self:Ui\("MesosHUD\/Value"\)/);
   assert.match(body(fwUi, 'ShowTownMesos'), /"楓幣 " \.\. mesos/);
 });
 
