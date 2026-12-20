@@ -78,6 +78,11 @@ do
         check(catalog.IsLoaded == false and catalog:GetSkillBySlot(1) == nil, label .. " leaves no skill behind")
         check(string.find(catalog.ErrorMessage, expected, 1, true) ~= nil, label .. " reports " .. expected .. ", got: " .. catalog.ErrorMessage)
     end
+    local withoutGrowth = {}
+    for _, column in ipairs(SHIPPED.columns) do
+        if column ~= "DamagePerLevel" then table.insert(withoutGrowth, column) end
+    end
+    rejects("missing growth column", { base }, "DamagePerLevel", withoutGrowth)
     for _, value in ipairs({ "", "-1", "1.5", "bad" }) do
         rejects("invalid growth", { copyRow(base, { DamagePerLevel = value }) }, "DamagePerLevel")
     end

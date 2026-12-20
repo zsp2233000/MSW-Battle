@@ -341,6 +341,11 @@ do
     end
     st, doc = readDoc("buyer")
     check(doc.mesos == 0 and doc.settled[1] == "match" and doc.skillLevels.removed == 7, "2250 total; history and unlisted levels survive")
+    local rows = _SkillUpgrade:Rows(doc, library)
+    check(#rows == 1 and rows[1].id == "fire" and rows[1].cost == 0, "only published skills appear")
+    local restored = _SkillUpgrade:Rows(doc, {{SkillId="removed", Damage=12, DamagePerLevel=1}})
+    check(#restored == 1 and restored[1].level == 7 and restored[1].cost == 350
+        and restored[1].damage == 18 and restored[1].nextDamage == 19, "relisted skill resumes stored level and price")
     check(buy(10) == "MAX" and rules:SkillDamage(skill, 10) == 38, "max damage and cap")
     seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=200, settled={}, skillLevels={}}))
     local dispatch = backend.Dispatch
@@ -352,6 +357,40 @@ do
     check(buy(1) == _DocumentCodes.TimeoutStatus, "lost acknowledgement requires reread")
     st, doc = readDoc("buyer")
     check(doc.mesos == 150 and doc.skillLevels.fire == 2, "confirmed by reread, not blind repeat")
+end
+
+-- Exercise the upgrade RPC with the real standby guard and no client-supplied identity.
+do
+    local player = { CurrentMapName = "zuoying", PlayerComponent = { ProfileCode = "buyer" } }
+    senderUserId = "localUser"
+    isvalid = function(entity) return entity ~= nil end
+    local queued, handoff, battle = false, false, false
+    _MatchFlow = { IsOffline=function() return false end, IsBusyForUser=function() return queued end }
+    _FormationHandoff = { IsLockedForUser=function() return handoff end }
+    _RoomService.IsInstanceRoom = function() return battle end
+    _FactionWarAttack = { IsResolving=function() return false end }
+    _FactionWarLanding = { IsJudging=function() return false end }
+    _FactionWar.TravelPending = function() return false end
+    _FactionWar.IsTown = function(_, name) return name == "zuoying" end
+    _PlayerSkillLoadout = { EditablePlayer=function(_, id) if id == senderUserId then return player end end }
+    local reply
+    _SkillUpgrade.Receive = function(_, seq, status, balance, rows, target)
+        check(target == senderUserId and #rows == 0 and balance == "", "lock reply is private and leaks no balance")
+        reply = status
+    end
+    local function denied()
+        for _, skillId in ipairs({"", "fire"}) do
+            reply = nil
+            _SkillUpgrade:Request(1, skillId, 2)
+            check(reply == "LOCKED", "both open and buy refused")
+        end
+    end
+    queued = true
+    denied()
+    queued, handoff = false, true
+    denied()
+    handoff, battle = false, true
+    denied()
 end
 
 print("[VRF][PlayerEconomy] PASS checks=" .. tostring(checks))

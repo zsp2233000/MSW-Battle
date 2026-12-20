@@ -13,6 +13,7 @@ ${read('json_codec_support.lua')}
 ${load('FormationSchema', 'Formations')}
 ${load('PlayerEconomyRules', 'Combat')}
 ${load('PlayerEconomyStorage', 'Combat')}
+${load('SkillUpgrade', 'Formations')}
 do\n${read('player_economy_rules.lua')}\nend
 end, debug.traceback)
 if not ok then io.stderr:write(failure, "\\n"); os.exit(1) end\n`);
