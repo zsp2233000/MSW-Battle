@@ -396,12 +396,40 @@ script FactionWar extends Logic
 
     @ExecSpace("ServerOnly")
     method void RequestTownMesosFor(Entity player, string userId, string town, string profile)
-        -- Read mesos balance independently so town strength still renders if economy storage fails.
+        -- Read mesos balance independently with a per-user sequence fence so older replies never overwrite newer ones.
+        self._T.mesosSeq = self._T.mesosSeq or {}
+        local seq = (self._T.mesosSeq[userId] or 0) + 1
+        self._T.mesosSeq[userId] = seq
         _PlayerEconomyStorage:Read(profile, function(status, document)
-            if not self:StillIn(player, userId, town) then return end
+            if (self._T.mesosSeq[userId] or 0) ~= seq or not self:StillIn(player, userId, town) then return end
             local mesos = status == _DocumentCodes.OkStatus and document ~= nil and string.format("%.0f", document.mesos) or "讀取失敗"
             self:ReceiveTownMesos(town, mesos, userId)
         end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void RefreshTownMesosForProfile(string profile)
+        -- Refresh a player's live town HUD balance when a match settlement completes in another room or instance.
+        if profile == "" or _RoomService:IsInstanceRoom() then return end
+        for _, user in ipairs(_UserService.UserEntities.Values) do
+            if isvalid(user) and isvalid(user.PlayerComponent) and user.PlayerComponent.ProfileCode == profile and self:IsTown(user.CurrentMapName) then
+                self:RequestTownMesosFor(user, user.PlayerComponent.UserId, user.CurrentMapName, profile)
+            end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "RoomService")
+    handler HandleRoomPlayerEconomyUpdated(PlayerEconomyUpdatedEvent event)
+        -- Receive settlement completions from match rooms inside this world instance.
+        self:RefreshTownMesosForProfile(event.ProfileCode)
+    end
+
+    @ExecSpace("ServerOnly")
+    @EventSender("Service", "WorldInstanceService")
+    handler HandleInstancePlayerEconomyUpdated(PlayerEconomyUpdatedEvent event)
+        -- Receive settlement completions from match rooms running in other world instances.
+        self:RefreshTownMesosForProfile(event.ProfileCode)
     end
 
     @ExecSpace("Client")
@@ -430,6 +458,7 @@ script FactionWar extends Logic
     handler HandleUserLeaveEvent(UserLeaveEvent event)
         self._T.pending[event.UserId] = nil
         self._T.inTransit[event.UserId] = nil
+        if self._T.mesosSeq ~= nil then self._T.mesosSeq[event.UserId] = nil end
         if event.ProfileCode ~= nil then self._T.gmVisits[event.ProfileCode] = nil end
     end
 end

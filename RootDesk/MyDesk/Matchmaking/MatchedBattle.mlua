@@ -305,19 +305,34 @@ script MatchedBattle extends Component
 
     @ExecSpace("ServerOnly")
     method table MesosReceipt(string profile, table operation)
-        -- Project one participant's mesos settlement state without exposing the opponent's balance.
-        return { matchId = operation.matchId, profile = profile, status = operation.status,
-            kills = operation.kills, gained = operation.gained, mesos = operation.mesos }
+        -- Project only the match award and settlement status needed by the battle result screen.
+        return { matchId = operation.matchId, profile = profile, status = operation.status, gained = operation.gained }
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean IsCurrentLocalReceipt(table receipt)
+        -- Accept only receipts matching the local player and current match key.
+        local player = _UserService.LocalPlayer
+        if isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode ~= "" and receipt.profile ~= player.PlayerComponent.ProfileCode then
+            return false
+        end
+        local map = self.Entity.CurrentMap
+        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if isvalid(battle) and battle.MatchKey ~= "" and receipt.matchId ~= battle.MatchKey then
+            return false
+        end
+        return true
     end
 
     @ExecSpace("Client")
     method void ReceiveMesosResult(table receipt)
-        -- Accept only receipts matching the local player and current match key.
-        local player = _UserService.LocalPlayer
-        if isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode ~= "" and receipt.profile ~= player.PlayerComponent.ProfileCode then return end
-        local map = self.Entity.CurrentMap
-        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
-        if isvalid(battle) and battle.MatchKey ~= "" and receipt.matchId ~= battle.MatchKey then return end
+        -- Reject foreign receipts and never let a late PENDING overwrite a settled status for the same match.
+        if not self:IsCurrentLocalReceipt(receipt) then return end
+        local prior = self.MesosResult
+        if prior.matchId == receipt.matchId and prior.profile == receipt.profile
+            and (prior.status == "SAVED" or prior.status == "FAILED") and receipt.status == "PENDING" then
+            return
+        end
         self.MesosResult = receipt
     end
 
@@ -366,11 +381,7 @@ script MatchedBattle extends Component
     @ExecSpace("Client")
     method void ReceiveExperienceResult(table receipt)
         -- Retain early targeted receipts until player/map synchronization catches up.
-        local player = _UserService.LocalPlayer
-        if isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode ~= "" and receipt.profile ~= player.PlayerComponent.ProfileCode then return end
-        local map = self.Entity.CurrentMap
-        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
-        if isvalid(battle) and battle.MatchKey ~= "" and receipt.matchId ~= battle.MatchKey then return end
+        if not self:IsCurrentLocalReceipt(receipt) then return end
         self.ExperienceResult = receipt
     end
 
@@ -509,11 +520,7 @@ script MatchedBattle extends Component
     @ExecSpace("Client")
     method void ReceiveWarResultReceipt(table receipt)
         -- Accept early delivery like experience, but never let another player's or an older receipt replace it.
-        local player = _UserService.LocalPlayer
-        if isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode ~= "" and receipt.profile ~= player.PlayerComponent.ProfileCode then return end
-        local map = self.Entity.CurrentMap
-        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
-        if isvalid(battle) and battle.MatchKey ~= "" and receipt.matchId ~= battle.MatchKey then return end
+        if not self:IsCurrentLocalReceipt(receipt) then return end
         local prior = self.WarResultReceipt
         if prior.matchId == receipt.matchId and prior.profile == receipt.profile and prior.revision >= receipt.revision then return end
         self.WarResultReceipt = receipt

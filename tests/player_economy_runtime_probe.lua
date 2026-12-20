@@ -1,6 +1,6 @@
 -- Maker Play isolated-storage-key probe for #161 (PlayerEconomyRules, PlayerEconomyStorage, TownHUD mesos, BattleResult mesos).
--- Run STEP = "SERVER" in server_main (isolates PlayerEconomyV1 to I161Probe20261220, verifies native CAS + dedup + guard + corrupt + retry,
--- keeps balance=35 for the town HUD check when KEEP_FOR_TOWN = true), then STEP = "CLIENT_TOWN" in client, and finally STEP = "CLEANUP" in server_main.
+-- Run STEP = "SERVER" in server_main (isolates PlayerEconomyStorage.StorageKey to I161Probe20261220, verifies native CAS + dedup + guard + corrupt + retry,
+-- keeps mesos=45 for the town HUD check), then STEP = "CLIENT_UI" in client, and finally STEP = "CLEANUP" in server_main.
 -- Never touches formal PlayerEconomyV1.
 
 local STEP = STEP or "SERVER"
@@ -23,6 +23,7 @@ if STEP == "SERVER" then
     local userId = player.PlayerComponent.UserId
     local ds = _DataStorageService:GetUserDataStorage(profile)
     local originalKey = _PlayerEconomyStorage.StorageKey
+    _PlayerEconomyStorage._T.probeOriginalKey = originalKey
     local ok, err = pcall(function()
         ds:DeleteAndWait(PROBE_KEY)
         ds:DeleteAndWait(BAD_KEY)
@@ -103,6 +104,7 @@ elseif STEP == "CLIENT_UI" then
     assert(isvalid(absentRoot), "AbsentResultGroup missing")
     if _FactionWar:IsTown(mapName) then
         assert(townHud.Enable == true, "TownHUD should be visible in town")
+        assert(mesosLabel.TextGUIRendererComponent.Text == "楓幣 45", "expected TownHUD mesos text '楓幣 45', got: " .. tostring(mesosLabel.TextGUIRendererComponent.Text))
         log("[VRF][EconomyProbe] CLIENT_TOWN_PASS map=" .. mapName .. " text=" .. tostring(mesosLabel.TextGUIRendererComponent.Text))
     else
         assert(townHud.Enable == false, "TownHUD must stay hidden outside towns: " .. mapName)
@@ -115,7 +117,8 @@ elseif STEP == "CLEANUP" then
         ds:DeleteAndWait(PROBE_KEY)
         ds:DeleteAndWait(BAD_KEY)
     end
-    _PlayerEconomyStorage.StorageKey = "PlayerEconomyV1"
+    _PlayerEconomyStorage.StorageKey = _PlayerEconomyStorage._T.probeOriginalKey or _PlayerEconomyStorage.StorageKey
+    _PlayerEconomyStorage._T.probeOriginalKey = nil
     _StorageFaults:ConfigureMakerFaults(0, 0, 0)
     log("[VRF][EconomyProbe] CLEANUP_PASS key=" .. PROBE_KEY)
 end

@@ -9,6 +9,7 @@ const read = (path) => readFileSync(join(__dirname, path), 'utf8').replace(/\r\n
 
 process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()
+${read('json_codec_support.lua')}
 ${load('FormationSchema', 'Formations')}
 ${load('PlayerEconomyRules', 'Combat')}
 ${load('PlayerEconomyStorage', 'Combat')}

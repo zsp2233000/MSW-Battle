@@ -85,7 +85,28 @@ script PlayerEconomyStorage extends Logic
             log("[VRF][PlayerEconomy] saved match=" .. operation.matchId .. " profile=" .. operation.profile
                 .. " gained=" .. tostring(operation.gained) .. " mesos=" .. tostring(operation.mesos)
                 .. " dup=" .. tostring(operation.duplicate) .. " attempts=" .. tostring(operation.attempts))
+            if not operation.duplicate or operation.gained > 0 then
+                self:AnnounceUpdated(operation.profile)
+            end
         end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void AnnounceUpdated(string profile)
+        -- Notify town rooms (including other world instances) so any live town HUD refreshes after settlement.
+        if profile == "" then return end
+        if not _RoomService:IsInstanceRoom() then
+            _FactionWar:RefreshTownMesosForProfile(profile)
+            return
+        end
+        local event = PlayerEconomyUpdatedEvent()
+        event.ProfileCode = profile
+        _RoomService:RequestSendEventToRoomAsync(event, _RoomService.StaticRoomKey, function(code)
+            log("[VRF][PlayerEconomy] updated room profile=" .. profile .. " sent=" .. tostring(code == SendEventRequestResultCode.OK))
+        end)
+        _WorldInstanceService:RequestSendEventToAllWorldInstancesAsync(event, function(code)
+            log("[VRF][PlayerEconomy] updated instances profile=" .. profile .. " sent=" .. tostring(code == SendEventRequestResultCode.OK))
+        end)
     end
 
     @ExecSpace("ServerOnly")
@@ -96,20 +117,14 @@ script PlayerEconomyStorage extends Logic
             document = self:Decode(raw)
             if document == nil then return { failed = true } end
         end
-        for _, settled in ipairs(document.settled) do
-            if settled == operation.matchId then
-                return { value = { duplicate = true, mesos = document.mesos, gained = 0 } }
-            end
+        local applied = _PlayerEconomyRules:ApplySettlement(document, operation.matchId, operation.reward)
+        if applied == nil then return { failed = true } end
+        if applied.duplicate then
+            return { value = { duplicate = true, mesos = applied.document.mesos, gained = 0 } }
         end
-        if document.mesos > _PlayerEconomyRules.MaxSafeMesos - operation.reward then
-            return { failed = true }
-        end
-        document.mesos = document.mesos + operation.reward
-        table.insert(document.settled, operation.matchId)
-        while #document.settled > _PlayerEconomyRules.MaxSettledHistory do table.remove(document.settled, 1) end
-        local encoded = self:Encode(document)
+        local encoded = self:Encode(applied.document)
         if #encoded > _PlayerEconomyRules.MaxDocumentBytes then return { failed = true } end
-        return { bytes = encoded, value = { duplicate = false, mesos = document.mesos, gained = operation.reward } }
+        return { bytes = encoded, value = { duplicate = false, mesos = applied.document.mesos, gained = operation.reward } }
     end
 
     @ExecSpace("ServerOnly")

@@ -1,104 +1,14 @@
--- Offline integration rules for MatchedBattle mesos settlement, receipts, reconnect, and FactionWar town balance (#161).
+-- Offline integration rules for MatchedBattle mesos settlement, receipts, reconnect, UI rendering, and FactionWar town balance (#161).
 local checks = 0
 local function check(cond, msg)
     checks = checks + 1
     assert(cond, msg)
 end
 
--- Strict JSON codec matching player_economy_rules.lua.
-local function jsonEncode(value)
-    local kind = type(value)
-    if kind == "number" then
-        if value % 1 == 0 then return string.format("%.0f", value) end
-        return tostring(value)
-    elseif kind == "string" then
-        return '"' .. value:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
-    elseif kind == "boolean" then
-        return value and "true" or "false"
-    elseif kind == "table" then
-        local count, isArray = 0, true
-        for k, _ in pairs(value) do
-            count = count + 1
-            if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then isArray = false end
-        end
-        if count == 0 then error("empty Lua table rejected") end
-        if isArray then
-            local parts = {}
-            for i = 1, count do parts[i] = jsonEncode(value[i]) end
-            return "[" .. table.concat(parts, ",") .. "]"
-        end
-        local keys = {}
-        for k, _ in pairs(value) do table.insert(keys, k) end
-        table.sort(keys)
-        local parts = {}
-        for _, k in ipairs(keys) do table.insert(parts, jsonEncode(tostring(k)) .. ":" .. jsonEncode(value[k])) end
-        return "{" .. table.concat(parts, ",") .. "}"
-    end
-    error("unsupported type")
-end
-
-local function jsonDecode(raw)
-    assert(type(raw) == "string")
-    local pos = 1
-    local function skipWs()
-        while pos <= #raw and raw:sub(pos, pos):match("%s") do pos = pos + 1 end
-    end
-    local parseValue
-    local function parseString()
-        pos = pos + 1
-        local out = {}
-        while pos <= #raw do
-            local ch = raw:sub(pos, pos)
-            if ch == '"' then pos = pos + 1 return table.concat(out)
-            elseif ch == "\\" then pos = pos + 1; table.insert(out, raw:sub(pos, pos)); pos = pos + 1
-            else table.insert(out, ch); pos = pos + 1 end
-        end
-        error("unterminated")
-    end
-    local function parseNumber()
-        local s, e = raw:find("^-?%d+%.?%d*", pos)
-        pos = e + 1
-        return tonumber(raw:sub(s, e))
-    end
-    local function parseArray()
-        pos = pos + 1; skipWs()
-        local out = {}
-        if raw:sub(pos, pos) == "]" then pos = pos + 1 return out end
-        while true do
-            skipWs(); table.insert(out, parseValue()); skipWs()
-            if raw:sub(pos, pos) == "]" then pos = pos + 1 return out end
-            pos = pos + 1
-        end
-    end
-    local function parseObject()
-        pos = pos + 1; skipWs()
-        local out = {}
-        if raw:sub(pos, pos) == "}" then pos = pos + 1 return out end
-        while true do
-            skipWs(); local k = parseString(); skipWs(); pos = pos + 1; skipWs()
-            out[k] = parseValue(); skipWs()
-            if raw:sub(pos, pos) == "}" then pos = pos + 1 return out end
-            pos = pos + 1
-        end
-    end
-    parseValue = function()
-        skipWs()
-        local ch = raw:sub(pos, pos)
-        if ch == '"' then return parseString()
-        elseif ch == "[" then return parseArray()
-        elseif ch == "{" then return parseObject()
-        elseif ch == "-" or ch:match("%d") then return parseNumber()
-        elseif raw:sub(pos, pos + 3) == "true" then pos = pos + 4 return true
-        elseif raw:sub(pos, pos + 4) == "false" then pos = pos + 5 return false
-        end
-        error("unexpected json char")
-    end
-    return parseValue()
-end
-
-_HttpService = {
-    JSONEncode = function(_, value) return jsonEncode(value) end,
-    JSONDecode = function(_, raw) return jsonDecode(raw) end,
+SendEventRequestResultCode = { OK = 0 }
+PlayerEconomyUpdatedEvent = function() return { ProfileCode = "" } end
+_WorldInstanceService = {
+    RequestSendEventToAllWorldInstancesAsync = function(_, _, cb) if cb ~= nil then cb(0) end end,
 }
 
 local timers, nextTimer = {}, 0
@@ -195,7 +105,8 @@ local function makeRoom(opts)
         return { result = opts.result, deaths = { PLAYER = opts.playerDeaths, ENEMY = opts.enemyDeaths }, roster = { PLAYER = {}, ENEMY = {} } }
     end
 
-    _RoomService = { RoomKey = opts.matchKey }
+    _RoomService = { RoomKey = opts.matchKey, StaticRoomKey = "__main__", IsInstanceRoom = function() return true end,
+        RequestSendEventToRoomAsync = function(_, _, _, cb) if cb ~= nil then cb(0) end end }
     _UserService = {
         UserEntities = setmetatable({ Values = users, ContainsKey = function() return false end }, {
             __index = function(_, key) if key == "Count" then return #users end end,
@@ -266,10 +177,11 @@ check(stH == _DocumentCodes.OkStatus and docH.mesos == 30, "lobby home earns 10 
 check(stA == _DocumentCodes.OkStatus and docA.mesos == 20, "lobby away earns 10 * player deaths (20), got " .. tostring(docA and docA.mesos))
 check(#lobby.sentMesos == 2, "each participant receives one targeted mesos receipt")
 for _, msg in ipairs(lobby.sentMesos) do
+    check(msg.receipt.kills == nil and msg.receipt.mesos == nil, "client receipt omits unused kills and total balance")
     if msg.userId == "u-home" then
-        check(msg.receipt.profile == "p-home" and msg.receipt.status == "SAVED" and msg.receipt.gained == 30 and msg.receipt.mesos == 30, "home receipt has own gained/balance")
+        check(msg.receipt.profile == "p-home" and msg.receipt.status == "SAVED" and msg.receipt.gained == 30, "home receipt has own gained")
     else
-        check(msg.receipt.profile == "p-away" and msg.receipt.status == "SAVED" and msg.receipt.gained == 20 and msg.receipt.mesos == 20, "away receipt has own gained/balance")
+        check(msg.receipt.profile == "p-away" and msg.receipt.status == "SAVED" and msg.receipt.gained == 20, "away receipt has own gained")
     end
 end
 
@@ -316,14 +228,20 @@ local results = warRoom.match:GetMesosResults()
 check(results["p-w1"].status == "SAVED" and results["p-w1"].gained == 20, "GetMesosResults exposes home settlement")
 check(results["p-w2"].status == "SAVED" and results["p-w2"].gained == 40, "GetMesosResults exposes away settlement")
 
--- 5. Client ReceiveMesosResult rejects wrong profile and wrong matchId.
-local clientView = setmetatable({ Entity = { CurrentMap = lobby.map } }, { __index = _MatchedBattle })
+-- 5. Client ReceiveMesosResult rejects wrong profile, wrong matchId, and stale PENDING after SAVED/FAILED.
+local clientView = setmetatable({ Entity = { CurrentMap = lobby.map }, MesosResult = {} }, { __index = _MatchedBattle })
 _UserService.LocalPlayer = homeUser
-clientView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-home", status = "SAVED", gained = 30, mesos = 30 })
+clientView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-home", status = "SAVED", gained = 30 })
 check(clientView.MesosResult.gained == 30, "client accepts matching receipt")
-clientView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-away", status = "SAVED", gained = 999, mesos = 999 })
-clientView:ReceiveMesosResult({ matchId = "other-match", profile = "p-home", status = "SAVED", gained = 999, mesos = 999 })
+clientView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-home", status = "PENDING", gained = 0 })
+check(clientView.MesosResult.status == "SAVED" and clientView.MesosResult.gained == 30, "late PENDING cannot overwrite SAVED")
+clientView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-away", status = "SAVED", gained = 999 })
+clientView:ReceiveMesosResult({ matchId = "other-match", profile = "p-home", status = "SAVED", gained = 999 })
 check(clientView.MesosResult.gained == 30, "client rejects foreign profile and wrong matchId")
+local failedView = setmetatable({ Entity = { CurrentMap = lobby.map }, MesosResult = {} }, { __index = _MatchedBattle })
+failedView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-home", status = "FAILED", gained = 0 })
+failedView:ReceiveMesosResult({ matchId = "m-lobby-draw", profile = "p-home", status = "PENDING", gained = 0 })
+check(failedView.MesosResult.status == "FAILED", "late PENDING cannot overwrite FAILED")
 
 -- 6. OnEndPlay marks pending economy settlements FAILED.
 local heldBackend = _MemoryDocumentStorage:Create()
@@ -369,5 +287,58 @@ fw:RequestTownStatus()
 check(#townMesosReplies == 3 and townMesosReplies[3].mesos == "讀取失敗", "corrupt economy document reports read failure without crashing")
 local _, rawAfter = backend:Storage("p-town"):GetAndWait(_PlayerEconomyStorage.StorageKey)
 check(rawAfter == "{corrupt", "town read never overwrites corrupt bytes")
+
+-- 8. FactionWar mesosSeq drops out-of-order stale reads and refreshes live town players on settlement event.
+backend = resetBackend()
+_RoomService.IsInstanceRoom = function() return false end
+local readCallbacks = {}
+local origRead = _PlayerEconomyStorage.Read
+_PlayerEconomyStorage.Read = function(_, profile, cb)
+    table.insert(readCallbacks, { profile = profile, cb = cb })
+end
+local seqReplies = {}
+local fwSeq = setmetatable({ _T = { gmVisits = {} } }, { __index = _FactionWar })
+function fwSeq:ReceiveTownMesos(town, mesos, userId)
+    table.insert(seqReplies, { town = town, mesos = mesos, userId = userId })
+end
+fwSeq:RequestTownMesosFor(townUser, "u-town", "zuoying", "p-town")
+fwSeq:HandleRoomPlayerEconomyUpdated({ ProfileCode = "p-town" })
+check(#readCallbacks == 2, "settlement event starts a fresh read for live town player")
+readCallbacks[2].cb(_DocumentCodes.OkStatus, { schema = 1, mesos = 250, skillLevels = {}, settled = {} })
+readCallbacks[1].cb(_DocumentCodes.OkStatus, { schema = 1, mesos = 10, skillLevels = {}, settled = {} })
+check(#seqReplies == 1 and seqReplies[1].mesos == "250", "older in-flight balance reply is dropped by mesosSeq")
+_PlayerEconomyStorage.Read = origRead
+
+-- 9. BattleUIController:RenderMesosResult renders PENDING/SAVED/FAILED only in MATCHED mode, and FactionWarUI:ShowTownMesos updates TownHUD.
+local mesosNode = { Enable = false, TextGUIRendererComponent = { Text = "", FontColor = nil }, SetEnable = function(self, v) self.Enable = v end }
+local uiMatched = { MesosResult = {} }
+local uiMap = { GetFirstChildComponentByTypeName = function(_, name) return name == "script.MatchedBattle" and uiMatched or nil end }
+local uiSession = { MatchKey = "m-ui", GetMapEntity = function() return uiMap end }
+local uiCtrl = setmetatable({
+    _T = {}, mesosResult = mesosNode, OwnResult = "WIN",
+    ResultAccentColor = "ACCENT", ResultLevelUpColor = "GOLD",
+}, { __index = _BattleUIController })
+_UserService.LocalPlayer = makePlayer("u-ui", "p-ui", uiMap, "matchprobe")
+uiCtrl:RenderMesosResult(uiSession, "TEST")
+check(mesosNode.Enable == false, "TEST mode hides MesosResult")
+uiCtrl:RenderMesosResult(uiSession, "MATCHED")
+check(mesosNode.Enable == true and mesosNode.TextGUIRendererComponent.Text == "楓幣結算處理中…" and mesosNode.TextGUIRendererComponent.FontColor == "ACCENT", "missing receipt shows PENDING")
+uiMatched.MesosResult = { matchId = "m-ui", profile = "p-ui", status = "FAILED", gained = 0 }
+uiCtrl:RenderMesosResult(uiSession, "MATCHED")
+check(mesosNode.TextGUIRendererComponent.Text == "楓幣結算失敗", "FAILED status displays failure prompt")
+uiMatched.MesosResult = { matchId = "m-ui", profile = "p-ui", status = "SAVED", gained = 0 }
+uiCtrl:RenderMesosResult(uiSession, "MATCHED")
+check(mesosNode.TextGUIRendererComponent.Text == "本場獲得楓幣 +0" and mesosNode.TextGUIRendererComponent.FontColor == "ACCENT", "SAVED +0 uses accent color")
+uiMatched.MesosResult = { matchId = "m-ui", profile = "p-ui", status = "SAVED", gained = 25 }
+uiCtrl:RenderMesosResult(uiSession, "MATCHED")
+check(mesosNode.TextGUIRendererComponent.Text == "本場獲得楓幣 +25" and mesosNode.TextGUIRendererComponent.FontColor == "GOLD", "SAVED +25 uses reward color")
+
+local hudMesos = { TextGUIRendererComponent = { Text = "" } }
+local fwUi = setmetatable({ _T = {}, Ui = function(_, p) return p == "TownHUD/Mesos" and hudMesos or nil end }, { __index = _FactionWarUI })
+_UserService.LocalPlayer = makePlayer("u-town", "p-town", {}, "zuoying")
+fwUi:ShowTownMesos("gushan", "999")
+check(hudMesos.TextGUIRendererComponent.Text == "", "ShowTownMesos ignores updates for another town")
+fwUi:ShowTownMesos("zuoying", "9007199254740991")
+check(hudMesos.TextGUIRendererComponent.Text == "楓幣 9007199254740991", "ShowTownMesos displays full safe balance")
 
 print("[VRF][MatchedEconomy] PASS checks=" .. tostring(checks))

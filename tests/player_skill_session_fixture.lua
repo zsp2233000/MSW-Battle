@@ -3,7 +3,11 @@
 Environment = { IsMakerPlay = function() return true end }
 local offlineUserId = nil
 _MatchFlow = { IsOffline = function(_, userId) return userId == offlineUserId end, PublishState = function() end }
-_RoomService = { RoomKey = "match-1" }
+_RoomService = { RoomKey = "match-1", StaticRoomKey = "__main__", IsInstanceRoom = function() return true end,
+    RequestSendEventToRoomAsync = function(_, _, _, cb) if cb ~= nil then cb(0) end end }
+_WorldInstanceService = { RequestSendEventToAllWorldInstancesAsync = function(_, _, cb) if cb ~= nil then cb(0) end end }
+SendEventRequestResultCode = { OK = 0 }
+PlayerEconomyUpdatedEvent = function() return { ProfileCode = "" } end
 -- Whatever RUIDs the designer has filled into the shipped table: effects are animation clips, the cast sound an audio clip.
 _SoundService = { PlaySoundAtPos = function() end }
 _EffectService = { PlayEffect = function() return 1 end }
@@ -56,6 +60,7 @@ end }
 _DataService = skillDatasets
 _HttpService = { JSONEncode = function(_, value) return jsonEncode(value) end }
 _FactionWarGuard = { IsGuardProfile = function(_, profile) return string.sub(profile, 1, 6) == "guard:" end }
+_FactionWar = { RefreshTownMesosForProfile = function() end }
 _TimerService = { SetTimerOnce = function() return 1 end, ClearTimer = function() end }
 _FormationStorage = documentFixture {
     Read = function(_, profile, key, done)

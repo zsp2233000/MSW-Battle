@@ -49,6 +49,24 @@ script PlayerEconomyRules extends Logic
         return { kills = total, mesos = total * self:KillReward(isGuardOpponent) }
     end
 
+    method any ApplySettlement(table document, string matchId, integer reward)
+        -- Apply one match reward at most once, keeping FIFO history and guarding safe-integer overflow.
+        for _, settled in ipairs(document.settled) do
+            if settled == matchId then
+                return { duplicate = true, document = document }
+            end
+        end
+        if not self:IsValidMesos(reward) or document.mesos > self.MaxSafeMesos - reward then
+            return nil
+        end
+        local updated = { schema = 1, mesos = document.mesos + reward, skillLevels = {}, settled = {} }
+        for skillId, level in pairs(document.skillLevels) do updated.skillLevels[skillId] = level end
+        for _, existing in ipairs(document.settled) do table.insert(updated.settled, existing) end
+        table.insert(updated.settled, matchId)
+        while #updated.settled > self.MaxSettledHistory do table.remove(updated.settled, 1) end
+        return { duplicate = false, document = updated }
+    end
+
     method boolean IsValidDocument(any document)
         -- Fail closed on corrupt or unfamiliar documents; never repair stored bytes automatically.
         if type(document) ~= "table" or document.schema ~= 1

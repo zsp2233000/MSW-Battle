@@ -50,6 +50,9 @@ test('#161 single versioned CAS economy document with 0 default, 1..10 skill lev
   assert.doesNotMatch(storage, /_FormationService\.StorageKey|SetAndWait|SetAsync/);
   assert.match(body(storage, 'Read'), /InvalidStatus/);
   assert.match(body(storage, 'Decide'), /if document == nil then return \{ failed = true \} end/);
+  assert.match(rules, /method any ApplySettlement\(/);
+  assert.match(storage, /_PlayerEconomyRules:ApplySettlement\(/);
+  assert.match(storage, /self:AnnounceUpdated\(operation\.profile\)/);
   assert.match(body(storage, 'Decide'), /MaxDocumentBytes/);
 });
 
@@ -65,6 +68,10 @@ test('#161 MatchedBattle settles mesos once for enemy kills, skips guards, resen
   assert.match(body(matched, 'PublishReceipts'), /self:ReceiveMesosResult\(mesosReceipt, userId\)/);
   assert.match(body(matched, 'HandleResultReconnect'), /self\._T\.mesosSent\[profile\] = nil/);
   assert.match(body(matched, 'OnEndPlay'), /_PlayerEconomyStorage:Finish\(operation, "FAILED"\)/);
+  assert.match(matched, /method boolean IsCurrentLocalReceipt\(table receipt\)/);
+  assert.match(body(matched, 'MesosReceipt'), /gained = operation\.gained \}/);
+  assert.doesNotMatch(body(matched, 'MesosReceipt'), /kills|mesos =/);
+  assert.match(body(matched, 'ReceiveMesosResult'), /receipt\.status == "PENDING"/);
   assert.match(read('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), /@ExecSpace\("Client"\)\n    method void ReceiveMesosResult\(table receipt\)/);
 });
 
@@ -75,6 +82,14 @@ test('#161 battle result window shows mesos award/status only in matched mode an
   assert.ok(node, 'MesosResult exists inside BattleResultPanel/Window');
   assert.equal(node.jsonString.enable, false, 'hidden until a matched result displays');
   assert.ok(bg.hasComponent(nodePath, 'MOD.Core.TextGUIRendererComponent'));
+  const iconPath = `${nodePath}/Icon`;
+  const icon = bg.getComponent(iconPath, 'MOD.Core.SpriteGUIRendererComponent');
+  assert.ok(icon, 'MesosResult/Icon exists');
+  assert.equal(icon.ImageRUID.DataId, '9a8432ee58654e75b5c6e3c984ca9efd');
+  assert.equal(icon.Type, 0, 'static coin uses Simple sprite type');
+  assert.equal(icon.PreserveSprite, 1, 'static coin preserves aspect ratio');
+  assert.equal(icon.RaycastTarget, false);
+  assert.deepEqual(icon.Color, { r: 1, g: 1, b: 1, a: 1 }, 'no dark skin tint on custom coin icon');
 
   const windowRect = worldRect(bg, 'BattleResultPanel/Window');
   const mesosRect = worldRect(bg, nodePath);
@@ -123,12 +138,25 @@ test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping ne
   const hudRect = worldRect(fwg, 'TownHUD');
   const strengthRect = worldRect(fwg, 'TownHUD/Strength');
   const dividerRect = worldRect(fwg, 'TownHUD/MesosDivider');
+  const iconRect = worldRect(fwg, 'TownHUD/MesosIcon');
   const mesosRect = worldRect(fwg, 'TownHUD/Mesos');
+  const iconSprite = fwg.getComponent('TownHUD/MesosIcon', 'MOD.Core.SpriteGUIRendererComponent');
+  assert.ok(iconSprite, 'TownHUD/MesosIcon exists');
+  assert.equal(iconSprite.ImageRUID.DataId, '9a8432ee58654e75b5c6e3c984ca9efd');
+  assert.equal(iconSprite.Type, 0);
+  assert.equal(iconSprite.PreserveSprite, 1);
+  assert.equal(iconSprite.RaycastTarget, false);
+  assert.deepEqual(iconSprite.Color, { r: 1, g: 1, b: 1, a: 1 }, 'no dark skin tint on custom coin icon');
   assert.ok(mesosRect.minX >= hudRect.minX && mesosRect.maxX <= hudRect.maxX, 'Mesos fits inside TownHUD width');
+  assert.ok(mesosRect.maxX - mesosRect.minX >= 240, 'Mesos label fits full safe integer balances without bleeding');
+  const mesosText = fwg.getComponent('TownHUD/Mesos', 'MOD.Core.TextGUIRendererComponent');
+  assert.equal(mesosText.Overflow, 1, 'TownHUD/Mesos clips safely with ellipsis if needed');
+  assert.ok(mesosText.MinSize <= 14, 'TownHUD/Mesos shrinks down for very long balances');
   assert.ok(mesosRect.minY >= hudRect.minY && mesosRect.maxY <= hudRect.maxY, 'Mesos fits inside TownHUD height');
   assert.equal(overlaps(strengthRect, mesosRect), false, 'Strength and Mesos do not overlap');
   assert.equal(overlaps(strengthRect, dividerRect), false, 'Strength and divider do not overlap');
-  assert.equal(overlaps(dividerRect, mesosRect), false, 'divider and Mesos do not overlap');
+  assert.equal(overlaps(dividerRect, iconRect), false, 'divider and MesosIcon do not overlap');
+  assert.equal(overlaps(iconRect, mesosRect), false, 'MesosIcon and Mesos do not overlap');
 
   for (const [label, rect] of [
     ['TownHUD/Notice', worldRect(fwg, 'TownHUD/Notice')],
@@ -147,7 +175,10 @@ test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping ne
   const fwUi = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');
   assert.match(body(fw, 'RequestTownStatus'), /self:RequestTownMesosFor\(player, userId, town, profile\)/);
   assert.match(body(fw, 'RequestTownMesosFor'), /_PlayerEconomyStorage:Read\(profile/);
-  assert.match(body(fw, 'RequestTownMesosFor'), /if not self:StillIn\(player, userId, town\) then return end/);
+  assert.match(body(fw, 'RequestTownMesosFor'), /self\._T\.mesosSeq/);
+  assert.match(body(fw, 'RequestTownMesosFor'), /if \(self\._T\.mesosSeq\[userId\] or 0\) ~= seq or not self:StillIn\(player, userId, town\) then return end/);
+  assert.match(fw, /handler HandleRoomPlayerEconomyUpdated\(PlayerEconomyUpdatedEvent event\)/);
+  assert.match(fw, /handler HandleInstancePlayerEconomyUpdated\(PlayerEconomyUpdatedEvent event\)/);
   assert.match(fw, /@ExecSpace\("Client"\)\n    method void ReceiveTownMesos\(string town, string mesos\)/);
   assert.match(body(fwUi, 'EnterMap'), /self:ShowTownMesos\(name, "讀取中"\)/);
   assert.match(body(fwUi, 'ShowTownMesos'), /"楓幣 " \.\. mesos/);
