@@ -18,6 +18,7 @@ script GMPanelText extends Logic
     @ExecSpace("ClientOnly")
     method string Damaged(string item)
         -- A damaged handoff can only be deleted; other items can also be repaired.
+        if item == "ECONOMY" then return "楓幣與技能等級存檔損壞：可刪除或從操作紀錄還原" end
         if item == "HANDOFF" then return "存檔損壞：可刪除交接資料" end
         return "存檔損壞：可修復合法內容或刪除"
     end
@@ -48,6 +49,8 @@ script GMPanelText extends Logic
             TEST_BATTLE_UNAVAILABLE = "測試戰場服務暫時無法使用，請稍後再試",
             TEST_BATTLE_ROOM_FAILED = "建立測試戰場失敗，請稍後再試",
             TEST_BATTLE_MOVE_FAILED = "進入測試戰場失敗，請稍後再試" }
+        if state.item == "ECONOMY" and status == "INVALID_PROGRESS" then return "楓幣或技能等級無效，存檔未改" end
+        if state.item == "ECONOMY" and status == "UNAVAILABLE" then return "技能庫尚未就緒，請重試" end
         if status == "CORRUPT" then return self:Damaged(state.item) end
         if status == "UNAVAILABLE" and state.online then return "在線名單讀取失敗，請重新整理" end
         if status == "STORAGE_ERROR" then
@@ -73,9 +76,11 @@ script GMPanelText extends Logic
             if state.deleted then label = formations and " · 已清空預存編隊" or " · 已刪除" end
         else
             local itemLabel = levels and "怪物等級" or (formations and "預存編隊" or "配對交接資料（唯讀）")
+            if state.item == "ECONOMY" then itemLabel = "楓幣與技能等級" end
             label = " · " .. itemLabel
             if not state.exists then
                 label = levels and " · 尚無存檔，顯示 Lv1／經驗 0" or " · 尚無" .. itemLabel
+                if state.item == "ECONOMY" then label = " · 尚無存檔，顯示 0 楓幣／全技能 Lv1" end
             end
         end
         if state.corrupt then label = label .. " · " .. self:Damaged(state.item) end

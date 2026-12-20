@@ -124,3 +124,26 @@ test('operation history has a private request and a per-record restore button', 
   assert.match(body(read(RPC), 'Request'), /recordId = payload\.recordId/);
   assert.match(body(read(PANEL), 'RestoreLoaded'), /"RESTORE_LEVELS"/);
 });
+
+test('GM economy editor binds a separate tab and full-precision balance alongside skill rows', () => {
+  const ui = UIBuilder.read('ui/GMPanelGroup.ui');
+  const panel = read(PANEL);
+  const root = 'Panel/Window/';
+  for (const [binding, path] of Object.entries({
+    economyTab: 'EconomyTab', economyHeader: 'EconomyHeader', mesosInput: 'EconomyHeader/Mesos',
+  })) {
+    assert.ok(ui.find(root + path), path);
+    assert.ok(panel.includes(binding + ' = "' + ui.getId(root + path) + '"'));
+  }
+  const input = ui.getComponent(root + 'EconomyHeader/Mesos', 'MOD.Core.TextGUIRendererInputComponent');
+  assert.ok(input.CharacterLimit > 16 || input.CharacterLimit === 0, 'never truncate overflow to a valid balance');
+  const tabs = ['LevelsTab', 'FormationsTab', 'HandoffTab', 'EconomyTab', 'History']
+    .map(name => ui.listEntities().find(e => e.path.endsWith('/Window/' + name)));
+  for (const [i, tab] of tabs.entries()) {
+    assert.ok(tab.size[1] >= 88 && tab.size[0] >= 88);
+    if (i) assert.ok(tabs[i-1].pos[0] + tabs[i-1].size[0] <= tab.pos[0]);
+  }
+  assert.match(body(panel, 'EnsureBound'), /SelectItem\("ECONOMY"\)/);
+  assert.match(body(read(RPC), 'Request'), /mesos = payload\.mesos/);
+  for (const action of ['SAVE_ECONOMY', 'RESET_ECONOMY', 'RESTORE_ECONOMY']) assert.ok(panel.includes(action));
+});

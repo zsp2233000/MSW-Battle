@@ -16,7 +16,7 @@ script GMPanelService extends Logic
         end
         _GMCommandService:Execute(requesterProfile, {
             kind = kind, profile = profile, expected = expected, expectedExists = payload.exists,
-            action = payload.action, rows = payload.rows, raw = payload.raw, recordId = payload.recordId
+            action = payload.action, mesos = payload.mesos, rows = payload.rows, raw = payload.raw, recordId = payload.recordId
         }, function(response)
             self:Receive(requestId, kind, response, replyUserId)
         end)

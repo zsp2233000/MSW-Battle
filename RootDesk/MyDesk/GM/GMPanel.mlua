@@ -31,6 +31,9 @@ script GMPanel extends Logic
     property ButtonComponent historyButton = "ff89dc99-b214-4e1c-874d-2a54a731fe41"
     property ScrollLayoutGroupComponent historyLayout = "7c5eb197-0c2a-496d-b5da-291b58665ccb"
     property Entity recordTemplate = "bcee0a48-e625-4ed2-8730-b2bb5e36763c"
+    property ButtonComponent economyTab = "bd1019d6-22ef-435c-aa4c-29de58f078ce"
+    property Entity economyHeader = "b060fc05-8a6b-453c-9295-ffdfe142aecd"
+    property TextGUIRendererInputComponent mesosInput = "c66aa6f1-f011-4590-8ae4-2a7c20a305a6"
     property ButtonComponent levelsTab = "7e7d2538-a5f7-4dbf-b5d0-9b2584cdd2e6"
     property ButtonComponent formationsTab = "4bc7aeb2-2f7b-4390-8bd7-488996884a74"
     property ButtonComponent handoffTab = "47667834-be60-457d-8db4-5d01347518a6"
@@ -147,6 +150,7 @@ script GMPanel extends Logic
         self:Bind(self.forceButton.Entity, function() self:Force() end)
         self:Bind(self.reloadButton.Entity, function() self:Reload() end)
         self:Bind(self.historyButton.Entity, function() self:ToggleHistory() end)
+        self:Bind(self.economyTab.Entity, function() self:SelectItem("ECONOMY") end)
         self:Bind(self.levelsTab.Entity, function() self:SelectItem("LEVELS") end)
         self:Bind(self.formationsTab.Entity, function() self:SelectItem("FORMATIONS") end)
         self:Bind(self.handoffTab.Entity, function() self:SelectItem("HANDOFF") end)
@@ -297,6 +301,7 @@ script GMPanel extends Logic
     method void Save()
         -- Send only changed rows; the server merges them and keeps the settled match list.
         if not self.saveButton.Enable then return end
+        if self._T.item == "ECONOMY" then self:SaveEconomy() return end
         local edits = {}
         for _, row in ipairs(self._T.rows or {}) do
             local level = self:Integer(self:InputText(row, "LevelInput"))
@@ -315,6 +320,31 @@ script GMPanel extends Logic
         end
         self._T.draft = { action = "SAVE_LEVELS", rows = edits }
         self:Submit("SAVE_LEVELS", self._T.draft)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SaveEconomy()
+        local draft = { action = "SAVE_ECONOMY", rows = {} }
+        local balance = self.mesosInput.Text
+        local mesos = string.match(balance, "^%d+$") and tonumber(balance) or nil
+        local valid = _PlayerEconomyRules:IsValidMesos(mesos)
+        if mesos ~= self._T.mesos then draft.mesos = mesos end
+        for _, row in ipairs(self._T.rows) do
+            local level = self:Integer(self:InputText(row, "LevelInput"))
+            if not _PlayerEconomyRules:IsValidSkillLevel(level) then valid = false end
+            if level ~= row.level then table.insert(draft.rows, { skillId = row.skillId, level = level }) end
+        end
+        if not valid then
+            self.statusText.Text = "楓幣限 0–9007199254740991，技能等級限 1–10，請輸入整數"
+            self:StyleStatus("INVALID_PROGRESS")
+            return
+        end
+        if draft.mesos == nil and #draft.rows == 0 then
+            self.statusText.Text = "楓幣與技能等級未變更"
+            return
+        end
+        self._T.draft = draft
+        self:Submit(draft.action, draft)
     end
 
     @ExecSpace("ClientOnly")
@@ -345,7 +375,8 @@ script GMPanel extends Logic
         -- Ask the server to restore every catalog monster while retaining settled matches.
         if not self.resetButton.Enable then return end
         self._T.draft = { action = "RESET_LEVELS" }
-        self:Submit("RESET_LEVELS", self._T.draft)
+        if self._T.item == "ECONOMY" then self._T.draft.action = "RESET_ECONOMY" end
+        self:Submit(self._T.draft.action, self._T.draft)
     end
 
     @ExecSpace("ClientOnly")
@@ -392,6 +423,7 @@ script GMPanel extends Logic
     @ExecSpace("ClientOnly")
     method void RestoreLoaded(string recordId)
         local action = self._T.item == "LEVELS" and "RESTORE_LEVELS" or "RESTORE_FORMATIONS"
+        if self._T.item == "ECONOMY" then action = "RESTORE_ECONOMY" end
         self._T.draft = { action = action, recordId = recordId }
         self:Submit(action, self._T.draft)
     end
@@ -458,6 +490,7 @@ script GMPanel extends Logic
         if response.status == "READY" or response.status == "CORRUPT" or response.status == "SAVED" then
             self._T.exists = response.exists
             self._T.expected = response.expected
+            self._T.mesos = response.mesos
             self._T.rows = response.rows or {}
             self._T.raw = response.raw or ""
             self._T.corrupt = response.status == "CORRUPT" or response.corrupt == true
@@ -540,9 +573,10 @@ script GMPanel extends Logic
             local row = self.recordTemplate:Clone("GMRecord_" .. tostring(index))
             local time = DateTime(record.timeMs):ToFormattedString("yyyy-MM-dd HH:mm:ss")
             local key = string.match(record.action or "", "_(%u+)$")
-            if key ~= "FORMATIONS" and key ~= "HANDOFF" then key = "LEVELS" end
+            if key ~= "FORMATIONS" and key ~= "HANDOFF" and key ~= "ECONOMY" then key = "LEVELS" end
             local item = record.key == "MonsterLevelsV1" and "怪物等級" or record.key
-            if key == "FORMATIONS" then item = "預存編隊"
+            if key == "ECONOMY" then item = "楓幣與技能等級"
+            elseif key == "FORMATIONS" then item = "預存編隊"
             elseif key == "HANDOFF" then item = "配對交接資料" end
             local result = outcomes[record.outcome] or record.outcome
             if record.restoredFrom ~= nil then result = "還原 · " .. result end
@@ -576,6 +610,10 @@ script GMPanel extends Logic
                 local experienceText = self:InputText(data, "ExperienceInput")
                 local dirty = levelText ~= tostring(data.level) or experienceText ~= tostring(data.experience)
                 local invalid = self:InvalidProgress(levelText, experienceText)
+                if data.skillId ~= nil then
+                    dirty = levelText ~= tostring(data.level)
+                    invalid = not _PlayerEconomyRules:IsValidSkillLevel(self:Integer(levelText))
+                end
                 local state = invalid and "invalid" or (dirty and "dirty" or "clean")
                 -- Recolor only on a state change so idle rows cost nothing per tick.
                 if self._T.rowState[index] ~= state then
@@ -620,7 +658,7 @@ script GMPanel extends Logic
     @ExecSpace("ClientOnly")
     method void StyleTabs(string item, boolean busy, boolean showingSave)
         -- Mark the active tab amber; never dim tabs while busy, which made every click flash the whole bar.
-        local tabs = { LEVELS = self.levelsTab, FORMATIONS = self.formationsTab, HANDOFF = self.handoffTab,
+        local tabs = { ECONOMY = self.economyTab, LEVELS = self.levelsTab, FORMATIONS = self.formationsTab, HANDOFF = self.handoffTab,
             HISTORY = self.historyButton }
         for key, tab in pairs(tabs) do
             local active = (key == "HISTORY" and self._T.history) or (key ~= "HISTORY" and showingSave and key == item)
@@ -755,7 +793,9 @@ script GMPanel extends Logic
         local formations = item == "FORMATIONS"
         local editFormation = showDocument and formations
         return { item = item, levels = levels, formations = formations, showingSave = showingSave,
-            ready = showDocument and levels and not self._T.corrupt,
+            economy = item == "ECONOMY",
+            ready = showDocument and (levels or item == "ECONOMY") and not self._T.corrupt,
+            corruptEconomy = showDocument and item == "ECONOMY" and self._T.corrupt,
             corrupt = showDocument and levels and self._T.corrupt,
             editFormation = editFormation,
             corruptFormation = editFormation and self._T.corrupt,
@@ -765,8 +805,9 @@ script GMPanel extends Logic
     @ExecSpace("ClientOnly")
     method void RenderDocument(table layout)
         -- Toggle the table, raw-text and formation views and fill whichever one is showing.
-        local showRaw = layout.corrupt or layout.corruptFormation or layout.readHandoff
-        self.tableHeader:SetEnable(layout.ready)
+        local showRaw = layout.corrupt or layout.corruptFormation or layout.readHandoff or layout.corruptEconomy
+        self.tableHeader:SetEnable(layout.ready and layout.levels)
+        self.economyHeader:SetEnable(layout.ready and layout.economy)
         self.listLayout.Entity:SetEnable(layout.ready)
         self.rawLayout.Entity:SetEnable(showRaw)
         self.rawInput.Entity:SetEnable(layout.corrupt)
@@ -775,7 +816,7 @@ script GMPanel extends Logic
         self.rawText.Text = self._T.raw
         self._T.rowsInit = false
         self._T.rowState = {}
-        self.rawText.FontColor = _GMPanelStyle:RawText(layout.corrupt or layout.corruptFormation)
+        self.rawText.FontColor = _GMPanelStyle:RawText(self._T.corrupt)
         if showRaw then self:RenderRawFrame(layout) end
         if layout.ready then self:RenderRows()
         elseif layout.editFormation then self:RenderFormationEditor(layout) end
@@ -784,7 +825,7 @@ script GMPanel extends Logic
     @ExecSpace("ClientOnly")
     method void RenderRawFrame(table layout)
         -- Size the raw-text frame for its mode and fit the text inside it.
-        local geometry = _GMPanelStyle:RawFrame(layout.readHandoff, layout.corruptFormation)
+        local geometry = _GMPanelStyle:RawFrame(layout.readHandoff or layout.corruptEconomy, layout.corruptFormation)
         local textPadding = 24
         local frame = self.rawLayout.Entity.UITransformComponent
         frame.anchoredPosition = Vector2(geometry.x, geometry.y)
@@ -802,19 +843,21 @@ script GMPanel extends Logic
             data.index = index
             local row = self.rowTemplate:Clone("GMRow_" .. tostring(index))
             row.SpriteGUIRendererComponent.Color = _GMPanelStyle:Zebra(index)
-            row:GetChildByName("Name").TextGUIRendererComponent.Text = data.monsterName .. "（" .. data.monsterId .. "）"
+            row:GetChildByName("Name").TextGUIRendererComponent.Text =
+                (data.skillName or data.monsterName) .. "（" .. (data.skillId or data.monsterId) .. "）"
             row:GetChildByName("LevelInput"):SetEnable(true)
-            row:GetChildByName("ExperienceInput"):SetEnable(true)
+            row:GetChildByName("ExperienceInput"):SetEnable(data.skillId == nil)
             row:SetEnable(true)
             self._T.rowViews[index] = row
         end
         self.listLayout:ResetScrollPosition(UITransformAxis.Vertical)
         self._T.rowsTimer = _TimerService:SetTimerOnce(function()
             self._T.rowsTimer = nil
+            if self._T.item == "ECONOMY" then self.mesosInput.Text = string.format("%.0f", self._T.mesos) end
             for index, data in ipairs(self._T.rows) do
                 local row = self._T.rowViews[index]
                 row:GetChildByName("LevelInput").TextGUIRendererInputComponent.Text = tostring(data.level)
-                row:GetChildByName("ExperienceInput").TextGUIRendererInputComponent.Text = tostring(data.experience)
+                if data.skillId == nil then row:GetChildByName("ExperienceInput").TextGUIRendererInputComponent.Text = tostring(data.experience) end
             end
             self._T.rowsInit = true
             self.saveButton.Enable = not self._T.pending
@@ -843,6 +886,7 @@ script GMPanel extends Logic
         self.loadButton.Enable = not busy
         self.selfButton.Enable = not busy
         self.targetInput.RaycastTarget = not busy
+        self.economyTab.Enable = not busy and (not layout.economy or not layout.showingSave)
         self.levelsTab.Enable = not busy and (not layout.levels or not layout.showingSave)
         self.formationsTab.Enable = not busy and (not layout.formations or not layout.showingSave)
         self.handoffTab.Enable = not busy and (item ~= "HANDOFF" or not layout.showingSave)
@@ -855,7 +899,7 @@ script GMPanel extends Logic
         self.resetButton.Enable = layout.ready and not busy
         self.repairButton.Entity:SetEnable(layout.corrupt)
         self.repairButton.Enable = layout.corrupt and not busy
-        local canDelete = layout.corrupt or layout.editFormation and self._T.exists or layout.readHandoff
+        local canDelete = layout.corrupt or layout.corruptEconomy or layout.editFormation and self._T.exists or layout.readHandoff
         self.deleteButton.Entity:SetEnable(canDelete)
         self.deleteButton.Enable = canDelete and not busy
         self.deleteButton.Entity.TextGUIRendererComponent.Text = layout.formations and "清空編隊" or "刪除"

@@ -35,6 +35,7 @@ script GMCommandService extends Logic
             end
             reply(response)
         end
+        if command.kind == "LOAD_ECONOMY" then self:Load(profile, _PlayerEconomyStorage.StorageKey, complete) return end
         if command.kind == "LOAD_LEVELS" then self:Load(profile, _MonsterLevelStorage.StorageKey, complete) return end
         if command.kind == "LOAD_FORMATIONS" then self:Load(profile, _FormationService.StorageKey, complete) return end
         if command.kind == "LOAD_HANDOFF" then self:Load(profile, _FormationHandoff.StorageKey, complete) return end
@@ -65,14 +66,26 @@ script GMCommandService extends Logic
         if action == "SAVE_FORMATIONS" or action == "DELETE_FORMATIONS" or action == "RESTORE_FORMATIONS" then
             return _FormationService.StorageKey
         end
+        if action == "SAVE_ECONOMY" or action == "RESET_ECONOMY" or action == "DELETE_ECONOMY" or action == "RESTORE_ECONOMY" then
+            return _PlayerEconomyStorage.StorageKey
+        end
         if action == "DELETE_HANDOFF" then return _FormationHandoff.StorageKey end
         return nil
     end
 
     @ExecSpace("ServerOnly")
+    method any Catalog(string key)
+        if key ~= _PlayerEconomyStorage.StorageKey then return _FormationService:GetCatalog() end
+        -- Offline targets have no player entity. All published skills come from the lobby catalog.
+        local catalog = _PlayerSkillLoadout:ResolveCatalog(nil)
+        if not _PlayerSkillLoadout:EnsureLoaded(catalog) then return nil end
+        return catalog:GetLibrary("")
+    end
+
+    @ExecSpace("ServerOnly")
     method void Load(string profile, string key, any complete)
         -- Read the current document without changing the guarded revision.
-        local catalog = _FormationService:GetCatalog()
+        local catalog = self:Catalog(key)
         if catalog == nil and key ~= _FormationHandoff.StorageKey then complete({ status = "UNAVAILABLE" }) return end
         self:ReadCurrent(profile, key, catalog, function(code, stored, document, exists)
             if code ~= _DocumentCodes.OkStatus then complete({ status = "STORAGE_ERROR", storageStatus = code, profile = profile }) return end
@@ -85,12 +98,19 @@ script GMCommandService extends Logic
     @ExecSpace("ServerOnly")
     method table Describe(string profile, string key, string stored, table document, boolean exists, any catalog)
         local response = { status = "READY", profile = profile, exists = exists, expected = stored }
-        if key ~= _MonsterLevelStorage.StorageKey or document == nil then response.raw = stored end
+        if (key ~= _MonsterLevelStorage.StorageKey and key ~= _PlayerEconomyStorage.StorageKey) or document == nil then response.raw = stored end
         if document == nil then
             response.status = "CORRUPT"
             response.corrupt = true
         elseif key == _MonsterLevelStorage.StorageKey then
             response.rows = self:LevelRows(document, catalog)
+        elseif key == _PlayerEconomyStorage.StorageKey then
+            response.mesos = document.mesos
+            response.rows = {}
+            for _, skill in ipairs(catalog) do
+                table.insert(response.rows, { skillId = skill.SkillId, skillName = skill.DisplayName,
+                    level = document.skillLevels[skill.SkillId] or _PlayerEconomyRules.MinSkillLevel })
+            end
         end
         return response
     end
@@ -109,7 +129,7 @@ script GMCommandService extends Logic
     @ExecSpace("ServerOnly")
     method void Mutate(string requesterProfile, string profile, string key, string action, boolean force, table command, any complete)
         -- Hold both audit and document guards through the mutation.
-        local catalog = _FormationService:GetCatalog()
+        local catalog = self:Catalog(key)
         if catalog == nil and key ~= _FormationHandoff.StorageKey then complete({ status = "UNAVAILABLE" }) return end
         self:AcquireGuards(profile, key, complete, function(guard, auditGuard, finish)
             self:ReadCurrent(profile, key, catalog, function(readCode, stored, document, exists)
@@ -164,6 +184,10 @@ script GMCommandService extends Logic
             if not exists then return { monsters = {}, settled = {} } end
             return _MonsterLevelStorage:Decode(raw)
         end
+        if key == _PlayerEconomyStorage.StorageKey then
+            if not exists then return _PlayerEconomyRules:DefaultDocument() end
+            return _PlayerEconomyStorage:Decode(raw)
+        end
         if not exists then return {} end
         if key == _FormationService.StorageKey then return _FormationSchema:DecodeDocument(raw, catalog) end
         local ok, document = pcall(function() return _HttpService:JSONDecode(raw) end)
@@ -192,9 +216,9 @@ script GMCommandService extends Logic
     method table ResolveAfter(table guard, string action, table command, table document, boolean exists, any catalog)
         -- Work out the content to write, or the refusal to return, before touching the audit ring.
         local profile = guard.profile
-        local deleting = action == "DELETE_LEVELS" or action == "DELETE_FORMATIONS" or action == "DELETE_HANDOFF"
-        local restoring = action == "RESTORE_LEVELS" or action == "RESTORE_FORMATIONS"
-        if action == "DELETE_LEVELS" and (not exists or document ~= nil) then
+        local deleting = action == "DELETE_LEVELS" or action == "DELETE_FORMATIONS" or action == "DELETE_HANDOFF" or action == "DELETE_ECONOMY"
+        local restoring = action == "RESTORE_LEVELS" or action == "RESTORE_FORMATIONS" or action == "RESTORE_ECONOMY"
+        if (action == "DELETE_LEVELS" or action == "DELETE_ECONOMY") and (not exists or document ~= nil) then
             return { failure = { status = "NOT_CORRUPT", profile = profile } }
         end
         if deleting and not exists then return { failure = { status = "NO_SAVE", profile = profile } } end
@@ -208,6 +232,8 @@ script GMCommandService extends Logic
             after = ""
         elseif action == "SAVE_FORMATIONS" then
             after = self:ValidFormationRaw(command.raw, catalog)
+        elseif guard.key == _PlayerEconomyStorage.StorageKey then
+            after = self:PlanEconomy(command, action, document, catalog)
         else
             after = self:Plan(command, action, document, catalog)
         end
@@ -264,6 +290,9 @@ script GMCommandService extends Logic
         _GMOperationLog:CompleteAudit(audit, pending, context.record, function(resultCode)
             log("[VRF][GM] write profile=" .. context.profile .. " action=" .. context.action .. " status=" .. status .. " auditCode=" .. tostring(resultCode))
             self:Respond(context, status, writeCode, resultCode, retainWriteGuard)
+            if status == "SAVED" and context.key == _PlayerEconomyStorage.StorageKey then
+                _PlayerEconomyStorage:AnnounceUpdated(context.profile)
+            end
         end)
     end
 
@@ -289,6 +318,36 @@ script GMCommandService extends Logic
         else
             finish({ status = status, storageStatus = writeCode, profile = profile }, retainWriteGuard, false)
         end
+    end
+
+    @ExecSpace("ServerOnly")
+    method string PlanEconomy(table command, string action, table document, table library)
+        -- Merge only explicit edits into the guarded version, retaining settlement IDs even on reset.
+        if document == nil or command.raw ~= nil then return nil end
+        local rules = _PlayerEconomyRules
+        if action == "RESET_ECONOMY" then
+            document.mesos = rules.DefaultMesos
+            document.skillLevels = {}
+        else
+            local rows = command.rows
+            if rows == nil then rows = {} end
+            local count = _FormationSchema:ArrayCount(rows, self.MaxRowCount)
+            if count < 0 or (count == 0 and command.mesos == nil) then return nil end
+            if command.mesos ~= nil then
+                if not rules:IsValidMesos(command.mesos) then return nil end
+                document.mesos = command.mesos
+            end
+            local available = {}
+            for _, skill in ipairs(library) do available[skill.SkillId] = true end
+            for _, row in ipairs(rows) do
+                if type(row) ~= "table" or type(row.skillId) ~= "string" or not available[row.skillId]
+                    or not rules:IsValidSkillLevel(row.level) then return nil end
+                available[row.skillId] = nil
+                document.skillLevels[row.skillId] = row.level
+            end
+        end
+        local encoded = _PlayerEconomyStorage:Encode(document)
+        return #encoded <= rules.MaxDocumentBytes and encoded or nil
     end
 
     @ExecSpace("ServerOnly")
