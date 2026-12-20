@@ -191,4 +191,15 @@ for _, case in ipairs({
     assert(string.find(banner.message, '（' .. case.label .. '）', 1, true), banner.message)
 end
 _GMOperationLog.ListAudit = listAudit
+
+-- Navigating the GM panel shows the destination, never a transient progress message.
+local view = { item = "ECONOMY", target = "P", loaded = "P", status = "LOADING" }
+assert(_GMPanelText:Describe(view).message == "玩家代碼：P")
+assert(_GMPanelText:Title(view) == "GM 面板 · 楓幣與技能等級")
+view.history, view.status = true, "HISTORY_LOADING"
+assert(_GMPanelText:Describe(view).message == "玩家代碼：P")
+assert(_GMPanelText:Title(view) == "GM 面板 · 操作紀錄")
+view.history, view.online, view.status = false, true, "PLAYERS_LOADING"
+assert(_GMPanelText:Describe(view).message == "請選擇在線玩家")
+assert(_GMPanelText:Title(view) == "GM 面板 · 在線玩家")
 print('PASS storage CAS, offline handoff, standby, overlay and editor boundaries')

@@ -11,6 +11,7 @@ script GMPanel extends Logic
     property ButtonComponent loadButton = "38497918-2aef-4246-b302-557cd1f394b9"
     property ButtonComponent selfButton = "a8302ff8-c3d3-4392-a84a-e2965a9aa306"
     property TextGUIRendererInputComponent targetInput = "7d4ad329-6b5a-4485-85e7-2d9977fe72cb"
+    property TextGUIRendererComponent titleText = "465f85c8-e921-4a72-998d-d0581c2bc0fa"
     property TextGUIRendererComponent statusText = "6d59564f-f39a-4686-83f7-a01e468ddefa"
     property Entity tableHeader = "54f1f67c-576b-49bb-ba6f-f8178e344b0b"
     property ScrollLayoutGroupComponent listLayout = "e7e709c1-4f5a-458d-8f30-67c4111c3bec"
@@ -260,7 +261,8 @@ script GMPanel extends Logic
         -- One click issues one read; retry is available after errors or an unconfirmed timeout.
         if not self._T.open or not self:CanOpen() or self._T.pending then return end
         local target = string.upper(string.match(profile, "^%s*(.-)%s*$"))
-        self.targetInput.Text = target == "" and self._T.profile or target
+        self._T.target = target == "" and self._T.profile or target
+        self.targetInput.Text = self._T.target
         self._T.serial = self._T.serial + 1
         self._T.loadRequest = self._T.serial
         self._T.startedAt = _UtilLogic.ElapsedSeconds
@@ -677,6 +679,7 @@ script GMPanel extends Logic
         -- Show a complete table or literal damaged-save text, with explicit load and error states.
         -- The panel state is passed whole; GMPanelText only reads it.
         self:ClearRows()
+        self.titleText.Text = _GMPanelText:Title(self._T)
         local described = _GMPanelText:Describe(self._T)
         self.statusText.Text = described.message
         self:StyleStatus(self._T.status)
@@ -841,13 +844,30 @@ script GMPanel extends Logic
 
     @ExecSpace("ClientOnly")
     method void RenderRows()
-        -- Clone one row per monster; native inputs only accept text once their row is enabled.
+        -- Reserve the height of the active header before filling the scroll area.
+        local header = self._T.item == "ECONOMY" and self.economyHeader or self.tableHeader
+        local frame = self.listLayout.Entity.UITransformComponent
+        local top = header.UITransformComponent.anchoredPosition.y - header.UITransformComponent.RectSize.y - 10
+        frame.anchoredPosition = Vector2(40, top)
+        frame.RectSize = Vector2(frame.RectSize.x, 830 + top)
         for index, data in ipairs(self._T.rows) do
             data.index = index
             local row = self.rowTemplate:Clone("GMRow_" .. tostring(index))
             row.SpriteGUIRendererComponent.Color = _GMPanelStyle:Zebra(index)
-            row:GetChildByName("Name").TextGUIRendererComponent.Text =
-                (data.skillName or data.monsterName) .. "（" .. (data.skillId or data.monsterId) .. "）"
+            local name = row:GetChildByName("Name")
+            if data.skillId then
+                name.UITransformComponent.RectSize = Vector2(330, 50)
+                name.TextGUIRendererComponent.Text = data.skillName
+                local code = row:GetChildByName("SkillCode")
+                code:SetEnable(true)
+                code.TextGUIRendererComponent.Text = data.skillId
+                local input = row:GetChildByName("LevelInput").UITransformComponent
+                input.anchoredPosition = Vector2(960, 0)
+                input.RectSize = Vector2(300, 50)
+                row.UITransformComponent.RectSize = Vector2(1280, 62)
+            else
+                name.TextGUIRendererComponent.Text = data.monsterName .. "（" .. data.monsterId .. "）"
+            end
             row:GetChildByName("LevelInput"):SetEnable(true)
             row:GetChildByName("ExperienceInput"):SetEnable(data.skillId == nil)
             row:SetEnable(true)
@@ -911,7 +931,7 @@ script GMPanel extends Logic
         self.forceButton.Enable = conflicted and self._T.draft ~= nil and not busy
         self.reloadButton.Entity:SetEnable(conflicted)
         self.reloadButton.Enable = conflicted and not busy
-        self.historyButton.Entity:SetEnable(self._T.loaded ~= "" and not self._T.online)
+        self.historyButton.Entity:SetEnable(not self._T.online)
         self.historyButton.Enable = self._T.loaded ~= "" and not busy and not self._T.online
         if isvalid(self.testBattleButton) then
             self.testBattleButton.Enable = not busy and not self._T.enteringTestBattle and not self._T.warpStartedAt

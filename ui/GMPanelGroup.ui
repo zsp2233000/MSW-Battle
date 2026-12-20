@@ -878,7 +878,7 @@
               },
               "SizeFit": false,
               "SortingLayer": "UI",
-              "Text": "GM 面板 · 怪物等級",
+              "Text": "GM 面板",
               "Underlay": false,
               "UseConstraintX": false,
               "UseConstraintY": false,
@@ -2225,8 +2225,8 @@
               "Overflow": 0,
               "OverrideSorting": false,
               "Padding": {
-                "left": 0,
-                "right": 0,
+                "left": 24,
+                "right": 24,
                 "top": 0,
                 "bottom": 0
               },
@@ -2237,7 +2237,8 @@
               "UseConstraintX": false,
               "UseConstraintY": false,
               "VerticalAlignment": 512,
-              "Enable": true
+              "Enable": true,
+              "IsRichText": false
             },
             {
               "@type": "MOD.Core.SpriteGUIRendererComponent",
@@ -4742,11 +4743,11 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 1060.0,
+                "x": 1360.0,
                 "y": -850.0
               },
               "OffsetMin": {
-                "x": 860.0,
+                "x": 1160.0,
                 "y": -938.0
               },
               "Pivot": {
@@ -4765,7 +4766,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 860.0,
+                "x": 1160.0,
                 "y": -850.0
               },
               "Rotation": {
@@ -4774,8 +4775,8 @@
                 "z": 0.0
               },
               "Position": {
-                "x": 160.0,
-                "y": -380.0,
+                "x": 460.0,
+                "y": -322.0,
                 "z": 0.0
               },
               "QuaternionRotation": {
@@ -5240,11 +5241,11 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 1060.0,
+                "x": 1360.0,
                 "y": -850.0
               },
               "OffsetMin": {
-                "x": 860.0,
+                "x": 1160.0,
                 "y": -938.0
               },
               "Pivot": {
@@ -5263,7 +5264,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 860.0,
+                "x": 1160.0,
                 "y": -850.0
               },
               "Rotation": {
@@ -5272,8 +5273,8 @@
                 "z": 0.0
               },
               "Position": {
-                "x": 160.0,
-                "y": -380.0,
+                "x": 460.0,
+                "y": -322.0,
                 "z": 0.0
               },
               "QuaternionRotation": {
@@ -11537,7 +11538,7 @@
               "AnimClipPlayType": 0,
               "EndFrameIndex": 2147483647,
               "ImageRUID": {
-                "DataId": "2860136c06ab075439721c027de365af"
+                "DataId": "762648601a704516a395792e0e46d74c"
               },
               "IgnoreMapLayerCheck": false,
               "LocalPosition": {
@@ -11596,34 +11597,34 @@
               "@type": "MOD.Core.ButtonComponent",
               "Colors": {
                 "NormalColor": {
+                  "r": 0.94,
+                  "g": 0.94,
+                  "b": 0.94,
+                  "a": 1.0
+                },
+                "HighlightedColor": {
                   "r": 1.0,
                   "g": 1.0,
                   "b": 1.0,
                   "a": 1.0
                 },
-                "HighlightedColor": {
-                  "r": 0.9607843,
-                  "g": 0.9607843,
-                  "b": 0.9607843,
-                  "a": 1.0
-                },
                 "PressedColor": {
-                  "r": 0.784313738,
-                  "g": 0.784313738,
-                  "b": 0.784313738,
+                  "r": 0.72,
+                  "g": 0.72,
+                  "b": 0.72,
                   "a": 1.0
                 },
                 "SelectedColor": {
-                  "r": 0.9607843,
-                  "g": 0.9607843,
-                  "b": 0.9607843,
+                  "r": 1.0,
+                  "g": 1.0,
+                  "b": 1.0,
                   "a": 1.0
                 },
                 "DisabledColor": {
-                  "r": 0.784313738,
-                  "g": 0.784313738,
-                  "b": 0.784313738,
-                  "a": 0.5019608
+                  "r": 0.94,
+                  "g": 0.94,
+                  "b": 0.94,
+                  "a": 1.0
                 },
                 "ColorMultiplier": 1.0,
                 "FadeDuration": 0.1
@@ -11736,7 +11737,7 @@
               },
               "OffsetMin": {
                 "x": 40.0,
-                "y": -456.0
+                "y": -546.0
               },
               "Pivot": {
                 "x": 0.0,
@@ -11744,7 +11745,7 @@
               },
               "RectSize": {
                 "x": 1320.0,
-                "y": 58.0
+                "y": 148.0
               },
               "UIMode": 1,
               "UIScale": {
@@ -11765,6 +11766,569 @@
               "Position": {
                 "x": -660.0,
                 "y": 130.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "ZRotation": 0.0,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteGUIRendererComponent",
+              "AnimClipPlayType": 0,
+              "EndFrameIndex": 2147483647,
+              "ImageRUID": {
+                "DataId": "2860136c06ab075439721c027de365af"
+              },
+              "IgnoreMapLayerCheck": false,
+              "LocalPosition": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "LocalScale": {
+                "x": 1.0,
+                "y": 1.0
+              },
+              "MaterialId": "",
+              "OrderInLayer": 0,
+              "OverrideSorting": false,
+              "PlayRate": 1.0,
+              "PreserveSprite": 0,
+              "SortingLayer": "UI",
+              "StartFrameIndex": 0,
+              "Color": {
+                "r": 0.25,
+                "g": 0.18,
+                "b": 0.13,
+                "a": 1.0
+              },
+              "DropShadow": false,
+              "DropShadowAngle": 120.0,
+              "DropShadowColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 0.72
+              },
+              "DropShadowDistance": 3.0,
+              "FillAmount": 1.0,
+              "FillCenter": true,
+              "FillClockWise": true,
+              "FillMethod": 0,
+              "FillOrigin": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "FrameColumn": 1,
+              "FrameRate": 0,
+              "FrameRow": 1,
+              "Outline": false,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 3.0,
+              "RaycastTarget": false,
+              "Type": 1,
+              "Enable": true
+            }
+          ],
+          "@version": 1
+        }
+      },
+      {
+        "id": "8e36f3ea-dab8-4b84-b44a-9e7c81980e5d",
+        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Balance",
+        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.SpriteGUIRendererComponent",
+        "jsonString": {
+          "name": "Balance",
+          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Balance",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": true,
+          "displayOrder": 0,
+          "pathConstraints": "//////",
+          "revision": 0,
+          "origin": {
+            "type": "Model",
+            "entry_id": "UITextGUIRenderer",
+            "sub_entity_id": null,
+            "root_entity_id": null,
+            "replaced_model_id": null
+          },
+          "modelId": "uitextguirenderer",
+          "@components": [
+            {
+              "@type": "MOD.Core.UITransformComponent",
+              "ActivePlatform": 255,
+              "AlignmentOption": 1,
+              "AnchorsMax": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "AnchorsMin": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "MobileOnly": false,
+              "OffsetMax": {
+                "x": 220.0,
+                "y": 61.0
+              },
+              "OffsetMin": {
+                "x": 20.0,
+                "y": 5.0
+              },
+              "Pivot": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "RectSize": {
+                "x": 200.0,
+                "y": 56.0
+              },
+              "UIMode": 1,
+              "UIScale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "UIVersion": 2,
+              "anchoredPosition": {
+                "x": 20.0,
+                "y": 33.0
+              },
+              "Rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "Position": {
+                "x": 20.0,
+                "y": -41.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "ZRotation": 0.0,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.TextGUIRendererComponent",
+              "BestFit": false,
+              "ConstraintX": 100.0,
+              "ConstraintY": 100.0,
+              "FaceDilate": 0.0,
+              "Font": "Default",
+              "FontColor": {
+                "r": 1.0,
+                "g": 0.882352948,
+                "b": 0.6509804,
+                "a": 1.0
+              },
+              "FontSize": 27.0,
+              "FontStyle": 0,
+              "HorizontalAlignment": 1,
+              "IgnoreMapLayerCheck": false,
+              "MaxSize": 40.0,
+              "MinSize": 10.0,
+              "OrderInLayer": 0,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 0.0,
+              "Overflow": 0,
+              "OverrideSorting": false,
+              "Padding": {
+                "left": 0,
+                "right": 0,
+                "top": 0,
+                "bottom": 0
+              },
+              "SizeFit": false,
+              "SortingLayer": "UI",
+              "Text": "楓幣餘額",
+              "Underlay": false,
+              "UseConstraintX": false,
+              "UseConstraintY": false,
+              "VerticalAlignment": 512,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteGUIRendererComponent",
+              "AnimClipPlayType": 0,
+              "EndFrameIndex": 2147483647,
+              "ImageRUID": {
+                "DataId": ""
+              },
+              "IgnoreMapLayerCheck": false,
+              "LocalPosition": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "LocalScale": {
+                "x": 1.0,
+                "y": 1.0
+              },
+              "MaterialId": "",
+              "OrderInLayer": 0,
+              "OverrideSorting": false,
+              "PlayRate": 1.0,
+              "PreserveSprite": 0,
+              "SortingLayer": "UI",
+              "StartFrameIndex": 0,
+              "Color": {
+                "r": 0.101960786,
+                "g": 0.101960786,
+                "b": 0.101960786,
+                "a": 0.0
+              },
+              "DropShadow": false,
+              "DropShadowAngle": 120.0,
+              "DropShadowColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 0.72
+              },
+              "DropShadowDistance": 3.0,
+              "FillAmount": 1.0,
+              "FillCenter": true,
+              "FillClockWise": true,
+              "FillMethod": 0,
+              "FillOrigin": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "FrameColumn": 1,
+              "FrameRate": 0,
+              "FrameRow": 1,
+              "Outline": false,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 3.0,
+              "RaycastTarget": false,
+              "Type": 0,
+              "Enable": true
+            }
+          ],
+          "@version": 1
+        }
+      },
+      {
+        "id": "c66aa6f1-f011-4590-8ae4-2a7c20a305a6",
+        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Mesos",
+        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.TextGUIRendererInputComponent",
+        "jsonString": {
+          "name": "Mesos",
+          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Mesos",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": true,
+          "displayOrder": 2,
+          "pathConstraints": "//////",
+          "revision": 0,
+          "origin": {
+            "type": "Model",
+            "entry_id": "UIEmpty",
+            "sub_entity_id": null,
+            "root_entity_id": null,
+            "replaced_model_id": null
+          },
+          "modelId": "uiempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.UITransformComponent",
+              "ActivePlatform": 255,
+              "AlignmentOption": 1,
+              "AnchorsMax": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "AnchorsMin": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "MobileOnly": false,
+              "OffsetMax": {
+                "x": 1260.0,
+                "y": 62.0
+              },
+              "OffsetMin": {
+                "x": 860.0,
+                "y": 4.0
+              },
+              "Pivot": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "RectSize": {
+                "x": 400.0,
+                "y": 58.0
+              },
+              "UIMode": 1,
+              "UIScale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "UIVersion": 2,
+              "anchoredPosition": {
+                "x": 860.0,
+                "y": 33.0
+              },
+              "Rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "Position": {
+                "x": 860.0,
+                "y": -41.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "ZRotation": 0.0,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteGUIRendererComponent",
+              "AnimClipPlayType": 0,
+              "EndFrameIndex": 2147483647,
+              "ImageRUID": {
+                "DataId": "2860136c06ab075439721c027de365af"
+              },
+              "IgnoreMapLayerCheck": false,
+              "LocalPosition": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "LocalScale": {
+                "x": 1.0,
+                "y": 1.0
+              },
+              "MaterialId": "",
+              "OrderInLayer": 0,
+              "OverrideSorting": false,
+              "PlayRate": 1.0,
+              "PreserveSprite": 0,
+              "SortingLayer": "UI",
+              "StartFrameIndex": 0,
+              "Color": {
+                "r": 0.12,
+                "g": 0.08,
+                "b": 0.055,
+                "a": 1.0
+              },
+              "DropShadow": false,
+              "DropShadowAngle": 120.0,
+              "DropShadowColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 0.72
+              },
+              "DropShadowDistance": 3.0,
+              "FillAmount": 1.0,
+              "FillCenter": true,
+              "FillClockWise": true,
+              "FillMethod": 0,
+              "FillOrigin": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "FrameColumn": 1,
+              "FrameRate": 0,
+              "FrameRow": 1,
+              "Outline": false,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 3.0,
+              "RaycastTarget": true,
+              "Type": 1,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.TextGUIRendererComponent",
+              "BestFit": false,
+              "ConstraintX": 100.0,
+              "ConstraintY": 100.0,
+              "FaceDilate": 0.0,
+              "Font": "Default",
+              "FontColor": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "FontSize": 25.0,
+              "FontStyle": 0,
+              "HorizontalAlignment": 2,
+              "IgnoreMapLayerCheck": false,
+              "MaxSize": 40.0,
+              "MinSize": 10.0,
+              "OrderInLayer": 0,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 0.0,
+              "Overflow": 0,
+              "OverrideSorting": false,
+              "Padding": {
+                "left": 0,
+                "right": 0,
+                "top": 0,
+                "bottom": 0
+              },
+              "SizeFit": false,
+              "SortingLayer": "UI",
+              "Text": "",
+              "Underlay": false,
+              "UseConstraintX": false,
+              "UseConstraintY": false,
+              "VerticalAlignment": 512,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.TextGUIRendererInputComponent",
+              "AllowAutomaticTranslation": true,
+              "AutoClear": false,
+              "CharacterLimit": 17,
+              "ContentType": 2,
+              "IgnoreMapLayerCheck": false,
+              "IsLocalizationKey": false,
+              "LineType": 0,
+              "OrderInLayer": 0,
+              "OverrideSorting": false,
+              "PlaceHolder": "0",
+              "PlaceHolderColor": {
+                "r": 0.1953125,
+                "g": 0.1953125,
+                "b": 0.1953125,
+                "a": 0.5
+              },
+              "SortingLayer": "UI",
+              "Text": "",
+              "Enable": true
+            }
+          ],
+          "@version": 1
+        }
+      },
+      {
+        "id": "40b604d9-8577-4e20-9e54-6ff6b9d6ed8d",
+        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns",
+        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent",
+        "jsonString": {
+          "name": "Columns",
+          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": true,
+          "displayOrder": 3,
+          "pathConstraints": "//////",
+          "revision": 0,
+          "origin": {
+            "type": "Model",
+            "entry_id": "UISprite",
+            "sub_entity_id": null,
+            "root_entity_id": null,
+            "replaced_model_id": null
+          },
+          "modelId": "uisprite",
+          "@components": [
+            {
+              "@type": "MOD.Core.UITransformComponent",
+              "ActivePlatform": 255,
+              "AlignmentOption": 4,
+              "AnchorsMax": {
+                "x": 0.0,
+                "y": 1.0
+              },
+              "AnchorsMin": {
+                "x": 0.0,
+                "y": 1.0
+              },
+              "MobileOnly": false,
+              "OffsetMax": {
+                "x": 1320.0,
+                "y": -90.0
+              },
+              "OffsetMin": {
+                "x": 0.0,
+                "y": -148.0
+              },
+              "Pivot": {
+                "x": 0.0,
+                "y": 1.0
+              },
+              "RectSize": {
+                "x": 1320.0,
+                "y": 58.0
+              },
+              "UIMode": 1,
+              "UIScale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "UIVersion": 2,
+              "anchoredPosition": {
+                "x": 0.0,
+                "y": -90.0
+              },
+              "Rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "Position": {
+                "x": 0.0,
+                "y": -90.0,
                 "z": 0.0
               },
               "QuaternionRotation": {
@@ -11846,18 +12410,18 @@
         }
       },
       {
-        "id": "8e36f3ea-dab8-4b84-b44a-9e7c81980e5d",
-        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Balance",
+        "id": "b6c18293-6842-4698-b849-9069dd92e3c1",
+        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns/Name",
         "componentNames": "MOD.Core.UITransformComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.SpriteGUIRendererComponent",
         "jsonString": {
-          "name": "Balance",
-          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Balance",
+          "name": "Name",
+          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns/Name",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": true,
           "displayOrder": 0,
-          "pathConstraints": "//////",
+          "pathConstraints": "///////",
           "revision": 0,
           "origin": {
             "type": "Model",
@@ -11882,11 +12446,11 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 116.0,
+                "x": 310.0,
                 "y": 25.0
               },
               "OffsetMin": {
-                "x": 16.0,
+                "x": 20.0,
                 "y": -25.0
               },
               "Pivot": {
@@ -11894,7 +12458,7 @@
                 "y": 0.5
               },
               "RectSize": {
-                "x": 100.0,
+                "x": 290.0,
                 "y": 50.0
               },
               "UIMode": 1,
@@ -11905,7 +12469,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 16.0,
+                "x": 20.0,
                 "y": 0.0
               },
               "Rotation": {
@@ -11914,7 +12478,7 @@
                 "z": 0.0
               },
               "Position": {
-                "x": 16.0,
+                "x": 20.0,
                 "y": -29.0,
                 "z": 0.0
               },
@@ -11947,7 +12511,7 @@
               },
               "FontSize": 25.0,
               "FontStyle": 0,
-              "HorizontalAlignment": 2,
+              "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
               "MaxSize": 40.0,
               "MinSize": 10.0,
@@ -11969,7 +12533,7 @@
               },
               "SizeFit": false,
               "SortingLayer": "UI",
-              "Text": "楓幣",
+              "Text": "技能名稱",
               "Underlay": false,
               "UseConstraintX": false,
               "UseConstraintY": false,
@@ -12041,18 +12605,18 @@
         }
       },
       {
-        "id": "42ac2bd9-9771-4d7e-80ef-298a89d9a7f0",
-        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Level",
+        "id": "9b24293c-3cc4-450e-bafe-655ca9b76081",
+        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns/Code",
         "componentNames": "MOD.Core.UITransformComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.SpriteGUIRendererComponent",
         "jsonString": {
-          "name": "Level",
-          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Level",
+          "name": "Code",
+          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns/Code",
           "nameEditable": true,
           "enable": true,
           "visible": true,
           "localize": true,
           "displayOrder": 1,
-          "pathConstraints": "//////",
+          "pathConstraints": "///////",
           "revision": 0,
           "origin": {
             "type": "Model",
@@ -12077,11 +12641,11 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 1120.0,
+                "x": 900.0,
                 "y": 25.0
               },
               "OffsetMin": {
-                "x": 860.0,
+                "x": 360.0,
                 "y": -25.0
               },
               "Pivot": {
@@ -12089,7 +12653,7 @@
                 "y": 0.5
               },
               "RectSize": {
-                "x": 260.0,
+                "x": 540.0,
                 "y": 50.0
               },
               "UIMode": 1,
@@ -12100,7 +12664,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 860.0,
+                "x": 360.0,
                 "y": 0.0
               },
               "Rotation": {
@@ -12109,7 +12673,202 @@
                 "z": 0.0
               },
               "Position": {
-                "x": 860.0,
+                "x": 360.0,
+                "y": -29.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "ZRotation": 0.0,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.TextGUIRendererComponent",
+              "BestFit": false,
+              "ConstraintX": 100.0,
+              "ConstraintY": 100.0,
+              "FaceDilate": 0.0,
+              "Font": "Default",
+              "FontColor": {
+                "r": 1.0,
+                "g": 0.882352948,
+                "b": 0.6509804,
+                "a": 1.0
+              },
+              "FontSize": 25.0,
+              "FontStyle": 0,
+              "HorizontalAlignment": 1,
+              "IgnoreMapLayerCheck": false,
+              "MaxSize": 40.0,
+              "MinSize": 10.0,
+              "OrderInLayer": 0,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 0.0,
+              "Overflow": 0,
+              "OverrideSorting": false,
+              "Padding": {
+                "left": 0,
+                "right": 0,
+                "top": 0,
+                "bottom": 0
+              },
+              "SizeFit": false,
+              "SortingLayer": "UI",
+              "Text": "技能代碼",
+              "Underlay": false,
+              "UseConstraintX": false,
+              "UseConstraintY": false,
+              "VerticalAlignment": 512,
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteGUIRendererComponent",
+              "AnimClipPlayType": 0,
+              "EndFrameIndex": 2147483647,
+              "ImageRUID": {
+                "DataId": ""
+              },
+              "IgnoreMapLayerCheck": false,
+              "LocalPosition": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "LocalScale": {
+                "x": 1.0,
+                "y": 1.0
+              },
+              "MaterialId": "",
+              "OrderInLayer": 0,
+              "OverrideSorting": false,
+              "PlayRate": 1.0,
+              "PreserveSprite": 0,
+              "SortingLayer": "UI",
+              "StartFrameIndex": 0,
+              "Color": {
+                "r": 0.101960786,
+                "g": 0.101960786,
+                "b": 0.101960786,
+                "a": 0.0
+              },
+              "DropShadow": false,
+              "DropShadowAngle": 120.0,
+              "DropShadowColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 0.72
+              },
+              "DropShadowDistance": 3.0,
+              "FillAmount": 1.0,
+              "FillCenter": true,
+              "FillClockWise": true,
+              "FillMethod": 0,
+              "FillOrigin": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "FrameColumn": 1,
+              "FrameRate": 0,
+              "FrameRow": 1,
+              "Outline": false,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 3.0,
+              "RaycastTarget": false,
+              "Type": 0,
+              "Enable": true
+            }
+          ],
+          "@version": 1
+        }
+      },
+      {
+        "id": "bf99fd11-b7ac-4a2f-a3e5-5f18b7259568",
+        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns/Level",
+        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.SpriteGUIRendererComponent",
+        "jsonString": {
+          "name": "Level",
+          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Columns/Level",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": true,
+          "displayOrder": 2,
+          "pathConstraints": "///////",
+          "revision": 0,
+          "origin": {
+            "type": "Model",
+            "entry_id": "UITextGUIRenderer",
+            "sub_entity_id": null,
+            "root_entity_id": null,
+            "replaced_model_id": null
+          },
+          "modelId": "uitextguirenderer",
+          "@components": [
+            {
+              "@type": "MOD.Core.UITransformComponent",
+              "ActivePlatform": 255,
+              "AlignmentOption": 1,
+              "AnchorsMax": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "AnchorsMin": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "MobileOnly": false,
+              "OffsetMax": {
+                "x": 1260.0,
+                "y": 25.0
+              },
+              "OffsetMin": {
+                "x": 960.0,
+                "y": -25.0
+              },
+              "Pivot": {
+                "x": 0.0,
+                "y": 0.5
+              },
+              "RectSize": {
+                "x": 300.0,
+                "y": 50.0
+              },
+              "UIMode": 1,
+              "UIScale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "UIVersion": 2,
+              "anchoredPosition": {
+                "x": 960.0,
+                "y": 0.0
+              },
+              "Rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "Position": {
+                "x": 960.0,
                 "y": -29.0,
                 "z": 0.0
               },
@@ -12236,27 +12995,27 @@
         }
       },
       {
-        "id": "c66aa6f1-f011-4590-8ae4-2a7c20a305a6",
-        "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Mesos",
-        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.SpriteGUIRendererComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.TextGUIRendererInputComponent",
+        "id": "4777090c-3be1-4b9e-a9e4-ad9b91ca9a1c",
+        "path": "/ui/GMPanelGroup/Panel/Window/List/RowTemplate/SkillCode",
+        "componentNames": "MOD.Core.UITransformComponent,MOD.Core.TextGUIRendererComponent,MOD.Core.SpriteGUIRendererComponent",
         "jsonString": {
-          "name": "Mesos",
-          "path": "/ui/GMPanelGroup/Panel/Window/EconomyHeader/Mesos",
+          "name": "SkillCode",
+          "path": "/ui/GMPanelGroup/Panel/Window/List/RowTemplate/SkillCode",
           "nameEditable": true,
-          "enable": true,
+          "enable": false,
           "visible": true,
           "localize": true,
-          "displayOrder": 2,
-          "pathConstraints": "//////",
+          "displayOrder": 4,
+          "pathConstraints": "///////",
           "revision": 0,
           "origin": {
             "type": "Model",
-            "entry_id": "UIEmpty",
+            "entry_id": "UITextGUIRenderer",
             "sub_entity_id": null,
             "root_entity_id": null,
             "replaced_model_id": null
           },
-          "modelId": "uiempty",
+          "modelId": "uitextguirenderer",
           "@components": [
             {
               "@type": "MOD.Core.UITransformComponent",
@@ -12272,20 +13031,20 @@
               },
               "MobileOnly": false,
               "OffsetMax": {
-                "x": 504.0,
-                "y": 24.0
+                "x": 930.0,
+                "y": 25.0
               },
               "OffsetMin": {
-                "x": 124.0,
-                "y": -24.0
+                "x": 360.0,
+                "y": -25.0
               },
               "Pivot": {
                 "x": 0.0,
                 "y": 0.5
               },
               "RectSize": {
-                "x": 380.0,
-                "y": 48.0
+                "x": 570.0,
+                "y": 50.0
               },
               "UIMode": 1,
               "UIScale": {
@@ -12295,7 +13054,7 @@
               },
               "UIVersion": 2,
               "anchoredPosition": {
-                "x": 124.0,
+                "x": 360.0,
                 "y": 0.0
               },
               "Rotation": {
@@ -12304,8 +13063,8 @@
                 "z": 0.0
               },
               "Position": {
-                "x": 124.0,
-                "y": -29.0,
+                "x": -280.0,
+                "y": 0.0,
                 "z": 0.0
               },
               "QuaternionRotation": {
@@ -12323,66 +13082,6 @@
               "Enable": true
             },
             {
-              "@type": "MOD.Core.SpriteGUIRendererComponent",
-              "AnimClipPlayType": 0,
-              "EndFrameIndex": 2147483647,
-              "ImageRUID": {
-                "DataId": "2860136c06ab075439721c027de365af"
-              },
-              "IgnoreMapLayerCheck": false,
-              "LocalPosition": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "LocalScale": {
-                "x": 1.0,
-                "y": 1.0
-              },
-              "MaterialId": "",
-              "OrderInLayer": 0,
-              "OverrideSorting": false,
-              "PlayRate": 1.0,
-              "PreserveSprite": 0,
-              "SortingLayer": "UI",
-              "StartFrameIndex": 0,
-              "Color": {
-                "r": 0.1882353,
-                "g": 0.141176477,
-                "b": 0.117647059,
-                "a": 1.0
-              },
-              "DropShadow": false,
-              "DropShadowAngle": 120.0,
-              "DropShadowColor": {
-                "r": 0.0,
-                "g": 0.0,
-                "b": 0.0,
-                "a": 0.72
-              },
-              "DropShadowDistance": 3.0,
-              "FillAmount": 1.0,
-              "FillCenter": true,
-              "FillClockWise": true,
-              "FillMethod": 0,
-              "FillOrigin": 0,
-              "FlipX": false,
-              "FlipY": false,
-              "FrameColumn": 1,
-              "FrameRate": 0,
-              "FrameRow": 1,
-              "Outline": false,
-              "OutlineColor": {
-                "r": 0.0,
-                "g": 0.0,
-                "b": 0.0,
-                "a": 1.0
-              },
-              "OutlineWidth": 3.0,
-              "RaycastTarget": true,
-              "Type": 1,
-              "Enable": true
-            },
-            {
               "@type": "MOD.Core.TextGUIRendererComponent",
               "BestFit": false,
               "ConstraintX": 100.0,
@@ -12390,14 +13089,14 @@
               "FaceDilate": 0.0,
               "Font": "Default",
               "FontColor": {
-                "r": 1.0,
-                "g": 1.0,
-                "b": 1.0,
+                "r": 0.831372559,
+                "g": 0.7647059,
+                "b": 0.6784314,
                 "a": 1.0
               },
-              "FontSize": 25.0,
+              "FontSize": 23.0,
               "FontStyle": 0,
-              "HorizontalAlignment": 2,
+              "HorizontalAlignment": 1,
               "IgnoreMapLayerCheck": false,
               "MaxSize": 40.0,
               "MinSize": 10.0,
@@ -12427,25 +13126,63 @@
               "Enable": true
             },
             {
-              "@type": "MOD.Core.TextGUIRendererInputComponent",
-              "AllowAutomaticTranslation": true,
-              "AutoClear": false,
-              "CharacterLimit": 17,
-              "ContentType": 2,
+              "@type": "MOD.Core.SpriteGUIRendererComponent",
+              "AnimClipPlayType": 0,
+              "EndFrameIndex": 2147483647,
+              "ImageRUID": {
+                "DataId": ""
+              },
               "IgnoreMapLayerCheck": false,
-              "IsLocalizationKey": false,
-              "LineType": 0,
+              "LocalPosition": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "LocalScale": {
+                "x": 1.0,
+                "y": 1.0
+              },
+              "MaterialId": "",
               "OrderInLayer": 0,
               "OverrideSorting": false,
-              "PlaceHolder": "0",
-              "PlaceHolderColor": {
-                "r": 0.1953125,
-                "g": 0.1953125,
-                "b": 0.1953125,
-                "a": 0.5
-              },
+              "PlayRate": 1.0,
+              "PreserveSprite": 0,
               "SortingLayer": "UI",
-              "Text": "",
+              "StartFrameIndex": 0,
+              "Color": {
+                "r": 0.101960786,
+                "g": 0.101960786,
+                "b": 0.101960786,
+                "a": 0.0
+              },
+              "DropShadow": false,
+              "DropShadowAngle": 120.0,
+              "DropShadowColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 0.72
+              },
+              "DropShadowDistance": 3.0,
+              "FillAmount": 1.0,
+              "FillCenter": true,
+              "FillClockWise": true,
+              "FillMethod": 0,
+              "FillOrigin": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "FrameColumn": 1,
+              "FrameRate": 0,
+              "FrameRow": 1,
+              "Outline": false,
+              "OutlineColor": {
+                "r": 0.0,
+                "g": 0.0,
+                "b": 0.0,
+                "a": 1.0
+              },
+              "OutlineWidth": 3.0,
+              "RaycastTarget": false,
+              "Type": 0,
               "Enable": true
             }
           ],
