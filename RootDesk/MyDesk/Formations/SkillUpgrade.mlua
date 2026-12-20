@@ -161,9 +161,21 @@ script SkillUpgrade extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method string FormatBalance(string digits)
+        -- Group the server's decimal string without rounding large balances.
+        local formatted = digits
+        local cut = #digits - 3
+        while cut > 0 do
+            formatted = string.sub(formatted, 1, cut) .. "," .. string.sub(formatted, cut + 1)
+            cut = cut - 3
+        end
+        return formatted
+    end
+
+    @ExecSpace("ClientOnly")
     method void Render(string message)
         local state = self._T
-        self:Ui("Balance").TextGUIRendererComponent.Text = "楓幣 " .. state.balance
+        self:Ui("Balance").TextGUIRendererComponent.Text = "楓幣 " .. self:FormatBalance(state.balance)
         self:Ui("Status").TextGUIRendererComponent.Text = message
         self:Ui("Reload"):SetEnable(state.reload)
         self:Ui("Prev"):SetEnable(not state.reload and state.page > 1)
@@ -182,11 +194,20 @@ script SkillUpgrade extends Logic
                 self:Ui(path .. "/Level").TextGUIRendererComponent.Text = "Lv." .. tostring(row.level) .. " / 10"
                 self:Ui(path .. "/Damage").TextGUIRendererComponent.Text = "傷害 " .. tostring(row.damage)
                     .. (full and "（已滿級）" or " → " .. tostring(row.nextDamage))
-                self:Ui(path .. "/Cost").TextGUIRendererComponent.Text = full and "—" or tostring(row.cost) .. " 楓幣"
+                for level = 1, _PlayerEconomyRules.MaxSkillLevel do
+                    local pip = self:Ui(path .. "/Pip" .. tostring(level))
+                    pip.SpriteGUIRendererComponent.Color = level <= row.level and Color(1, 0.81, 0.31, 1)
+                        or Color(0.38, 0.43, 0.59, 1)
+                end
+                self:Ui(path .. "/Coin"):SetEnable(not full)
+                self:Ui(path .. "/Cost").TextGUIRendererComponent.Text = full and "—" or tostring(row.cost)
                 local button = self:Ui(path .. "/Buy")
-                button.ButtonComponent.Enable = not (state.pending or state.reload or full or poor)
+                local available = not (state.pending or state.reload or full or poor)
+                button.ButtonComponent.Enable = available
+                button.SpriteGUIRendererComponent.Color = available and Color(0.33, 0.66, 0.22, 1)
+                    or Color(0.35, 0.38, 0.47, 1)
                 button.TextGUIRendererComponent.Text = full and "已滿級" or poor and "楓幣不足"
-                    or state.pending and "處理中" or state.reload and "待確認" or "升級"
+                    or state.pending and "處理中" or state.reload and "待確認" or "提升"
             end
         end
     end

@@ -22,12 +22,22 @@ test('one accessible skill trainer per town, none in the lobby', () => {
 test('upgrade overlay starts hidden with fixed balance, four rows and touch-sized controls', () => {
   const ui = UIBuilder.read('ui/SkillUpgradeGroup.ui');
   assert.equal(ui.find('Overlay').jsonString.enable, false);
+  assert.equal(ui.getComponent('Overlay/Window/Coin', 'MOD.Core.SpriteGUIRendererComponent').ImageRUID.DataId, '184093654538492ea60617c0e3dd5c51');
   const paths = ui.listEntities();
   for (const name of ['Balance', 'Status', 'Close', 'Reload', 'Prev', 'Next'])
     assert.ok(ui.find('Overlay/Window/' + name), name);
   for (let i = 1; i <= 4; i++)
     for (const field of ['Icon', 'Name', 'Level', 'Damage', 'Cost', 'Buy'])
       assert.ok(ui.find(`Overlay/Window/Row${i}/${field}`), field);
+  for (let i = 1; i <= 4; i++) {
+    const row = `Overlay/Window/Row${i}`;
+    const sprite = path => ui.getComponent(row + '/' + path, 'MOD.Core.SpriteGUIRendererComponent');
+    assert.equal(sprite('Coin').ImageRUID.DataId, '184093654538492ea60617c0e3dd5c51');
+    for (let level = 1; level <= 10; level++) {
+      const pip = sprite('Pip' + level);
+      assert.ok(pip.ImageRUID.DataId && !pip.RaycastTarget, 'level dots do not intercept input');
+    }
+  }
   for (const item of paths.filter(p => ['Buy', 'Close', 'Reload', 'Prev', 'Next'].includes(p.name))) {
     assert.ok(ui.hasComponent(item.path.replace('/ui/SkillUpgradeGroup/', ''), 'MOD.Core.ButtonComponent'));
     assert.ok(Math.min(...item.size) >= 88);

@@ -85,9 +85,11 @@ test('#161 battle result window shows mesos award/status only in matched mode an
   const iconPath = `${nodePath}/Icon`;
   const icon = bg.getComponent(iconPath, 'MOD.Core.SpriteGUIRendererComponent');
   assert.ok(icon, 'MesosResult/Icon exists');
-  assert.equal(icon.ImageRUID.DataId, 'thumbnail://9a8432ee58654e75b5c6e3c984ca9efd');
+  assert.equal(icon.ImageRUID.DataId, '184093654538492ea60617c0e3dd5c51');
   assert.equal(icon.Type, 0, 'static coin uses Simple sprite type');
-  assert.equal(icon.PreserveSprite, 1, 'static coin preserves aspect ratio');
+  assert.equal(icon.PreserveSprite, 0, 'fit the square bounds without applying the item sprite offset');
+  const coinSize = bg.getComponent(iconPath, 'MOD.Core.UITransformComponent').RectSize;
+  assert.equal(coinSize.x, coinSize.y, 'square coin stays proportional');
   assert.equal(icon.RaycastTarget, false);
   assert.deepEqual(icon.Color, { r: 1, g: 1, b: 1, a: 1 }, 'no dark skin tint on custom coin icon');
 
@@ -157,9 +159,10 @@ test('#161 town mesos HUD sits standalone at bottom-right and leaves TownHUD com
   const mesosRect = worldRect(fwg, 'MesosHUD/Value');
   const iconSprite = fwg.getComponent('MesosHUD/Icon', 'MOD.Core.SpriteGUIRendererComponent');
   assert.ok(iconSprite, 'MesosHUD/Icon exists');
-  assert.equal(iconSprite.ImageRUID.DataId, 'thumbnail://9a8432ee58654e75b5c6e3c984ca9efd');
+  assert.equal(iconSprite.ImageRUID.DataId, '184093654538492ea60617c0e3dd5c51');
   assert.equal(iconSprite.Type, 0);
-  assert.equal(iconSprite.PreserveSprite, 1);
+  assert.equal(iconSprite.PreserveSprite, 0, 'center the coin independently of its asset pivot');
+  assert.equal(iconRect.maxX - iconRect.minX, iconRect.maxY - iconRect.minY, 'square coin stays proportional');
   assert.equal(iconSprite.RaycastTarget, false);
   assert.deepEqual(iconSprite.Color, { r: 1, g: 1, b: 1, a: 1 }, 'no dark skin tint on custom coin icon');
 
