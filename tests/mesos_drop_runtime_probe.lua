@@ -1,5 +1,5 @@
 -- Maker Play probe for battlefield mesos drop visuals (#162).
--- Run with STEP = "MODEL" on client (verifies all 4 tier clips, collision-free model, FontSize/RectSize, and tween auto-destroy),
+-- Run with STEP = "MODEL" on client (verifies all 5 tier clips, collision-free model, FontSize/RectSize, and tween auto-destroy),
 -- STEP = "MIRROR" inside a matchprobe server instance (verifies own-unit skip, mirrored AWAY human +10, and restores identities),
 -- or STEP = "TEST_MODE" inside a testbattle server instance (verifies TEST mode rejects drops with reason=MODE).
 
@@ -9,7 +9,7 @@ if STEP == "MODEL" then
     local ok, detail = pcall(function()
         local player = _UserService.LocalPlayer
         assert(isvalid(player) and isvalid(player.CurrentMap), "player/map missing")
-        for _, case in ipairs({ {5, "silver"}, {10, "silver"}, {50, "gold"}, {100, "bill"}, {1000, "bag"} }) do
+        for _, case in ipairs({ {5, "copper"}, {10, "copper"}, {50, "silver"}, {100, "gold"}, {500, "bill"}, {1000, "bag"} }) do
             local ruid = _PlayerEconomyRules:DropAnimationRUID(case[1])
             local clip = _ResourceService:LoadAnimationClipAndWait(ruid)
             assert(isvalid(clip) and clip.IsLoadComplete and #clip.Frames:ToTable() > 0, "tier clip failed: " .. case[2])

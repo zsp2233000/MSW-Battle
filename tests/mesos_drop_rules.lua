@@ -10,17 +10,19 @@ log = function() end
 log_warning = function() end
 log_error = function() end
 
--- Slice 1: tier RUID lookup covers all 4 tiers and rejects non-positive / nil values.
+-- Slice 1: tier RUID lookup covers all 5 tiers and rejects non-positive / nil / NaN values.
 check(_PlayerEconomyRules:DropAnimationRUID(nil) == "", "nil amount has no drop clip")
 check(_PlayerEconomyRules:DropAnimationRUID(0) == "", "0 amount has no drop clip")
 check(_PlayerEconomyRules:DropAnimationRUID(-5) == "", "negative amount has no drop clip")
 check(_PlayerEconomyRules:DropAnimationRUID(0 / 0) == "", "NaN amount has no drop clip")
-check(_PlayerEconomyRules:DropAnimationRUID(5) == "7b417b1a1b0b40469077a4a261b00cbf", "guard kill (+5) uses silver tier")
-check(_PlayerEconomyRules:DropAnimationRUID(10) == "7b417b1a1b0b40469077a4a261b00cbf", "human kill (+10) uses silver tier")
-check(_PlayerEconomyRules:DropAnimationRUID(49) == "7b417b1a1b0b40469077a4a261b00cbf", "49 uses silver tier")
-check(_PlayerEconomyRules:DropAnimationRUID(50) == "5c78b56b91964dcaa83c1d30b8cd3cce", "50 uses gold tier")
-check(_PlayerEconomyRules:DropAnimationRUID(99) == "5c78b56b91964dcaa83c1d30b8cd3cce", "99 uses gold tier")
-check(_PlayerEconomyRules:DropAnimationRUID(100) == "c3fe3ffa606f41069ce8b36278e9e7e8", "100 uses bill tier")
+check(_PlayerEconomyRules:DropAnimationRUID(5) == "a724200c454c4fcf878b0a3cdbb706d6", "guard kill (+5) uses copper tier")
+check(_PlayerEconomyRules:DropAnimationRUID(10) == "a724200c454c4fcf878b0a3cdbb706d6", "human kill (+10) uses copper tier")
+check(_PlayerEconomyRules:DropAnimationRUID(49) == "a724200c454c4fcf878b0a3cdbb706d6", "49 uses copper tier")
+check(_PlayerEconomyRules:DropAnimationRUID(50) == "7b417b1a1b0b40469077a4a261b00cbf", "50 uses silver tier")
+check(_PlayerEconomyRules:DropAnimationRUID(99) == "7b417b1a1b0b40469077a4a261b00cbf", "99 uses silver tier")
+check(_PlayerEconomyRules:DropAnimationRUID(100) == "5c78b56b91964dcaa83c1d30b8cd3cce", "100 uses gold tier")
+check(_PlayerEconomyRules:DropAnimationRUID(499) == "5c78b56b91964dcaa83c1d30b8cd3cce", "499 uses gold tier")
+check(_PlayerEconomyRules:DropAnimationRUID(500) == "c3fe3ffa606f41069ce8b36278e9e7e8", "500 uses bill tier")
 check(_PlayerEconomyRules:DropAnimationRUID(999) == "c3fe3ffa606f41069ce8b36278e9e7e8", "999 uses bill tier")
 check(_PlayerEconomyRules:DropAnimationRUID(1000) == "f0aa7764ff5344848d59accafa2dbf6e", "1000 uses bag tier")
 check(_PlayerEconomyRules:DropAnimationRUID(5000) == "f0aa7764ff5344848d59accafa2dbf6e", "5000 uses bag tier")
@@ -130,14 +132,14 @@ local function makeViewHarness(opts)
     return view, session, map
 end
 
--- Human match, HOME viewer: enemy death spawns silver coin +10 at unmirrored position, bounces +1.0, fades, and auto-destroys.
+-- Human match, HOME viewer: enemy death spawns copper coin +10 at unmirrored position, bounces +1.0, fades, and auto-destroys.
 local homeView = makeViewHarness({ mode = "MATCHED", home = "p-home", away = "p-away", localProfile = "p-home" })
 check(homeView.MesosDropDuration >= 0.8 and homeView.MesosDropDuration <= 1.0, "drop duration stays inside 0.8-1.0s")
 homeView:PresentMesosDrop("Match_ENEMY_1", "ENEMY", 3.2, -1.5, 0, 1)
 check(#spawned == 1, "enemy death in matched human battle spawns one drop visual")
 local d1 = spawned[1]
 check(d1.ModelId == "mesodropvisual", "spawns dedicated mesodropvisual model")
-check(d1.SpriteRendererComponent.SpriteRUID == "7b417b1a1b0b40469077a4a261b00cbf", "human kill drop uses silver tier clip")
+check(d1.SpriteRendererComponent.SpriteRUID == "a724200c454c4fcf878b0a3cdbb706d6", "human kill drop uses copper tier clip")
 check(d1._textEntity.TextRendererComponent.Text == "+10", "human kill shows +10")
 check(math.abs(d1.TransformComponent.WorldPosition.x - 3.2) < 0.0001 and math.abs(d1.TransformComponent.WorldPosition.y - (-1.5)) < 0.0001, "HOME viewer uses unmirrored death position")
 check(#sounds == 0, "blank optional sound RUID skips audio playback safely")
@@ -192,12 +194,12 @@ check(math.abs(spawned[2].TransformComponent.WorldPosition.x - 3.25) < 0.001, "A
 awayView:PresentMesosDrop("Match_ENEMY_1", "ENEMY", 2.5, 0.75, 0, 1)
 check(#spawned == 2, "AWAY viewer does not play drop when own monster dies")
 
--- War guard match: enemy guard death shows +5 silver; own unit death shows nothing; optional sound fires when configured.
+-- War guard match: enemy guard death shows +5 copper; own unit death shows nothing; optional sound fires when configured.
 local guardView = makeViewHarness({ mode = "MATCHED", home = "p-home", away = "guard:gushan", localProfile = "p-home", soundRUID = "optional-coin-sfx" })
 guardView:PresentMesosDrop("Match_ENEMY_1", "ENEMY", 2.0, -0.5, 0, 1)
 check(#spawned == 1, "guard death plays drop in matched war guard battle")
 check(spawned[1]._textEntity.TextRendererComponent.Text == "+5", "guard kill shows +5")
-check(spawned[1].SpriteRendererComponent.SpriteRUID == "7b417b1a1b0b40469077a4a261b00cbf", "guard kill drop uses silver tier clip")
+check(spawned[1].SpriteRendererComponent.SpriteRUID == "a724200c454c4fcf878b0a3cdbb706d6", "guard kill drop uses copper tier clip")
 check(#sounds == 1 and sounds[1].ruid == "optional-coin-sfx", "configured optional sound RUID plays at drop position")
 guardView:PresentMesosDrop("Match_PLAYER_1", "PLAYER", -2.0, -0.5, 0, 1)
 check(#spawned == 1, "own death in guard battle does not play drop")

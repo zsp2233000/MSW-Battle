@@ -4,21 +4,21 @@ const test = require('node:test');
 const { ModelBuilder } = require('../.agents/skills/msw-general/scripts/model/msw_model_builder.cjs');
 
 const read = (path) => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
-const SILVER_DROP_RUID = '7b417b1a1b0b40469077a4a261b00cbf';
+const COPPER_DROP_RUID = 'a724200c454c4fcf878b0a3cdbb706d6';
 const ALLOWED_VISUAL_COMPONENTS = new Set([
   'MOD.Core.TransformComponent',
   'MOD.Core.SpriteRendererComponent',
   'MOD.Core.TextRendererComponent',
 ]);
 
-test('#162 MesoDropVisual model is collision-free with silver coin default and AmountText child', () => {
+test('#162 MesoDropVisual model is collision-free with copper coin default and AmountText child', () => {
   const model = ModelBuilder.read('RootDesk/MyDesk/Models/MapObjects/MesoDropVisual.model');
   assert.deepEqual(model.validate(), []);
   assert.deepEqual(
     model.listComponents().sort(),
     ['MOD.Core.SpriteRendererComponent', 'MOD.Core.TransformComponent'],
   );
-  assert.equal(model.getValue('MOD.Core.SpriteRendererComponent', 'SpriteRUID', ''), SILVER_DROP_RUID);
+  assert.equal(model.getValue('MOD.Core.SpriteRendererComponent', 'SpriteRUID', ''), COPPER_DROP_RUID);
   assert.equal(model.getValue('MOD.Core.SpriteRendererComponent', 'SortingLayer', ''), 'MapLayer0');
   assert.ok(model.getValue('MOD.Core.SpriteRendererComponent', 'OrderInLayer', 0) > 2, 'renders above battle units');
 

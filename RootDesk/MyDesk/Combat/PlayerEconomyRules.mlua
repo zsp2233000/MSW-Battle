@@ -11,6 +11,7 @@ script PlayerEconomyRules extends Logic
     property integer MaxDocumentBytes = 4000
     -- No gameplay balance cap; guard only IEEE-754 exact integer precision across JSON round-trips.
     property number MaxSafeMesos = 9007199254740991
+    property string CopperDropRUID = "a724200c454c4fcf878b0a3cdbb706d6"
     property string SilverDropRUID = "7b417b1a1b0b40469077a4a261b00cbf"
     property string GoldDropRUID = "5c78b56b91964dcaa83c1d30b8cd3cce"
     property string BillDropRUID = "c3fe3ffa606f41069ce8b36278e9e7e8"
@@ -39,12 +40,13 @@ script PlayerEconomyRules extends Logic
     end
 
     method string DropAnimationRUID(any amount)
-        -- Map positive mesos amounts to their animated drop clip tier (1-49 silver, 50-99 gold, 100-999 bill, 1000+ bag).
+        -- Map positive mesos amounts to their animated drop clip tier (1-49 copper, 50-99 silver, 100-499 gold, 500-999 bill, 1000+ bag).
         if type(amount) ~= "number" or amount ~= amount or amount <= 0 then return "" end
         if amount >= 1000 then return self.BagDropRUID end
-        if amount >= 100 then return self.BillDropRUID end
-        if amount >= 50 then return self.GoldDropRUID end
-        return self.SilverDropRUID
+        if amount >= 500 then return self.BillDropRUID end
+        if amount >= 100 then return self.GoldDropRUID end
+        if amount >= 50 then return self.SilverDropRUID end
+        return self.CopperDropRUID
     end
 
     method any CalculateMatchReward(table deaths, boolean isGuardOpponent)
