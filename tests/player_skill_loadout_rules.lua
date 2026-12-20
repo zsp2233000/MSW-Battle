@@ -81,7 +81,7 @@ _PlayerEconomyStorage = { Read = function(_, profile, complete)
     if levels[profile] == false then complete(_DocumentCodes.InvalidStatus, nil) return end
     complete(_DocumentCodes.OkStatus, { skillLevels = levels[profile] or {} })
 end }
-local function field(reply, level, damage)
+local function assertFieldDamageStats(reply, level, damage)
     for _, def in ipairs(reply.definitions) do
         if def.id == 'skill_field_damage' then
             assert(def.level == level and def.damage == damage, 'current level and damage for 天怒')
@@ -91,14 +91,14 @@ local function field(reply, level, damage)
     error('missing 天怒')
 end
 assert(open('alice', 1).slots == default)
-field(inbox.alice, 4, 26)
+assertFieldDamageStats(inbox.alice, 4, 26)
 local foundFifth = false
 for _, def in ipairs(inbox.alice.definitions) do
     if def.name == '測試第五招' then foundFifth = true end
 end
 assert(foundFifth, 'definitions table preserves fifth skill metadata')
 assert(open('bob', 1).slots == default)
-field(inbox.bob, 1, 20)
+assertFieldDamageStats(inbox.bob, 1, 20)
 assert(drop('alice', 2, 'unreleased', 1).slots == nil)
 assert(drop('alice', 3, 'fixture_fifth', 5).slots == nil)
 assert(drop('alice', 4, 'fixture_fifth', -1).slots == nil)

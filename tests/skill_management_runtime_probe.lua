@@ -13,6 +13,7 @@ if step == "seed" or step == "lobbyMap" or step == "cleanup" then
         local npc = _EntityService:GetEntityByPath("/maps/" .. p.CurrentMapName .. "/SkillUpgradeNpc")
         assert(isvalid(npc))
         assert(ds:SetAndWait(key, economy:Encode({schema=1, mesos=150, skillLevels={}, settled={}})) == 0)
+        assert(ds:SetAndWait(slots, loadout:EncodeLoadout(loadout.Defaults)) == 0)
         economy.StorageKey, loadout.StorageKey = key, slots
         _TeleportService:TeleportToMapPosition(p, npc.TransformComponent.WorldPosition, p.CurrentMapName)
     elseif step == "lobbyMap" then
@@ -27,6 +28,7 @@ if step == "seed" or step == "lobbyMap" or step == "cleanup" then
     log(tag .. step .. " PASS")
     return
 end
+assert(step == "town" or step == "buy" or step == "lobby", "unknown probe step: " .. step)
 local m = _PlayerSkillManagement
 local function check(entry, name, detail)
     assert(entry.EnabledInHierarchy and entry.ButtonComponent.Enable)
