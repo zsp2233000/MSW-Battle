@@ -14,6 +14,7 @@ log_error = function() end
 check(_PlayerEconomyRules:DropAnimationRUID(nil) == "", "nil amount has no drop clip")
 check(_PlayerEconomyRules:DropAnimationRUID(0) == "", "0 amount has no drop clip")
 check(_PlayerEconomyRules:DropAnimationRUID(-5) == "", "negative amount has no drop clip")
+check(_PlayerEconomyRules:DropAnimationRUID(0 / 0) == "", "NaN amount has no drop clip")
 check(_PlayerEconomyRules:DropAnimationRUID(5) == "7b417b1a1b0b40469077a4a261b00cbf", "guard kill (+5) uses silver tier")
 check(_PlayerEconomyRules:DropAnimationRUID(10) == "7b417b1a1b0b40469077a4a261b00cbf", "human kill (+10) uses silver tier")
 check(_PlayerEconomyRules:DropAnimationRUID(49) == "7b417b1a1b0b40469077a4a261b00cbf", "49 uses silver tier")
@@ -152,38 +153,44 @@ check(math.abs(d1.TransformComponent.WorldPosition.y - (-1.5)) < 0.001, "lands c
 check(d1.SpriteRendererComponent.Color.a < 1 and d1.SpriteRendererComponent.Color.a > 0, "coin fades smoothly during tail")
 check(d1._textEntity.TextRendererComponent.FontColor.a < 1, "label fades with coin")
 check(d1._textEntity.TransformComponent.Position.y > homeView.MesosDropTextBaseY, "label drifts upward during fade")
--- Finish tween: alpha hits 0 and entity is destroyed automatically.
+-- Finish tween: alpha hits 0, entity is destroyed automatically without calling Stop() on a completed AutoDestroy tween.
 tweeners[1]:Finish()
+check(tweeners[1].stopped == false, "completed AutoDestroy tween is not redundantly stopped")
 check(#destroyed == 1 and destroyed[1] == d1.Name, "drop visual auto-destroys on tween completion")
 check(next(homeView._T.mesosDrops) == nil, "completed drop leaves no retained reference")
 
--- Second drop scatters at 0.25 world unit spacing; duplicate unitName in same generation is ignored.
+-- Duplicate unitName in same generation is ignored; isolated kill after completion stays centered at scatterX = 0.
 homeView:PresentMesosDrop("Match_ENEMY_1", "ENEMY", 3.2, -1.5, 0, 1)
 check(#spawned == 1, "duplicate death notification for same unit in same generation is ignored")
-homeView:PresentMesosDrop("Match_ENEMY_2", "ENEMY", 3.2, -1.5, 0, 1)
-check(#spawned == 2, "second distinct enemy spawns another drop")
-tweeners[2]:Step(homeView.MesosDropArcFraction)
-check(math.abs(spawned[2].TransformComponent.WorldPosition.x - 3.45) < 0.001, "second drop scatters +0.25 world units")
-homeView:PresentMesosDrop("Match_ENEMY_3", "ENEMY", 3.2, -1.5, 0, 1)
-tweeners[3]:Step(homeView.MesosDropArcFraction)
-check(math.abs(spawned[3].TransformComponent.WorldPosition.x - 2.95) < 0.001, "third drop alternates -0.25 world units")
+local expectedOffsets = { 0, 0.25, -0.25, 0.5, -0.5, 0.75 }
+for i = 1, 6 do
+    homeView:PresentMesosDrop("Match_Batch_" .. tostring(i), "ENEMY", 3.2, -1.5, 0, 1)
+    local idx = #spawned
+    tweeners[idx]:Step(homeView.MesosDropArcFraction)
+    check(math.abs(spawned[idx].TransformComponent.WorldPosition.x - (3.2 + expectedOffsets[i])) < 0.001,
+        "concurrent drop #" .. tostring(i) .. " fans out without overlap")
+end
+for i = 2, #tweeners do tweeners[i]:Finish() end
 
 -- Own monster death never spawns drop on HOME viewer.
 homeView:PresentMesosDrop("Match_PLAYER_1", "PLAYER", -2.0, 0.0, 0, 1)
-check(#spawned == 3, "own monster death does not play meso drop")
+check(#spawned == 7, "own monster death does not play meso drop")
 
 -- Stale generation is ignored.
 homeView:PresentMesosDrop("Match_ENEMY_4", "ENEMY", 1.0, 0.0, 0, 99)
-check(#spawned == 3, "stale generation death does not play meso drop")
+check(#spawned == 7, "stale generation death does not play meso drop")
 
--- Human match, AWAY viewer: HOME unit death is enemy and mirrors across x=0.5 (1 - x).
+-- Human match, AWAY viewer: HOME unit death is enemy, mirrors across x=0.5 (1 - x), and mirrors concurrent scatter.
 local awayView = makeViewHarness({ mode = "MATCHED", home = "p-home", away = "p-away", localProfile = "p-away" })
 awayView:PresentMesosDrop("Match_PLAYER_1", "PLAYER", -2.5, 0.75, 0, 1)
-check(#spawned == 1, "AWAY viewer plays drop when HOME monster dies")
+awayView:PresentMesosDrop("Match_PLAYER_2", "PLAYER", -2.5, 0.75, 0, 1)
+check(#spawned == 2, "AWAY viewer plays drops when HOME monsters die")
 check(spawned[1]._textEntity.TextRendererComponent.Text == "+10", "AWAY viewer sees +10 against human opponent")
 check(math.abs(spawned[1].TransformComponent.WorldPosition.x - 3.5) < 0.0001 and math.abs(spawned[1].TransformComponent.WorldPosition.y - 0.75) < 0.0001, "AWAY viewer mirrors X across x=0.5")
+tweeners[2]:Step(awayView.MesosDropArcFraction)
+check(math.abs(spawned[2].TransformComponent.WorldPosition.x - 3.25) < 0.001, "AWAY viewer mirrors concurrent scatter direction")
 awayView:PresentMesosDrop("Match_ENEMY_1", "ENEMY", 2.5, 0.75, 0, 1)
-check(#spawned == 1, "AWAY viewer does not play drop when own monster dies")
+check(#spawned == 2, "AWAY viewer does not play drop when own monster dies")
 
 -- War guard match: enemy guard death shows +5 silver; own unit death shows nothing; optional sound fires when configured.
 local guardView = makeViewHarness({ mode = "MATCHED", home = "p-home", away = "guard:gushan", localProfile = "p-home", soundRUID = "optional-coin-sfx" })

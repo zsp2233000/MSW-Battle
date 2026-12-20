@@ -20,10 +20,7 @@ script BattleView extends Component
         self._T.headHeights = {}
         self._T.avatars = {}
         self._T.hiddenPlayers = {}
-        self._T.mesosDrops = {}
-        self._T.mesosDropSeen = {}
-        self._T.mesosDropSequence = 0
-        self._T.mesosDropGeneration = nil
+        self:ResetMesosDropState(nil)
         self._T.loggedFaction = ""
         log("[VRF][BattleView] ready map=" .. self.Entity.Name)
     end
@@ -182,32 +179,29 @@ script BattleView extends Component
     end
 
     @ExecSpace("ClientOnly")
+    method void ResetMesosDropState(any generation)
+        -- Reset drop tracking and dedup state for a new generation or teardown.
+        self._T.mesosDrops = self._T.mesosDrops or {}
+        self._T.mesosDropSeen = {}
+        self._T.mesosDropGeneration = generation
+    end
+
+    @ExecSpace("ClientOnly")
     method any ResolveMesosDrop(string unitName, string deadFaction, number fieldX, integer generation)
         -- Decide whether this viewer should see a mesos drop and compute its reward, clip tier, and mirrored spawn coordinates.
+        ---@type BattleSession
         local session = self.Entity:GetComponent("script.BattleSession")
         local mode = isvalid(session) and session:BattleMode() or ""
         local mine = self:GetLocalFaction()
-        if not isvalid(session) or mode ~= "MATCHED" or not session:UsesProjectedView() then
-            log("[VRF][BattleView] MESOS_DROP_SKIP unit=" .. tostring(unitName) .. " reason=MODE mode=" .. mode .. " faction=" .. tostring(deadFaction) .. " local=" .. mine)
+        local function skip(reason)
+            log("[VRF][BattleView] MESOS_DROP_SKIP unit=" .. tostring(unitName) .. " reason=" .. reason .. " mode=" .. mode .. " faction=" .. tostring(deadFaction) .. " local=" .. mine)
             return nil
         end
-        if mine ~= "PLAYER" and mine ~= "ENEMY" then
-            log("[VRF][BattleView] MESOS_DROP_SKIP unit=" .. tostring(unitName) .. " reason=VIEWER mode=" .. mode .. " faction=" .. tostring(deadFaction) .. " local=" .. mine)
-            return nil
-        end
-        if generation ~= session.SessionGeneration then
-            log("[VRF][BattleView] MESOS_DROP_SKIP unit=" .. tostring(unitName) .. " reason=GENERATION mode=" .. mode .. " faction=" .. tostring(deadFaction) .. " local=" .. mine)
-            return nil
-        end
-        if (deadFaction ~= "PLAYER" and deadFaction ~= "ENEMY") or deadFaction == mine then
-            log("[VRF][BattleView] MESOS_DROP_SKIP unit=" .. tostring(unitName) .. " reason=OWN_UNIT mode=" .. mode .. " faction=" .. tostring(deadFaction) .. " local=" .. mine)
-            return nil
-        end
-        if self._T.mesosDropGeneration ~= generation then
-            self._T.mesosDropGeneration = generation
-            self._T.mesosDropSeen = {}
-            self._T.mesosDropSequence = 0
-        end
+        if not isvalid(session) or mode ~= "MATCHED" or not session:UsesProjectedView() then return skip("MODE") end
+        if mine ~= "PLAYER" and mine ~= "ENEMY" then return skip("VIEWER") end
+        if generation ~= session.SessionGeneration then return skip("GENERATION") end
+        if (deadFaction ~= "PLAYER" and deadFaction ~= "ENEMY") or deadFaction == mine then return skip("OWN_UNIT") end
+        if self._T.mesosDropGeneration ~= generation then self:ResetMesosDropState(generation) end
         if unitName == nil or unitName == "" or self._T.mesosDropSeen[unitName] == true then return nil end
         local opponentProfile = mine == "PLAYER" and session.AwayProfile or session.HomeProfile
         local isGuard = _FactionWarGuard:IsGuardProfile(opponentProfile)
@@ -216,11 +210,11 @@ script BattleView extends Component
         if reward <= 0 or ruid == "" then return nil end
         local sign = self:GetViewerSign()
         if sign == 0 then return nil end
-        self._T.mesosDropSeen[unitName] = true
-        local seq = (self._T.mesosDropSequence or 0) + 1
-        self._T.mesosDropSequence = seq
-        local slot = (seq - 1) % 5
-        local spreadIndex = slot == 0 and 0 or (math.ceil(slot / 2) * (slot % 2 == 1 and 1 or -1))
+        -- Scatter only across drops currently in flight so isolated kills stay centered and 6-unit wipes never overlap.
+        local activeCount = 0
+        for _, _ in pairs(self._T.mesosDrops or {}) do activeCount = activeCount + 1 end
+        local offsets = { 0, 1, -1, 2, -2, 3 }
+        local spreadIndex = offsets[(activeCount % #offsets) + 1]
         return {
             key = unitName,
             mine = mine,
@@ -235,12 +229,6 @@ script BattleView extends Component
 
     @ExecSpace("Multicast")
     method void PresentMesosDrop(string unitName, string deadFaction, number fieldX, number fieldY, number fieldZ, integer generation)
-        -- Deliver one death-drop cue to clients; each viewer independently checks mode, side, mirroring, and reward tier.
-        self:SpawnMesosDrop(unitName, deadFaction, fieldX, fieldY, fieldZ, generation)
-    end
-
-    @ExecSpace("ClientOnly")
-    method void SpawnMesosDrop(string unitName, string deadFaction, number fieldX, number fieldY, number fieldZ, integer generation)
         -- Spawn a collision-free local coin visual with a short tweened bounce and fade that never touches server accounting.
         local plan = self:ResolveMesosDrop(unitName, deadFaction, fieldX, generation)
         if plan == nil then return end
@@ -250,6 +238,7 @@ script BattleView extends Component
             log_error("[VRF][BattleView] MESOS_DROP_FAILED name=" .. entityName)
             return
         end
+        self._T.mesosDropSeen[plan.key] = true
         local renderer = drop.SpriteRendererComponent
         if isvalid(renderer) then
             renderer.SpriteRUID = plan.ruid
@@ -263,17 +252,10 @@ script BattleView extends Component
             textComp.HorizontalAlignment = TextHorizontalAlignmentOption.Center
             textComp.VerticalAlignment = TextVerticalAlignmentOption.Middle
             textComp.Overflow = TextOverflowMode.Overflow
-            textComp.FontColor = Color(1, 0.90, 0.35, 1)
             textComp.OutlineWidth = 0.2
-            textComp.OutlineColor = Color(0.18, 0.11, 0.02, 1)
         end
         if self.MesosDropSoundRUID ~= "" and _SoundService ~= nil then
-            local listener = _UserService.LocalPlayer
-            if isvalid(listener) then
-                _SoundService:PlaySoundAtPos(self.MesosDropSoundRUID, Vector3(plan.shownX, fieldY, fieldZ), listener, self.MesosDropSoundVolume)
-            else
-                _SoundService:PlaySound(self.MesosDropSoundRUID, self.MesosDropSoundVolume)
-            end
+            _SoundService:PlaySoundAtPos(self.MesosDropSoundRUID, Vector3(plan.shownX, fieldY, fieldZ), _UserService.LocalPlayer, self.MesosDropSoundVolume)
         end
         if self._T.mesosDrops == nil then self._T.mesosDrops = {} end
         local key = plan.key
@@ -328,11 +310,13 @@ script BattleView extends Component
         local arcY = 4 * self.MesosDropArcHeight * u * (1 - u)
         local fadeProgress = t <= arcFraction and 0 or ((t - arcFraction) / (1 - arcFraction))
         local alpha = math.max(0, math.min(1, 1 - _TweenLogic:Ease(0, 1, 1, EaseType.QuadEaseIn, fadeProgress)))
-        record.entity.TransformComponent.WorldPosition = Vector3(x, record.startY + arcY, record.z)
+        if isvalid(record.entity.TransformComponent) then
+            record.entity.TransformComponent.WorldPosition = Vector3(x, record.startY + arcY, record.z)
+        end
         if isvalid(record.entity.SpriteRendererComponent) then
             record.entity.SpriteRendererComponent.Color = Color(1, 1, 1, alpha)
         end
-        if isvalid(record.textEntity) then
+        if isvalid(record.textEntity) and isvalid(record.textEntity.TransformComponent) then
             record.textEntity.TransformComponent.Position = Vector3(0, self.MesosDropTextBaseY + fadeProgress * self.MesosDropTextDriftY, 0)
         end
         if isvalid(record.textComp) then
@@ -343,13 +327,13 @@ script BattleView extends Component
 
     @ExecSpace("ClientOnly")
     method void DestroyMesosDrop(string key, string reason)
-        -- Stop any running tween and destroy the local drop visual idempotently.
+        -- Stop any still-running tween and destroy the local drop visual idempotently.
         local drops = self._T.mesosDrops
         local record = drops ~= nil and drops[key] or nil
         if record == nil then return end
         drops[key] = nil
         if record.tweener ~= nil then
-            record.tweener:Stop()
+            if reason ~= "COMPLETE" then record.tweener:Stop() end
             record.tweener = nil
         end
         if isvalid(record.entity) then record.entity:Destroy() end
@@ -363,9 +347,7 @@ script BattleView extends Component
         for key, _ in pairs(self._T.mesosDrops or {}) do table.insert(keys, key) end
         for _, key in ipairs(keys) do self:DestroyMesosDrop(key, reason) end
         self._T.mesosDrops = {}
-        self._T.mesosDropSeen = {}
-        self._T.mesosDropSequence = 0
-        self._T.mesosDropGeneration = nil
+        self:ResetMesosDropState(nil)
     end
 
     @ExecSpace("ClientOnly")

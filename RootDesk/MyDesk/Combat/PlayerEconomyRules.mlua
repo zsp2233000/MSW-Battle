@@ -40,7 +40,7 @@ script PlayerEconomyRules extends Logic
 
     method string DropAnimationRUID(any amount)
         -- Map positive mesos amounts to their animated drop clip tier (1-49 silver, 50-99 gold, 100-999 bill, 1000+ bag).
-        if type(amount) ~= "number" or amount <= 0 then return "" end
+        if type(amount) ~= "number" or amount ~= amount or amount <= 0 then return "" end
         if amount >= 1000 then return self.BagDropRUID end
         if amount >= 100 then return self.BillDropRUID end
         if amount >= 50 then return self.GoldDropRUID end

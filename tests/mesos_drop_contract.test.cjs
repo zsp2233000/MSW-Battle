@@ -48,7 +48,7 @@ test('#162 BattleView drop presentation is client-only, multicast-triggered only
   const session = read('RootDesk/MyDesk/Combat/BattleSession.mlua');
   assert.doesNotMatch(view, /_PlayerEconomyStorage|ResultDeaths|_MonsterLevelStorage/, 'presentation never mutates server accounting');
   assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PresentMesosDrop\(/);
-  for (const name of ['ResolveMesosDrop', 'SpawnMesosDrop', 'UpdateMesosDrop', 'DestroyMesosDrop', 'ClearMesosDrops']) {
+  for (const name of ['ResetMesosDropState', 'ResolveMesosDrop', 'UpdateMesosDrop', 'DestroyMesosDrop', 'ClearMesosDrops']) {
     assert.match(view, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\n    method \\w+ ${name}\\(`), `${name} is ClientOnly`);
   }
   assert.match(view, /_PlayerEconomyRules:KillReward\(isGuard\)/, 'shares canonical kill reward rules');
