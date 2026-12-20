@@ -85,7 +85,7 @@ test('#161 battle result window shows mesos award/status only in matched mode an
   const iconPath = `${nodePath}/Icon`;
   const icon = bg.getComponent(iconPath, 'MOD.Core.SpriteGUIRendererComponent');
   assert.ok(icon, 'MesosResult/Icon exists');
-  assert.equal(icon.ImageRUID.DataId, '9a8432ee58654e75b5c6e3c984ca9efd');
+  assert.equal(icon.ImageRUID.DataId, 'thumbnail://9a8432ee58654e75b5c6e3c984ca9efd');
   assert.equal(icon.Type, 0, 'static coin uses Simple sprite type');
   assert.equal(icon.PreserveSprite, 1, 'static coin preserves aspect ratio');
   assert.equal(icon.RaycastTarget, false);
@@ -93,11 +93,14 @@ test('#161 battle result window shows mesos award/status only in matched mode an
 
   const windowRect = worldRect(bg, 'BattleResultPanel/Window');
   const mesosRect = worldRect(bg, nodePath);
+  const matchRetRect = worldRect(UIBuilder.read('ui/MatchGroup.ui'), 'BattleResult');
   assert.ok(mesosRect.minX >= windowRect.minX && mesosRect.maxX <= windowRect.maxX, 'fits horizontally inside Window');
-  assert.ok(mesosRect.minY >= windowRect.minY && mesosRect.maxY <= windowRect.maxY, 'fits vertically inside Window');
+  assert.ok(mesosRect.maxY <= -61, 'pill clears Window visible bottom border (uiY=-61)');
+  assert.ok(mesosRect.minY >= matchRetRect.maxY - 12, 'pill clears MatchGroup/BattleResult visible top border (uiY=-122)');
   for (const sibling of ['PlayerStat', 'EnemyStat']) {
     assert.equal(overlaps(mesosRect, worldRect(bg, `BattleResultPanel/Window/${sibling}`)), false, `does not overlap ${sibling}`);
   }
+  assert.ok(bg.hasComponent(nodePath, 'MOD.Core.SpriteGUIRendererComponent'), 'MesosResult renders its own Cardgame pill backdrop');
 
   const controller = read('RootDesk/MyDesk/Combat/BattleUIController.mlua');
   assert.ok(controller.includes(`property Entity mesosResult = "${bg.getId(nodePath)}"`), 'BattleUIController binds MesosResult UUID');
@@ -142,13 +145,13 @@ test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping ne
   const mesosRect = worldRect(fwg, 'TownHUD/Mesos');
   const iconSprite = fwg.getComponent('TownHUD/MesosIcon', 'MOD.Core.SpriteGUIRendererComponent');
   assert.ok(iconSprite, 'TownHUD/MesosIcon exists');
-  assert.equal(iconSprite.ImageRUID.DataId, '9a8432ee58654e75b5c6e3c984ca9efd');
+  assert.equal(iconSprite.ImageRUID.DataId, 'thumbnail://9a8432ee58654e75b5c6e3c984ca9efd');
   assert.equal(iconSprite.Type, 0);
   assert.equal(iconSprite.PreserveSprite, 1);
   assert.equal(iconSprite.RaycastTarget, false);
   assert.deepEqual(iconSprite.Color, { r: 1, g: 1, b: 1, a: 1 }, 'no dark skin tint on custom coin icon');
   assert.ok(mesosRect.minX >= hudRect.minX && mesosRect.maxX <= hudRect.maxX, 'Mesos fits inside TownHUD width');
-  assert.ok(mesosRect.maxX - mesosRect.minX >= 240, 'Mesos label fits full safe integer balances without bleeding');
+  assert.ok(mesosRect.maxX - mesosRect.minX >= 180, 'Mesos label fits full safe integer balances with BestFit');
   const mesosText = fwg.getComponent('TownHUD/Mesos', 'MOD.Core.TextGUIRendererComponent');
   assert.equal(mesosText.Overflow, 1, 'TownHUD/Mesos clips safely with ellipsis if needed');
   assert.ok(mesosText.MinSize <= 14, 'TownHUD/Mesos shrinks down for very long balances');
