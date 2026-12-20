@@ -1,0 +1,161 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const { UIBuilder } = require('../.agents/skills/msw-ui-system/scripts/msw_ui_builder.cjs');
+
+// #161: mesos kill settlement, single CAS economy document, result screen status/award, and town-only HUD balance.
+const read = (path) => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+const body = (text, name) => text.match(new RegExp(`(?:method \\w+|handler) ${name}\\([^]*?(?=\\n(?:    |\\t)(?:@|method|handler)|\\nend)`))?.[0] || '';
+const stripComments = (source) => source.split(/\r?\n/).filter((line) => !line.trim().startsWith('--')).join('\n');
+
+function worldRect(builder, path) {
+  const parts = path.split('/').filter(Boolean);
+  let cur = '';
+  let rect = { minX: -960, minY: -540, maxX: 960, maxY: 540 };
+  for (const part of parts) {
+    cur = cur ? `${cur}/${part}` : part;
+    const t = builder.getComponent(cur, 'MOD.Core.UITransformComponent');
+    const pw = rect.maxX - rect.minX;
+    const ph = rect.maxY - rect.minY;
+    const size = t.RectSize || { x: 0, y: 0 };
+    const pivot = t.Pivot || { x: 0.5, y: 0.5 };
+    const amin = t.AnchorsMin || { x: 0.5, y: 0.5 };
+    const amax = t.AnchorsMax || { x: 0.5, y: 0.5 };
+    const pos = t.anchoredPosition || { x: 0, y: 0 };
+    if (amin.x === 0 && amin.y === 0 && amax.x === 1 && amax.y === 1) continue;
+    const ax = rect.minX + amin.x * pw + pos.x;
+    const ay = rect.minY + amin.y * ph + pos.y;
+    const minX = ax - size.x * pivot.x;
+    const minY = ay - size.y * pivot.y;
+    rect = { minX, minY, maxX: minX + size.x, maxY: minY + size.y };
+  }
+  return rect;
+}
+const overlaps = (a, b) => a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+
+test('#161 single versioned CAS economy document with 0 default, 1..10 skill levels, and 4,000 byte limit', () => {
+  const rules = read('RootDesk/MyDesk/Combat/PlayerEconomyRules.mlua');
+  const storage = read('RootDesk/MyDesk/Combat/PlayerEconomyStorage.mlua');
+  assert.match(rules, /property integer DefaultMesos = 0/);
+  assert.match(rules, /property integer MinSkillLevel = 1/);
+  assert.match(rules, /property integer MaxSkillLevel = 10/);
+  assert.match(rules, /property integer HumanKillReward = 10/);
+  assert.match(rules, /property integer GuardKillReward = 5/);
+  assert.match(rules, /property integer MaxSettledHistory = 20/);
+  assert.match(rules, /property integer MaxDocumentBytes = 4000/);
+  assert.match(rules, /schema = 1/);
+  assert.match(storage, /property string StorageKey = "PlayerEconomyV1"/);
+  assert.match(storage, /"schema":1/);
+  assert.match(storage, /_FormationStorage:Mutate\(/);
+  assert.doesNotMatch(storage, /_FormationService\.StorageKey|SetAndWait|SetAsync/);
+  assert.match(body(storage, 'Read'), /InvalidStatus/);
+  assert.match(body(storage, 'Decide'), /if document == nil then return \{ failed = true \} end/);
+  assert.match(body(storage, 'Decide'), /MaxDocumentBytes/);
+});
+
+test('#161 MatchedBattle settles mesos once for enemy kills, skips guards, resends on reconnect, and cleans up on teardown', () => {
+  const matched = read('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
+  const settle = body(matched, 'SettleEconomy');
+  assert.match(settle, /if self\._T\.economyReport ~= nil/);
+  assert.match(settle, /_FactionWarGuard:IsGuardProfile\(battle\.AwayProfile\)/);
+  assert.match(settle, /report\.deaths\.ENEMY, isGuardOpponent/);
+  assert.match(settle, /report\.deaths\.PLAYER, false/);
+  assert.match(body(matched, 'OnUpdate'), /self:SettleEconomy\(battle\)/);
+  assert.match(body(matched, 'StartMatch'), /self:SettleEconomy\(battle\)/);
+  assert.match(body(matched, 'PublishReceipts'), /self:ReceiveMesosResult\(mesosReceipt, userId\)/);
+  assert.match(body(matched, 'HandleResultReconnect'), /self\._T\.mesosSent\[profile\] = nil/);
+  assert.match(body(matched, 'OnEndPlay'), /_PlayerEconomyStorage:Finish\(operation, "FAILED"\)/);
+  assert.match(read('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), /@ExecSpace\("Client"\)\n    method void ReceiveMesosResult\(table receipt\)/);
+});
+
+test('#161 battle result window shows mesos award/status only in matched mode and binds the node UUID', () => {
+  const bg = UIBuilder.read('ui/BattleGroup.ui');
+  const nodePath = 'BattleResultPanel/Window/MesosResult';
+  const node = bg.find(nodePath);
+  assert.ok(node, 'MesosResult exists inside BattleResultPanel/Window');
+  assert.equal(node.jsonString.enable, false, 'hidden until a matched result displays');
+  assert.ok(bg.hasComponent(nodePath, 'MOD.Core.TextGUIRendererComponent'));
+
+  const windowRect = worldRect(bg, 'BattleResultPanel/Window');
+  const mesosRect = worldRect(bg, nodePath);
+  assert.ok(mesosRect.minX >= windowRect.minX && mesosRect.maxX <= windowRect.maxX, 'fits horizontally inside Window');
+  assert.ok(mesosRect.minY >= windowRect.minY && mesosRect.maxY <= windowRect.maxY, 'fits vertically inside Window');
+  for (const sibling of ['PlayerStat', 'EnemyStat']) {
+    assert.equal(overlaps(mesosRect, worldRect(bg, `BattleResultPanel/Window/${sibling}`)), false, `does not overlap ${sibling}`);
+  }
+
+  const controller = read('RootDesk/MyDesk/Combat/BattleUIController.mlua');
+  assert.ok(controller.includes(`property Entity mesosResult = "${bg.getId(nodePath)}"`), 'BattleUIController binds MesosResult UUID');
+  const render = body(controller, 'RenderMesosResult');
+  assert.match(render, /if mode ~= "MATCHED" or self\.OwnResult == "" then/);
+  assert.match(render, /本場獲得楓幣 /);
+  assert.match(render, /楓幣結算處理中…/);
+  assert.match(render, /楓幣結算失敗/);
+});
+
+test('#161 AbsentResult, lobby, sim, and battle HUD never display mesos balances', () => {
+  const absentUi = UIBuilder.read('ui/AbsentResultGroup.ui');
+  const absentNames = absentUi.listEntities().map((e) => e.name).join(' ');
+  assert.doesNotMatch(absentNames, /meso|楓幣/i);
+  assert.doesNotMatch(stripComments(read('RootDesk/MyDesk/Matchmaking/AbsentResult.mlua')), /meso|楓幣/i);
+  assert.doesNotMatch(stripComments(read('RootDesk/MyDesk/Matchmaking/AbsentResultUI.mlua')), /meso|楓幣/i);
+
+  const bg = UIBuilder.read('ui/BattleGroup.ui');
+  const battleHudNames = bg.listEntities().filter((e) => e.path.includes('/BattleHud')).map((e) => e.name).join(' ');
+  assert.doesNotMatch(battleHudNames, /meso|楓幣/i);
+
+  for (const file of ['ui/FormationGroup.ui', 'ui/TestBattleGroup.ui']) {
+    const names = UIBuilder.read(file).listEntities().map((e) => e.name).join(' ');
+    assert.doesNotMatch(names, /meso|楓幣/i, `${file} carries no mesos balance node`);
+  }
+});
+
+test('#161 town HUD displays mesos cleanly inside TownHUD without overlapping nearby town UI or reserved zones', () => {
+  const fwg = UIBuilder.read('ui/FactionWarGroup.ui');
+  const mapUi = UIBuilder.read('ui/WorldMapGroup.ui');
+  const gmUi = UIBuilder.read('ui/GMPanelGroup.ui');
+  const entryUi = UIBuilder.read('ui/SkillManagementEntryGroup.ui');
+
+  assert.ok(fwg.find('TownHUD/Mesos'), 'TownHUD/Mesos exists');
+  assert.ok(fwg.hasComponent('TownHUD/Mesos', 'MOD.Core.TextGUIRendererComponent'));
+  assert.equal(fwg.find('TownHUD').jsonString.enable, false, 'hidden outside the four towns');
+
+  const hudRect = worldRect(fwg, 'TownHUD');
+  const strengthRect = worldRect(fwg, 'TownHUD/Strength');
+  const dividerRect = worldRect(fwg, 'TownHUD/MesosDivider');
+  const mesosRect = worldRect(fwg, 'TownHUD/Mesos');
+  assert.ok(mesosRect.minX >= hudRect.minX && mesosRect.maxX <= hudRect.maxX, 'Mesos fits inside TownHUD width');
+  assert.ok(mesosRect.minY >= hudRect.minY && mesosRect.maxY <= hudRect.maxY, 'Mesos fits inside TownHUD height');
+  assert.equal(overlaps(strengthRect, mesosRect), false, 'Strength and Mesos do not overlap');
+  assert.equal(overlaps(strengthRect, dividerRect), false, 'Strength and divider do not overlap');
+  assert.equal(overlaps(dividerRect, mesosRect), false, 'divider and Mesos do not overlap');
+
+  for (const [label, rect] of [
+    ['TownHUD/Notice', worldRect(fwg, 'TownHUD/Notice')],
+    ['SiegePanel', worldRect(fwg, 'SiegePanel')],
+    ['TeamButton', worldRect(fwg, 'TeamButton')],
+    ['WorldMapGroup/OpenButton', worldRect(mapUi, 'OpenButton')],
+    ['GMPanelGroup/TownEntry', worldRect(gmUi, 'TownEntry')],
+    ['SkillManagementEntryGroup/TownOpen', worldRect(entryUi, 'TownOpen')],
+    ['MSW top-left reserved', { minX: -960, minY: 370, maxX: -700, maxY: 540 }],
+    ['MSW top-right reserved', { minX: 740, minY: 410, maxX: 960, maxY: 540 }],
+  ]) {
+    assert.equal(overlaps(hudRect, rect), false, `TownHUD does not overlap ${label}`);
+  }
+
+  const fw = read('RootDesk/MyDesk/Formations/FactionWar.mlua');
+  const fwUi = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');
+  assert.match(body(fw, 'RequestTownStatus'), /self:RequestTownMesosFor\(player, userId, town, profile\)/);
+  assert.match(body(fw, 'RequestTownMesosFor'), /_PlayerEconomyStorage:Read\(profile/);
+  assert.match(body(fw, 'RequestTownMesosFor'), /if not self:StillIn\(player, userId, town\) then return end/);
+  assert.match(fw, /@ExecSpace\("Client"\)\n    method void ReceiveTownMesos\(string town, string mesos\)/);
+  assert.match(body(fwUi, 'EnterMap'), /self:ShowTownMesos\(name, "讀取中"\)/);
+  assert.match(body(fwUi, 'ShowTownMesos'), /"楓幣 " \.\. mesos/);
+});
+
+test('#161 test battle map does not attach MatchedBattle so it cannot settle mesos', () => {
+  const { MapBuilder } = require('../.agents/skills/msw-general/scripts/map/msw_map_builder.cjs');
+  const testMap = MapBuilder.read('map/testbattle.map');
+  const hasMatched = testMap.listEntities().some((e) => (e.componentNames || '').includes('MatchedBattle'));
+  assert.equal(hasMatched, false, 'testbattle.map never runs MatchedBattle settlement');
+});

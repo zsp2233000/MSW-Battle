@@ -391,6 +391,17 @@ script FactionWar extends Logic
             -- Ordinary arrivals still catch a missed announcement or a late return into a lost town.
             if towns ~= nil then _FactionWarLanding:Judge(userId, { kind = "CHECK", town = town, board = towns }) end
         end)
+        self:RequestTownMesosFor(player, userId, town, profile)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void RequestTownMesosFor(Entity player, string userId, string town, string profile)
+        -- Read mesos balance independently so town strength still renders if economy storage fails.
+        _PlayerEconomyStorage:Read(profile, function(status, document)
+            if not self:StillIn(player, userId, town) then return end
+            local mesos = status == _DocumentCodes.OkStatus and document ~= nil and string.format("%.0f", document.mesos) or "讀取失敗"
+            self:ReceiveTownMesos(town, mesos, userId)
+        end)
     end
 
     @ExecSpace("Client")
@@ -401,6 +412,12 @@ script FactionWar extends Logic
     @ExecSpace("Client")
     method void ReceiveTownStatus(string town, string strength)
         _FactionWarUI:ShowTownStatus(town, strength)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveTownMesos(string town, string mesos)
+        -- Deliver the player's own mesos balance to the town HUD.
+        _FactionWarUI:ShowTownMesos(town, mesos)
     end
 
     @ExecSpace("Client")

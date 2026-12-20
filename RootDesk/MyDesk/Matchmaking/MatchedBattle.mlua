@@ -10,6 +10,7 @@ script MatchedBattle extends Component
     property number SettlementWatchSeconds = 30
     property table WarResultReceipt = {}
     property table ExperienceResult = {}
+    property table MesosResult = {}
 
     @ExecSpace("ServerOnly")
     method void OnBeginPlay()
@@ -24,6 +25,9 @@ script MatchedBattle extends Component
         self._T.settlements = {}
         self._T.experienceSent = {}
         self._T.experienceReport = nil
+        self._T.mesosSettlements = {}
+        self._T.mesosSent = {}
+        self._T.economyReport = nil
         self._T.seen = {}
         -- Per profile: WRITING while its absent result is being saved, WRITTEN once it stands (and was announced).
         self._T.absentWritten = {}
@@ -70,6 +74,7 @@ script MatchedBattle extends Component
         if battle.Phase == "RESULT" and battle.MatchKey == self._T.matchKey and not self._T.published then
             self._T.published = true
             self:SettleExperience(battle)
+            self:SettleEconomy(battle)
             for _, user in ipairs(users) do
                 local profile = user.PlayerComponent.ProfileCode
                 local result = battle:ResultForProfile(profile)
@@ -199,7 +204,10 @@ script MatchedBattle extends Component
         self._T.epochs = admission.epochs
         if admission.epochs ~= nil then log("[VRF][MatchedBattle] stamp home=" .. tostring(admission.epochs.home) .. " away=" .. tostring(admission.epochs.away)) end
         if self._T.started then
-            battle:SetMatchHooks(function(userId) return _MatchFlow:IsOffline(userId) end, function() self:SettleExperience(battle) end)
+            battle:SetMatchHooks(function(userId) return _MatchFlow:IsOffline(userId) end, function()
+                self:SettleExperience(battle)
+                self:SettleEconomy(battle)
+            end)
         end
         if admission.absent ~= nil then log("[VRF][MatchedBattle] absent side fielded side=" .. admission.absent .. " profile=" .. tostring(admission.absentProfile) .. " started=" .. tostring(self._T.started)) end
         if not self._T.started then self.AdmissionFailed = true end
@@ -268,6 +276,52 @@ script MatchedBattle extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method table GetMesosResults()
+        -- Return detached mesos settlement status and totals, including departed or absent participants.
+        local results = {}
+        for profile, operation in pairs(self._T.mesosSettlements or {}) do
+            results[profile] = { status = operation.status, matchId = operation.matchId,
+                kills = operation.kills, gained = operation.gained, mesos = operation.mesos, duplicate = operation.duplicate }
+        end
+        return results
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SettleEconomy(any battle)
+        -- Settle mesos once per match by enemy deaths; guards have no profile storage and are skipped.
+        if self._T.economyReport ~= nil or battle.MatchKey == "" or battle.HomeProfile == "" or battle.AwayProfile == "" then return end
+        local report = battle:ResultReport()
+        if report == nil then return end
+        self._T.economyReport = report
+        local isGuardOpponent = _FactionWarGuard:IsGuardProfile(battle.AwayProfile)
+        local settlements = self._T.mesosSettlements
+        settlements[battle.HomeProfile] = _PlayerEconomyStorage:Settle(battle.HomeProfile, battle.MatchKey, report.deaths.ENEMY, isGuardOpponent)
+        if not isGuardOpponent then
+            settlements[battle.AwayProfile] = _PlayerEconomyStorage:Settle(battle.AwayProfile, battle.MatchKey, report.deaths.PLAYER, false)
+        else
+            log("[VRF][ResultMesos] guard profile skipped match=" .. battle.MatchKey)
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method table MesosReceipt(string profile, table operation)
+        -- Project one participant's mesos settlement state without exposing the opponent's balance.
+        return { matchId = operation.matchId, profile = profile, status = operation.status,
+            kills = operation.kills, gained = operation.gained, mesos = operation.mesos }
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveMesosResult(table receipt)
+        -- Accept only receipts matching the local player and current match key.
+        local player = _UserService.LocalPlayer
+        if isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode ~= "" and receipt.profile ~= player.PlayerComponent.ProfileCode then return end
+        local map = self.Entity.CurrentMap
+        local battle = isvalid(map) and map:GetComponent("script.BattleSession") or nil
+        if isvalid(battle) and battle.MatchKey ~= "" and receipt.matchId ~= battle.MatchKey then return end
+        self.MesosResult = receipt
+    end
+
+    @ExecSpace("ServerOnly")
     method void SettleExperience(any battle)
         if self._T.experienceReport ~= nil or battle.MatchKey == "" or battle.HomeProfile == "" or battle.AwayProfile == "" then return end
         local report = battle:ResultReport()
@@ -324,7 +378,7 @@ script MatchedBattle extends Component
     method void PublishReceipts()
         -- New entities and explicitly re-armed retained entities get the current snapshot; unchanged receipts are not sent again.
         local war = self._T.war
-        if war == nil and self._T.experienceReport == nil then return end
+        if war == nil and self._T.experienceReport == nil and self._T.economyReport == nil then return end
         local map = self.Entity.CurrentMap
         for _, user in ipairs(_UserService.UserEntities.Values) do
             if isvalid(user) and user.CurrentMap == map and isvalid(user.PlayerComponent) then
@@ -335,6 +389,13 @@ script MatchedBattle extends Component
                     self._T.experienceSent[profile] = { entity = user, status = operation.status }
                     self:ReceiveExperienceResult(receipt, userId)
                     log("[VRF][ResultExperience] sent profile=" .. profile .. " status=" .. receipt.status .. " count=" .. tostring(#receipt.monsters))
+                end
+                local mesosOp, priorMesos = self._T.mesosSettlements[profile], self._T.mesosSent[profile]
+                if mesosOp ~= nil and (priorMesos == nil or priorMesos.entity ~= user or priorMesos.status ~= mesosOp.status) then
+                    local mesosReceipt = self:MesosReceipt(profile, mesosOp)
+                    self._T.mesosSent[profile] = { entity = user, status = mesosOp.status }
+                    self:ReceiveMesosResult(mesosReceipt, userId)
+                    log("[VRF][ResultMesos] sent profile=" .. profile .. " status=" .. mesosReceipt.status .. " gained=" .. tostring(mesosReceipt.gained) .. " mesos=" .. tostring(mesosReceipt.mesos))
                 end
                 local side = war ~= nil and war.profiles[profile] or nil
                 if side ~= nil and _MatchFlow:Player(userId) == user then
@@ -404,6 +465,10 @@ script MatchedBattle extends Component
             self._T.experienceSent[profile] = nil
             log("[VRF][MatchedBattle] experience receipt re-armed user=" .. event.UserId)
         end
+        if self._T.mesosSent[profile] ~= nil then
+            self._T.mesosSent[profile] = nil
+            log("[VRF][MatchedBattle] mesos receipt re-armed user=" .. event.UserId)
+        end
         local side = war ~= nil and war.profiles[profile] or nil
         if side ~= nil then side.entity = nil end
     end
@@ -433,6 +498,7 @@ script MatchedBattle extends Component
             if self._T.started then battle:AbortBattle("ROOM_RECLAIMED") end
         end
         for _, operation in pairs(self._T.settlements or {}) do _MonsterLevelStorage:Finish(operation, "FAILED") end
+        for _, operation in pairs(self._T.mesosSettlements or {}) do _PlayerEconomyStorage:Finish(operation, "FAILED") end
         if self._T.watchdog ~= nil then _TimerService:ClearTimer(self._T.watchdog) self._T.watchdog = nil end
         if self._T.war ~= nil and not self._T.absentDone then
             log_error("[VRF][MatchedBattle] the room closed before the settlement of match=" .. tostring(self._T.matchKey) .. " answered; no absent result was written")

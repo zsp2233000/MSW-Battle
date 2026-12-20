@@ -1,0 +1,121 @@
+@Logic
+script PlayerEconomyStorage extends Logic
+
+    property string StorageKey = "PlayerEconomyV1"
+    property integer MaxAttempts = 5
+    property number TimeoutSeconds = 5
+
+    method string Encode(table document)
+        -- Native JSONEncode rejects empty Lua tables; emit explicit empty containers and exact integers.
+        local skillLevels = next(document.skillLevels) == nil and "{}" or _HttpService:JSONEncode(document.skillLevels)
+        local settled = #document.settled == 0 and "[]" or _HttpService:JSONEncode(document.settled)
+        return '{"schema":1,"mesos":' .. string.format("%.0f", document.mesos)
+            .. ',"skillLevels":' .. skillLevels .. ',"settled":' .. settled .. '}'
+    end
+
+    method table Decode(string raw)
+        -- Reject corrupt or unfamiliar economy documents instead of silently resetting balances or levels.
+        local ok, document = pcall(function() return _HttpService:JSONDecode(raw) end)
+        if not ok or not _PlayerEconomyRules:IsValidDocument(document) then return nil end
+        return document
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Read(string profile, any complete)
+        -- An absent key reads as default 0 mesos without writing; corrupt bytes return INVALID without overwriting.
+        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
+            if status == _DocumentCodes.MissingStatus then
+                complete(_DocumentCodes.OkStatus, _PlayerEconomyRules:DefaultDocument(), "")
+            elseif status ~= _DocumentCodes.OkStatus then
+                complete(status, nil, nil)
+            else
+                local document = self:Decode(raw)
+                if document == nil then
+                    log_error("[VRF][PlayerEconomy] invalid document profile=" .. profile)
+                    complete(_DocumentCodes.InvalidStatus, nil, nil)
+                else
+                    complete(_DocumentCodes.OkStatus, document, raw)
+                end
+            end
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Settle(string profile, string matchId, table enemyDeaths, boolean isGuardOpponent)
+        -- Atomically credit kill rewards once per matchId using CAS while preserving stored skill levels.
+        local operation = { profile = profile, matchId = matchId, key = self.StorageKey,
+            isGuard = isGuardOpponent == true, kills = 0, reward = 0, gained = 0, mesos = 0,
+            duplicate = false, status = "PENDING", attempts = 0 }
+        local calculated = _PlayerEconomyRules:CalculateMatchReward(enemyDeaths, operation.isGuard)
+        if profile == "" or matchId == "" or calculated == nil then
+            operation.status = "FAILED"
+            return operation
+        end
+        operation.kills = calculated.kills
+        operation.reward = calculated.mesos
+        self._T.operations = self._T.operations or {}
+        self._T.operations[operation] = true
+        local policy = { attempts = self.MaxAttempts, timeout = self.TimeoutSeconds, delay = 1, retryErrors = true }
+        operation.job = _FormationStorage:Mutate(profile, operation.key, policy, function(raw)
+            local decision = self:Decide(operation, raw)
+            -- Keep the first committed award if a timed-out write is later confirmed by matchId deduplication.
+            if decision.bytes ~= nil then operation.gained = decision.value.gained end
+            return decision
+        end, function(status, result, job)
+            operation.attempts = job.attempts
+            if status ~= _DocumentCodes.OkStatus then self:Finish(operation, "FAILED") return end
+            operation.duplicate = result.duplicate == true
+            operation.mesos = result.mesos
+            if not operation.duplicate then operation.gained = result.gained end
+            self:Finish(operation, "SAVED")
+        end)
+        return operation
+    end
+
+    @ExecSpace("ServerOnly")
+    method void Finish(table operation, string status)
+        -- Complete an operation once so stale callbacks cannot resurrect reclaimed or failed work.
+        if operation.status ~= "PENDING" then return end
+        operation.status = status
+        if operation.job ~= nil then _FormationStorage:CancelMutation(operation.job) end
+        if self._T.operations ~= nil then self._T.operations[operation] = nil end
+        if status == "FAILED" then
+            log_error("[VRF][PlayerEconomy] settlement failed match=" .. operation.matchId .. " profile=" .. operation.profile)
+        else
+            log("[VRF][PlayerEconomy] saved match=" .. operation.matchId .. " profile=" .. operation.profile
+                .. " gained=" .. tostring(operation.gained) .. " mesos=" .. tostring(operation.mesos)
+                .. " dup=" .. tostring(operation.duplicate) .. " attempts=" .. tostring(operation.attempts))
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Decide(table operation, any raw)
+        -- Apply one match reward at most once against the latest stored economy document.
+        local document = _PlayerEconomyRules:DefaultDocument()
+        if raw ~= nil then
+            document = self:Decode(raw)
+            if document == nil then return { failed = true } end
+        end
+        for _, settled in ipairs(document.settled) do
+            if settled == operation.matchId then
+                return { value = { duplicate = true, mesos = document.mesos, gained = 0 } }
+            end
+        end
+        if document.mesos > _PlayerEconomyRules.MaxSafeMesos - operation.reward then
+            return { failed = true }
+        end
+        document.mesos = document.mesos + operation.reward
+        table.insert(document.settled, operation.matchId)
+        while #document.settled > _PlayerEconomyRules.MaxSettledHistory do table.remove(document.settled, 1) end
+        local encoded = self:Encode(document)
+        if #encoded > _PlayerEconomyRules.MaxDocumentBytes then return { failed = true } end
+        return { bytes = encoded, value = { duplicate = false, mesos = document.mesos, gained = operation.reward } }
+    end
+
+    @ExecSpace("ServerOnly")
+    method void OnEndPlay()
+        -- Abandon pending settlements during teardown without issuing shutdown storage writes.
+        for operation, _ in pairs(self._T.operations or {}) do self:Finish(operation, "FAILED") end
+    end
+
+end

@@ -101,6 +101,7 @@ script FactionWarUI extends Logic
         local inTown = _FactionWar:IsTown(name)
         if inTown then
             self:ShowTownStatus(name, "讀取中")
+            self:ShowTownMesos(name, "讀取中")
             self:ShowTownNotice(name, "")
             -- A notice that arrived before this map change belongs to this town; anything else is stale.
             local arrival = self._T.arrivalNotice
@@ -207,6 +208,16 @@ script FactionWarUI extends Logic
         -- The HUD shows the town the player stands in, which is the player's own side's.
         label.TextGUIRendererComponent.Text = _FactionWarTownDocument:StanceName(town, "ally") .. (capital and "（主城）" or "") .. "  ｜  兵力 " .. strength
         log("[VRF][FactionWar] hud town=" .. town .. " strength=" .. strength)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ShowTownMesos(string town, string mesos)
+        -- Display the player's own mesos balance on the town HUD while standing in that town.
+        if not self:IsCurrentTown(town) then return end
+        local label = self:Ui("TownHUD/Mesos")
+        if not isvalid(label) then return end
+        label.TextGUIRendererComponent.Text = "楓幣 " .. mesos
+        log("[VRF][FactionWar] hud mesos town=" .. town .. " mesos=" .. mesos)
     end
 
     @ExecSpace("ClientOnly")

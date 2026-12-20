@@ -1,0 +1,79 @@
+@Logic
+script PlayerEconomyRules extends Logic
+
+    property integer DefaultMesos = 0
+    property integer MinSkillLevel = 1
+    property integer MaxSkillLevel = 10
+    property integer HumanKillReward = 10
+    property integer GuardKillReward = 5
+    property integer MaxMatchKills = 6
+    property integer MaxSettledHistory = 20
+    property integer MaxDocumentBytes = 4000
+    -- No gameplay balance cap; guard only IEEE-754 exact integer precision across JSON round-trips.
+    property number MaxSafeMesos = 9007199254740991
+
+    method table DefaultDocument()
+        -- Return a fresh default economy document so callers cannot mutate shared state.
+        return { schema = 1, mesos = self.DefaultMesos, skillLevels = {}, settled = {} }
+    end
+
+    method boolean IsValidMesos(any value)
+        -- Require a non-negative integer within JSON safe-integer bounds (no gameplay cap).
+        return type(value) == "number" and value == value and value >= 0
+            and value <= self.MaxSafeMesos and value % 1 == 0
+    end
+
+    method boolean IsValidSkillLevel(any level)
+        -- Skill levels are integers from 1 through 10 inclusive.
+        return type(level) == "number" and level >= self.MinSkillLevel
+            and level <= self.MaxSkillLevel and level % 1 == 0
+    end
+
+    method integer KillReward(boolean isGuardOpponent)
+        -- Human opponent kills grant 10 mesos; town guard kills grant 5 mesos.
+        return isGuardOpponent and self.GuardKillReward or self.HumanKillReward
+    end
+
+    method any CalculateMatchReward(table deaths, boolean isGuardOpponent)
+        -- Validate enemy death counts and return total kills plus mesos reward, or nil if invalid.
+        if type(deaths) ~= "table" then return nil end
+        local total = 0
+        for monsterId, count in pairs(deaths) do
+            if type(monsterId) ~= "string" or monsterId == "" or type(count) ~= "number"
+                or count < 0 or count > self.MaxMatchKills or count % 1 ~= 0 then
+                return nil
+            end
+            total = total + count
+        end
+        if total > self.MaxMatchKills then return nil end
+        return { kills = total, mesos = total * self:KillReward(isGuardOpponent) }
+    end
+
+    method boolean IsValidDocument(any document)
+        -- Fail closed on corrupt or unfamiliar documents; never repair stored bytes automatically.
+        if type(document) ~= "table" or document.schema ~= 1
+            or type(document.skillLevels) ~= "table" or type(document.settled) ~= "table" then
+            return false
+        end
+        for key, _ in pairs(document) do
+            if key ~= "schema" and key ~= "mesos" and key ~= "skillLevels" and key ~= "settled" then
+                return false
+            end
+        end
+        if not self:IsValidMesos(document.mesos) then return false end
+        for skillId, level in pairs(document.skillLevels) do
+            if type(skillId) ~= "string" or skillId == "" or not self:IsValidSkillLevel(level) then
+                return false
+            end
+        end
+        local count = _FormationSchema:ArrayCount(document.settled, self.MaxSettledHistory)
+        if count < 0 then return false end
+        local seen = {}
+        for _, matchId in ipairs(document.settled) do
+            if type(matchId) ~= "string" or matchId == "" or seen[matchId] then return false end
+            seen[matchId] = true
+        end
+        return true
+    end
+
+end
