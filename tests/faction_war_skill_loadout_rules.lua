@@ -158,7 +158,8 @@ local function newWarHarness()
     _FormationStorage = documentFixture {
         Read = function(_, profile, key, complete)
             if key == _PlayerEconomyStorage.StorageKey then
-                complete(1000002, key, nil)
+                local raw = h.economy and h.economy[profile]
+                complete(raw and 0 or 1000002, key, raw)
             elseif key == skillStorageKey then
                 local raw = h.skillSaves[profile]
                 local code = h.readSkillError ~= 0 and h.readSkillError or (raw and 0 or 1000002)
@@ -171,6 +172,11 @@ local function newWarHarness()
                 complete(f and 0 or 1000002, key, f)
             end
         end,
+        BeginExclusive = function(_, owner, key, complete)
+            assert(key == _PlayerEconomyStorage.StorageKey)
+            complete(_DocumentCodes.OkStatus, { profile = owner, key = key })
+        end,
+        EndExclusive = function() end,
         Swap = function(_, profile, key, expected, raw, complete)
             h.pendingSkillWrite = function()
                 local code = h.writeSkillError
@@ -581,6 +587,7 @@ do
     -- Subcase A: custom human loadout + guard:gushan
     local h = newWarHarness()
     h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "skill_point_stun", "" })
+    h.economy = { PA = _HttpService:JSONEncode({ schema = 1, mesos = 0, settled = {}, skillLevels = { fixture_fifth = 3 } }) }
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
     local phaseA = _MatchFlow:PlayerFlow("alice").phase
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
@@ -594,7 +601,14 @@ do
         homeTown = "zuoying", awayTown = "gushan", guard = true,
     }, nil)
     check(session.Phase == "BATTLE", "guard war starts battle")
+    local humanBar = caster:Snapshot("PLAYER")
+    local first = _SkillWireCodec:Decode(humanBar.definition, humanBar.details, humanBar.state)[1]
+    check(first.detail.level == 3 and first.detail.damage == 39, "human's sealed Lv3 and damage apply against the guard")
+    local target = session:GetLivingUnits("ENEMY")[1]:GetComponent("script.BattleUnit")
+    local hp = target.Hp
     check(session._T.skillCaster:TryCastSkillForUser("alice", 1).accepted, "human casts own slot 1 against guard")
+    session:StepSimulation(1)
+    check(target.Hp == hp - 39, "the guard actually takes the level-scaled damage")
     check(session._T.skillCaster:TryCastSkillForUser("alice", 2).reason == "NO_SKILL", "human unequipped slot refused against guard")
     check(session._T.skillCaster:Snapshot(session:ParticipantSide("guard:gushan")).definition == "", "guard profile has empty SkillBarDefinition")
     for s = 1, 4 do
@@ -627,7 +641,7 @@ do
     _MatchFlow:PlayerFlow("alice").timers.guard.id.fn()
     -- Reopen the same sealed guard pairing from its pre-upgrade envelope.
     local legacy = _HttpService:JSONDecode(hLegacy.transfers.PA)
-    legacy.transfer.skillLoadout = nil
+    legacy.transfer.skillLoadout, legacy.transfer.skillLevels = nil, nil
     hLegacy.transfers.PA = _HttpService:JSONEncode(legacy)
     local reopened = _FormationHandoff:Read("PA")
     check(reopened and reopened.id == legacyPhase.handoff.id and not _FormationHandoff:SkillLoadout(reopened.id),
@@ -640,8 +654,10 @@ do
         homeTicket = legacyPhase.handoff.id, awayTicket = "",
         homeTown = "zuoying", awayTown = "gushan", guard = true,
     }, nil)
-    local decodedL = _SkillWireCodec:Decode(sessL._T.skillCaster:Snapshot(sessL:ParticipantSide("PA")).definition, "", "")
+    local legacyBar = casterL:Snapshot("PLAYER")
+    local decodedL = _SkillWireCodec:Decode(legacyBar.definition, legacyBar.details, legacyBar.state)
     check(decodedL[1] ~= nil and decodedL[2] ~= nil and decodedL[3] ~= nil and decodedL[4] ~= nil, "legacy human ticket in guard war uses catalog defaults")
+    check(decodedL[1].detail.level == 1 and decodedL[1].detail.damage == 20, "legacy level field missing means Lv1 base damage")
     check(sessL._T.skillCaster:Snapshot(sessL:ParticipantSide("guard:gushan")).definition == "", "guard in legacy human war STILL has no player skills")
     check(casterL:CastForParticipant({ profile = "guard:gushan", side = "ENEMY" }, 1, nil).reason == "NO_SKILL", "guard cannot cast defaults even when human is legacy")
 end
@@ -651,6 +667,7 @@ do
     local h = newWarHarness()
     h.skillSaves.PA = _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "", "" })
     h.skillSaves.PB = _PlayerSkillLoadout:EncodeLoadout({ "skill_point_stun", "", "", "" })
+    h.economy = { PB = _HttpService:JSONEncode({ schema = 1, mesos = 0, settled = {}, skillLevels = { skill_point_stun = 4 } }) }
 
     h.localUser = "alice"
     _FactionWarAttack:RequestSelect(); _FactionWarMapUI:Pick("gushan"); _FactionWarMapUI:ConfirmAttack()
@@ -671,6 +688,7 @@ do
         absent = "away", absentProfile = "PB",
         pairing = phaseA.handoff.data.match,
     }
+    h.economy.PB = _HttpService:JSONEncode({ schema = 1, mesos = 0, settled = {}, skillLevels = { skill_point_stun = 9 } })
     coord:HoldForAbsent(session, admission, { h.users.alice }, true)
     check(session.Phase == "BATTLE", "absent-opponent war starts after timeout")
     -- While Bob is outside matchprobe: nobody can cast Bob's skills, and Alice casts only her own slot 1.
@@ -680,8 +698,10 @@ do
 
     -- Bob arrives LATE in matchprobe: must receive his sealed ticket loadout (slot 1 skill_point_stun only, NOT defaults!).
     h.users.bob.CurrentMapName, h.users.bob.CurrentMap = "matchprobe", map
-    local bobBars = _SkillWireCodec:Decode(session._T.skillCaster:Snapshot(session:ParticipantSide("PB")).definition, "", "")
+    local bobBar = caster:Snapshot("ENEMY")
+    local bobBars = _SkillWireCodec:Decode(bobBar.definition, bobBar.details, bobBar.state)
     check(bobBars[1] ~= nil and bobBars[2] == nil and bobBars[3] == nil and bobBars[4] == nil, "late-arriving Bob sees ONLY his locked slot 1, not default 4 skills")
+    check(bobBars[1].detail.level == 4 and bobBars[1].detail.damage == 15, "absent copy keeps the sealed level at late arrival, not the upgraded save")
     check(session._T.skillCaster:TryCastSkillForUser("bob", 2).reason == "NO_SKILL", "late-arriving Bob cannot cast unequipped slot 2")
     check(session._T.skillCaster:TryCastSkillForUser("bob", 1, { x = -7, y = 0 }).accepted, "late-arriving Bob casts his locked slot 1")
 end

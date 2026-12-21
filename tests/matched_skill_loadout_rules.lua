@@ -133,7 +133,9 @@ local function newHarness()
     _FormationStorage = documentFixture {
         Read = function(_, profile, key, complete)
             if key == _PlayerEconomyStorage.StorageKey then
-                complete(1000002, key, nil)
+                local raw = h.economy and h.economy[profile]
+                local code = h.economyError or (raw and 0 or 1000002)
+                complete(code, key, code == 0 and raw or nil)
             elseif key == skillStorageKey then
                 local raw = h.skillSaves[profile]
                 local code = h.readSkillError ~= 0 and h.readSkillError or (raw and 0 or 1000002)
@@ -143,6 +145,12 @@ local function newHarness()
                 complete(raw and 0 or 1000002, key, raw)
             end
         end,
+        BeginExclusive = function(_, owner, key, complete)
+            assert(key == _PlayerEconomyStorage.StorageKey)
+            if h.economyLocked then complete(_DocumentCodes.BusyStatus, nil)
+            else complete(_DocumentCodes.OkStatus, { profile = owner, key = key }) end
+        end,
+        EndExclusive = function() end,
         Swap = function(_, profile, key, expected, raw, complete)
             h.pendingSkillWrite = function()
                 local code = h.writeSkillError
@@ -361,6 +369,45 @@ do
         == ",skill_field_damage,skill_point_knockback,skill_point_damage", "only the late-confirmed save is frozen into the new ticket")
 end
 
+-- #166: queue confirmation and the same queue-time skill levels through renewal and requeue.
+do
+    local h = newHarness()
+    h.economy = { PA = _HttpService:JSONEncode({ schema = 1, mesos = 0, settled = {},
+        skillLevels = { skill_field_damage = 3, skill_point_damage = 4, unlisted = 9 } }) }
+    h.economyLocked = true
+    _MatchFlow:QueueForUser("alice")
+    check(_MatchFlow:StateForUser("alice") == "IDLE" and h.notifications[#h.notifications].snapshot.reasonCode == "SKILL_LEVELS_PENDING",
+        "an unresolved economy write refuses queue registration")
+    h.economyLocked, h.economyError = false, 1000004
+    _MatchFlow:QueueForUser("alice")
+    check(_MatchFlow:StateForUser("alice") == "IDLE" and h.notifications[#h.notifications].snapshot.reasonCode == "SKILL_LEVELS_READ_FAILED",
+        "unavailable economy refuses queue instead of freezing Lv1")
+    h.economyError = nil
+    _MatchFlow:QueueForUser("alice")
+    local phase = _MatchFlow:PlayerFlow("alice").phase
+    local id = assert(phase.handoff.id)
+    local levels = _FormationHandoff:SkillSnapshot(id).levels
+    check(levels.skill_field_damage == 3 and levels.skill_point_damage == 4 and levels.unlisted == nil,
+        "ticket contains confirmed levels for equipped skills only")
+    local older = _HttpService:JSONDecode(h.transfers.PA).transfer
+    older.skillLevels.skill_field_damage = nil
+    check(_FormationHandoff:DecodeTransfer(older, _FormationService:GetCatalog()) == nil,
+        "present but incomplete level fields are not interpreted as legacy")
+    older.skillLevels = nil
+    local legacy = _FormationHandoff:DecodeTransfer(older, _FormationService:GetCatalog())
+    check(legacy.skillLoadout[1] == "skill_field_damage" and legacy.skillLevels == nil,
+        "previous ticket format keeps its slots with no level map")
+    levels.skill_field_damage = 9
+    h.economy.PA = _HttpService:JSONEncode({ schema = 1, mesos = 0, settled = {}, skillLevels = { skill_field_damage = 5 } })
+    _MatchFlow:ResumeRenew("alice", phase, phase.handoff.data.requestId)
+    local renewed = _FormationHandoff:SkillSnapshot(id).levels
+    check(renewed.skill_field_damage == 3, "renewal and consumer mutation do not change the frozen ticket")
+    _MatchFlow:CancelForUser("alice")
+    _MatchFlow:QueueForUser("alice")
+    local requeued = _FormationHandoff:SkillSnapshot(_MatchFlow:TicketIdForUser("alice")).levels
+    check(requeued.skill_field_damage == 5, "cancel then requeue uses the new confirmed level")
+end
+
 -- Slice 2: MatchFlow + FormationHandoff lock loadout at queue start, preserve across renew/seal, update on cancel+requeue, allow explicit all-empty & legacy tickets.
 do
     local h = newHarness()
@@ -404,7 +451,7 @@ do
     _MatchFlow:QueueForUser("alice")
     local legacyTicketId = _MatchFlow:TicketIdForUser("alice")
     local legacy = _HttpService:JSONDecode(hLegacy.transfers.PA)
-    legacy.transfer.skillLoadout = nil
+    legacy.transfer.skillLoadout, legacy.transfer.skillLevels = nil, nil
     local legacyTransfer = _HttpService:JSONEncode(legacy)
 
     local hUpgrade = newHarness()

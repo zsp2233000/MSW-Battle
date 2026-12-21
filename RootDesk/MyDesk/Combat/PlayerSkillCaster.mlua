@@ -8,12 +8,7 @@ script PlayerSkillCaster extends Component
     property number ResyncTolerance = 0.1
 
     property string PlayerSkillDataSetName = "SkillData"
-    @Sync property string HomeSkillBarDefinition = ""
-    @Sync property string HomeSkillBarDetails = ""
-    @Sync property string AwaySkillBarDefinition = ""
-    @Sync property string AwaySkillBarDetails = ""
-    @Sync property string HomeSkillState = ""
-    @Sync property string AwaySkillState = ""
+    property number BarRequestSeconds = 1
 
     @ExecSpace("ServerOnly")
     method string Prepare(any session, any monsters)
@@ -30,8 +25,8 @@ script PlayerSkillCaster extends Component
         self._T.session = session
         self._T.loadouts = {}
         self._T.sides = {}
-        self.HomeSkillBarDefinition, self.HomeSkillBarDetails = "", ""
-        self.AwaySkillBarDefinition, self.AwaySkillBarDetails = "", ""
+        self._T.bars = {}
+        self._T.subscribers = {}
         self:Reset()
         return ""
     end
@@ -44,7 +39,11 @@ script PlayerSkillCaster extends Component
         self._T.syncElapsed = 0
         self._T.players = {}
         self._T.pending = {}
-        self.HomeSkillState, self.AwaySkillState = "", ""
+        for profile, bar in pairs(self._T.bars or {}) do
+            bar.state = ""
+            local userId = self._T.subscribers ~= nil and self._T.subscribers[profile] or nil
+            if userId ~= nil then self:SendBar(userId, false) end
+        end
         log("[VRF][PlayerSkill] RESET")
     end
 
@@ -84,7 +83,13 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("ServerOnly")
     method boolean BindSide(string side, string profile, any slots)
-        -- Freeze defaults at admission. A deliberately empty bar (including guards) stays empty.
+        -- Test rounds (and legacy diagnostics) keep the selected slots but always use Lv1.
+        return self:BindSealedSide(side, profile, slots, nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean BindSealedSide(string side, string profile, any slots, any levels)
+        -- Bind the frozen levels to private copies so neither side changes the shared catalog.
         local session, catalog = self._T.session, self._T.catalog
         if not isvalid(session) or not isvalid(catalog) or not profile or profile == "" then return false end
         if side ~= "PLAYER" and side ~= "ENEMY" then return false end
@@ -96,23 +101,27 @@ script PlayerSkillCaster extends Component
         for _, bound in pairs(self._T.sides) do
             if bound == side then return false end
         end
-        local normalized = {}
+        local boundSkills, rules = {}, _PlayerEconomyRules
         for slot = 1, catalog.MaxSlot do
-            if slots == nil then
-                local default = catalog:GetSkillBySlot(slot)
-                normalized[slot] = default ~= nil and default.SkillId or ""
-            else
-                normalized[slot] = type(slots[slot]) == "string" and slots[slot] or ""
+            local base = nil
+            if slots == nil then base = catalog:GetSkillBySlot(slot)
+            elseif type(slots[slot]) == "string" and slots[slot] ~= "" then base = catalog:GetSkill(slots[slot]) end
+            if base ~= nil then
+                local level = (levels ~= nil and levels[base.SkillId]) or rules.MinSkillLevel
+                if not rules:IsValidSkillLevel(level) then return false end
+                local skill = {}
+                for key, value in pairs(base) do skill[key] = value end
+                skill.Level = level
+                skill.Damage = rules:SkillDamage(base, level)
+                boundSkills[slot] = skill
             end
         end
-        self._T.loadouts[profile] = normalized
+        self._T.loadouts[profile] = boundSkills
         self._T.sides[profile] = side
         local bar = self:EncodeBarForProfile(profile)
-        if side == "PLAYER" then
-            self.HomeSkillBarDefinition, self.HomeSkillBarDetails = bar.definition, bar.details
-        else
-            self.AwaySkillBarDefinition, self.AwaySkillBarDetails = bar.definition, bar.details
-        end
+        bar.state = ""
+        self._T.bars = self._T.bars or {}
+        self._T.bars[profile] = bar
         log("[VRF][PlayerSkill] LOADOUT side=" .. side .. " profile=" .. profile .. " empty=" .. tostring(bar.definition == ""))
         return true
     end
@@ -122,8 +131,7 @@ script PlayerSkillCaster extends Component
         local catalog = self._T.catalog
         if not isvalid(catalog) or type(slot) ~= "number" or slot < 1 or slot > catalog.MaxSlot or slot % 1 ~= 0 then return nil end
         local slots = self._T.loadouts[profile]
-        if slots == nil or slots[slot] == "" then return nil end
-        return catalog:GetSkill(slots[slot])
+        return slots ~= nil and slots[slot] or nil
     end
 
     method any GetStatus(string profile, integer slot)
@@ -165,7 +173,7 @@ script PlayerSkillCaster extends Component
                 end
                 table.insert(rows, { slot = slot, name = skill.DisplayName, icon = skill.IconRUID, maxUses = skill.UsesPerMatch,
                     castable = self:IsCastable(skill), aims = skill.TargetType == "POINT", radius = skill.Radius,
-                    detail = { damage = skill.Damage, cooldown = skill.CooldownSeconds,
+                    detail = { level = skill.Level, damage = skill.Damage, cooldown = skill.CooldownSeconds,
                         controlType = skill.ControlType, primary = primary, secondary = secondary } })
             end
         end
@@ -177,28 +185,60 @@ script PlayerSkillCaster extends Component
     @ExecSpace("ClientOnly")
     method any InputSnapshot(string side)
         -- Return a participant's bar with its request identity and local field projection.
-        if not isvalid(self.Entity) then return nil end
-        local snapshot = self:Snapshot(side)
-        if snapshot == nil then return nil end
+        if not isvalid(self.Entity) or (side ~= "PLAYER" and side ~= "ENEMY") then return nil end
         local key = self:SkillRequestKey()
         if key == "" then return nil end
+        local now = _UtilLogic.ElapsedSeconds
+        if self._T.requestedKey ~= key or now >= (self._T.nextBarRequest or 0) then
+            self._T.requestedKey, self._T.nextBarRequest = key, now + self.BarRequestSeconds
+            self:RequestSkillBar(key)
+        end
+        local bar = self._T.privateBar
+        if bar == nil or bar.key ~= key or bar.side ~= side then return nil end
         ---@type BattleView
         local view = self.Entity:GetComponent("script.BattleView")
         local sign = isvalid(view) and view:GetViewerSign() or 1
-        snapshot.caster = self
-        snapshot.matchKey = key
-        snapshot.toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end
-        return snapshot
+        return { definition = bar.definition, details = bar.details, state = bar.state,
+            caster = self, matchKey = key, toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end }
     end
 
+    @ExecSpace("ServerOnly")
     method any Snapshot(string side)
-        -- Expose only the requested side's replicated bar.
-        if side == "PLAYER" then
-            return { definition = self.HomeSkillBarDefinition, details = self.HomeSkillBarDetails, state = self.HomeSkillState }
-        elseif side == "ENEMY" then
-            return { definition = self.AwaySkillBarDefinition, details = self.AwaySkillBarDetails, state = self.AwaySkillState }
+        -- Server diagnostics only: never place either bar in shared replicated properties.
+        for profile, bound in pairs(self._T.sides or {}) do
+            if bound == side then
+                local bar = self._T.bars[profile]
+                return { definition = bar.definition, details = bar.details, state = bar.state }
+            end
         end
+        if side == "PLAYER" or side == "ENEMY" then return { definition = "", details = "", state = "" } end
         return nil
+    end
+
+    @ExecSpace("Server")
+    method void RequestSkillBar(string matchKey)
+        if matchKey ~= "" and matchKey == self:SkillRequestKey() then self:SendBar(senderUserId, true) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SendBar(string userId, boolean subscribe)
+        local session = self._T.session
+        if not isvalid(session) then return end
+        local participant = session:SkillSideForUser(userId)
+        if participant == nil or self._T.sides[participant.profile] ~= participant.side then return end
+        local bar = self._T.bars[participant.profile]
+        if bar == nil then return end
+        if subscribe then
+            self._T.subscribers = self._T.subscribers or {}
+            self._T.subscribers[participant.profile] = userId
+        end
+        self:ReceiveSkillBar(self:SkillRequestKey(), participant.side, bar.definition, bar.details, bar.state, userId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveSkillBar(string key, string side, string definition, string details, string state)
+        if key == "" or key ~= self:SkillRequestKey() then return end
+        self._T.privateBar = { key = key, side = side, definition = definition, details = details, state = state }
     end
 
     method string SkillRequestKey()
@@ -303,8 +343,9 @@ script PlayerSkillCaster extends Component
         local snapshot = self:CaptureSlotState(profile)
         local text = _SkillWireCodec:EncodeState(snapshot)
         player.published = snapshot
-        local side = self._T.sides[profile]
-        if side == "PLAYER" then self.HomeSkillState = text elseif side == "ENEMY" then self.AwaySkillState = text end
+        self._T.bars[profile].state = text
+        local userId = self._T.subscribers ~= nil and self._T.subscribers[profile] or nil
+        if userId ~= nil then self:SendBar(userId, false) end
         log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
     end
 

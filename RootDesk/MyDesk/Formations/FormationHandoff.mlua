@@ -401,8 +401,14 @@ script FormationHandoff extends Logic
             if seal.failure ~= nil then return seal end
             local levels = self:ReadLevelSnapshot(ticket, record)
             if levels == nil then return { failure = "MONSTER_LEVELS_READ_FAILED" } end
+            local progress = _PlayerEconomyStorage:ReadForMatch(ticket.profile, _FormationService.SaveTimeoutSeconds, valid)
             if not seal.current() then return { failure = "SKILL_LOADOUT_PENDING" } end
-            return { bytes = seal.bytes, levels = levels }
+            if progress.failure ~= nil then return progress end
+            local skillLevels = {}
+            for _, id in ipairs(_PlayerSkillLoadout:DecodeSeal(seal.bytes).slots) do
+                if id ~= "" then skillLevels[id] = progress.levels[id] or _PlayerEconomyRules.MinSkillLevel end
+            end
+            return { bytes = seal.bytes, levels = levels, skillLevels = next(skillLevels) ~= nil and skillLevels or nil }
         end)
         if snapshot == nil or not valid() then return false end
         if snapshot.failure ~= nil then
@@ -412,13 +418,14 @@ script FormationHandoff extends Logic
         end
         local levels = snapshot.levels
         transfer.skillLoadout = snapshot.bytes
+        transfer.skillLevels = snapshot.skillLevels
         transfer.levels = {}
         for _, unit in ipairs(formation.units) do
             local progress = levels[unit.monsterId]
             transfer.levels[unit.monsterId] = progress ~= nil and progress.level or _MonsterProgression.DefaultLevel
         end
         if not self:CommitReservation(forUserId, ticket, record, formation, transfer, request) then return false end
-        log("[VRF][Handoff] reserved fixed roster, levels and skill loadout=" .. tostring(transfer.skillLoadout ~= nil))
+        log("[VRF][Handoff] reserved fixed roster and skill loadout with sealed skill levels")
         return true
     end
 
@@ -529,6 +536,7 @@ script FormationHandoff extends Logic
         latest.fixed = record.transfer.fixed
         latest.levels = record.transfer.levels
         latest.skillLoadout = record.transfer.skillLoadout
+        latest.skillLevels = record.transfer.skillLevels
         record.transfer = latest
         record.sealed = true
         self:Retain(record, ticket.id)
@@ -657,17 +665,17 @@ script FormationHandoff extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method any CopySkillLoadout(any slots)
-        -- Clone a detached four-slot loadout array so callers cannot mutate cached authority state.
-        if type(slots) ~= "table" then return nil end
-        return { slots[1], slots[2], slots[3], slots[4] }
+    method any SkillSnapshot(string ticketId)
+        -- Decode a detached loadout and levels from cached authority.
+        local decoded = self:DecodeTicket(ticketId)
+        if decoded == nil then return nil end
+        return { loadout = decoded.skillLoadout, levels = decoded.skillLevels }
     end
 
     @ExecSpace("ServerOnly")
     method any SkillLoadout(string ticketId)
-        -- Return a detached four-slot loadout (or nil for pre-upgrade legacy tickets) from cached authority.
-        local decoded = self:DecodeTicket(ticketId)
-        return self:CopySkillLoadout(decoded ~= nil and decoded.skillLoadout or nil)
+        local snapshot = self:SkillSnapshot(ticketId)
+        return snapshot ~= nil and snapshot.loadout or nil
     end
 
     @ExecSpace("ServerOnly")
@@ -678,7 +686,7 @@ script FormationHandoff extends Logic
         if self._T.ended or catalog == nil or type(matched) ~= "table" or type(matched.key) ~= "string" then complete(nil, nil) return end
         _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
             if self._T.ended then return end
-            local units, skillLoadout, reason = nil, nil, "READ_FAILED"
+            local units, skillLoadout, skillLevels, reason = nil, nil, nil, "READ_FAILED"
             if status == _DocumentCodes.OkStatus and raw ~= nil then
                 local ok, data = pcall(function() return _HttpService:JSONDecode(raw) end)
                 if not ok or not self:ValidEnvelope(data, profile) or type(data.transfer) ~= "table" then
@@ -688,12 +696,13 @@ script FormationHandoff extends Logic
                 else
                     local decoded = self:DecodeTransfer(data.transfer, catalog)
                     units = decoded ~= nil and decoded.units or nil
-                    skillLoadout = decoded ~= nil and decoded.skillLoadout ~= nil and self:CopySkillLoadout(decoded.skillLoadout) or nil
+                    skillLoadout = decoded ~= nil and decoded.skillLoadout or nil
+                    skillLevels = decoded ~= nil and decoded.skillLevels or nil
                     reason = units ~= nil and "OK" or "INVALID_ROSTER"
                 end
             end
             log("[VRF][Handoff] absent roster profile=" .. profile .. " result=" .. reason .. " units=" .. tostring(units ~= nil and #units or 0) .. " loadout=" .. tostring(skillLoadout ~= nil))
-            complete(units, skillLoadout)
+            complete(units, skillLoadout, skillLevels)
         end)
     end
 
@@ -787,7 +796,21 @@ script FormationHandoff extends Logic
         end
         local seal = _PlayerSkillLoadout:DecodeSeal(transfer.skillLoadout)
         if not seal.valid then return nil end
-        return { document = doc, units = fixed, skillLoadout = seal.slots }
+        local skillLevels = nil
+        if transfer.skillLevels ~= nil then
+            -- Missing entire field is legacy Lv1; a present field must cover exactly the sealed skills.
+            if type(transfer.skillLevels) ~= "table" or seal.slots == nil then return nil end
+            skillLevels = {}
+            for _, id in ipairs(seal.slots) do
+                if id ~= "" then
+                    local level = transfer.skillLevels[id]
+                    if not _PlayerEconomyRules:IsValidSkillLevel(level) then return nil end
+                    skillLevels[id] = level
+                end
+            end
+            for id in pairs(transfer.skillLevels) do if skillLevels[id] == nil then return nil end end
+        end
+        return { document = doc, units = fixed, skillLoadout = seal.slots, skillLevels = skillLevels }
     end
 
     @ExecSpace("ServerOnly")

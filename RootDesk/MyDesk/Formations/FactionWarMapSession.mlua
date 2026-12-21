@@ -252,7 +252,7 @@ script FactionWarMapSession extends Logic
             if dropped ~= nil then self:SetNotice("REFUSED", dropped) end
             s.relists = s.relists + 1
             return "RELIST"
-        elseif result == "SKILL_LOADOUT_PENDING" or result == "SKILL_LOADOUT_READ_FAILED" then
+        elseif _PlayerSkillManagementState:Message(result) ~= "" then
             s.note = result
             return "RENDER"
         end
@@ -420,7 +420,7 @@ script FactionWarMapSession extends Logic
             status = "已在配對中，請先取消目前的配對"
         elseif skills.blocked then
             status = skills.message
-        elseif note == "SKILL_LOADOUT_PENDING" or note == "SKILL_LOADOUT_READ_FAILED" then
+        elseif note ~= nil and _PlayerSkillManagementState:Message(note) ~= "" then
             status = _PlayerSkillManagementState:Message(note)
         elseif note == "UNAVAILABLE" then
             status = "暫時無法配對，請再試一次"

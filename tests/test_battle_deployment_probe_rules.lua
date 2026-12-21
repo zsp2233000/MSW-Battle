@@ -278,6 +278,13 @@ local function makeHarness(options)
     end
 
     local caster = setmetatable({ _T = {}, Entity = mapEntity }, { __index = _PlayerSkillCaster })
+    function caster:InputSnapshot(side)
+        -- These UI probe tests drive the mock round from authored input; network delivery
+        -- is tested separately through the real caster in player_skill_rules.lua.
+        if side == "PLAYER" then
+            return { definition = self.HomeSkillBarDefinition, details = self.HomeSkillBarDetails, state = self.HomeSkillState }
+        end
+    end
     battleSession.Entity = mapEntity
     function battleSession:SkillSideForProfile(profile)
         return profile == roomComp.OwnerProfile and "PLAYER" or ""

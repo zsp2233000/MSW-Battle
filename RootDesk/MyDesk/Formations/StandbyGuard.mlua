@@ -16,6 +16,7 @@ script StandbyGuard extends Logic
     property string MatchBusyBlock = "MATCH_BUSY"
     property string FormationBusyBlock = "FORMATION_BUSY"
     property string SkillBusyBlock = "SKILL_BUSY"
+    property string SkillLevelsPending = "SKILL_LEVELS_PENDING"
     property string NotGMBlock = "NOT_GM"
     property string InEditorBlock = "IN_EDITOR"
     property string InvalidMapBlock = "INVALID_MAP"
@@ -36,7 +37,13 @@ script StandbyGuard extends Logic
     @ExecSpace("ServerOnly")
     method string TravelBlock(string userId, string action, any lease)
         -- Queue admission also checks travel, but must still be able to recover an existing ticket.
-        if self._T.leases[userId] ~= lease then return self.BusyBlock end
+        local held = self._T.leases[userId]
+        if held ~= lease then
+            if held ~= nil and held.action == "UPGRADE" and (action == self.QueueAction or action == self.AttackAction) then
+                return self.SkillLevelsPending
+            end
+            return self.BusyBlock
+        end
         if _FactionWarAttack:IsResolving(userId) then return self.WarBusyBlock end
         if action ~= self.EntryAction and _FactionWar:TravelPending(userId) then return self.WarBusyBlock end
         if _FactionWarLanding:IsJudging(userId) then return self.LandingBusyBlock end
@@ -60,6 +67,7 @@ script StandbyGuard extends Logic
     method boolean ReserveUpgrade(string userId, table lease)
         -- Queue admission and travel both consult TravelBlock while the CAS is pending.
         if self:HasLease(userId) or self:BlockedBy(userId, "UPGRADE", nil) ~= "" then return false end
+        lease.action = "UPGRADE"
         self._T.leases[userId] = lease
         return true
     end

@@ -33,6 +33,8 @@ local function fixture()
         ExportConfirmed = function() return { coordinateSchema = 2, confirmedRaw = "", saved = "{}", editSlot = 1 } end,
         ImportConfirmed = function() return true end }
     _PlayerSkillLoadout = { IsBusyForUser = function() return false end, SealEntry = function() return { bytes = ",,,", current = function() return true end } end }
+    function _PlayerSkillLoadout:DecodeSeal() return { valid = true, slots = { "", "", "", "" } } end
+    _PlayerEconomyStorage = { ReadForMatch = function() return { levels = {} } end }
     _MonsterLevelStorage = { Read = function(_, _, complete) complete("OK", { monsters = { tank = { level = 3 } } }) end }
     _FormationStorage = documentFixture { Read = function(_, profile, key, complete) complete(0, key, h.raw[profile]) end,
         Write = function(_, profile, _, expected, nextRaw, complete)

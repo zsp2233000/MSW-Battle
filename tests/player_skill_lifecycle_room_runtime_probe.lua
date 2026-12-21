@@ -49,11 +49,15 @@ local function run()
     assert(await(function() return battle.Phase == "WAITING" or battle:IsBattleActive() end, 10), "match initialized before the first input")
     if DELAYED then
         -- Select the test catalog before the first cast, never replace the formal row or write pending hits.
-        assert(battle.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillState == "" and battle.Entity:GetComponent("script.PlayerSkillCaster").AwaySkillState == "", "do not reload after a cast")
+        assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("PLAYER").state == "" and battle.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("ENEMY").state == "", "do not reload after a cast")
         battle.Entity:GetComponent("script.PlayerSkillCaster").PlayerSkillDataSetName = "PlayerSkillLifecycleTestData"
         assert(battle.Phase == "WAITING", "choose delayed dataset before battle")
         local caster = map:GetComponent("script.PlayerSkillCaster")
-        local home, away = caster._T.loadouts[battle.HomeProfile], caster._T.loadouts[battle.AwayProfile]
+        local home, away = {}, {}
+        for slot = 1, 4 do
+            local a, b = caster:ResolveSkill(battle.HomeProfile, slot), caster:ResolveSkill(battle.AwayProfile, slot)
+            home[slot], away[slot] = a and a.SkillId or "", b and b.SkillId or ""
+        end
         assert(battle:LoadPlayerSkills(), "load the delayed skill dataset")
         assert(caster:BindSide("PLAYER", battle.HomeProfile, home))
         assert(caster:BindSide("ENEMY", battle.AwayProfile, away))

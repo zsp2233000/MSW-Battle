@@ -35,7 +35,7 @@ if STEP == "STATE" then
     log("[VRF][E2E137] STATE phase=" .. session.Phase .. " units " .. table.concat(parts, " "))
     local caster = session._T.skillCaster
     if caster ~= nil then
-        log("[VRF][E2E137] STATE home=" .. session.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillState:gsub("\n", ";") .. " away=" .. session.Entity:GetComponent("script.PlayerSkillCaster").AwaySkillState:gsub("\n", ";") .. " pending=" .. tostring(caster:GetPendingCount()))
+        log("[VRF][E2E137] STATE home=" .. session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("PLAYER").state:gsub("\n", ";") .. " away=" .. session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("ENEMY").state:gsub("\n", ";") .. " pending=" .. tostring(caster:GetPendingCount()))
     end
     return
 end
@@ -85,5 +85,5 @@ check(session:LoadPlayerSkills()
         and session._T.skillCaster:BindSide("ENEMY", session.AwayProfile, nil) == true, "the skills load: " .. tostring(session.ConfigurationError))
 check(session:TryStartBattle() == true, "the battle starts")
 session:EndManualSimulation()
-log("[VRF][E2E137] SETUP side=" .. SIDE .. " profile=" .. profile .. " phase=" .. session.Phase .. " bar=" .. string.gsub(session.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillBarDefinition, "\n", ";"))
+log("[VRF][E2E137] SETUP side=" .. SIDE .. " profile=" .. profile .. " phase=" .. session.Phase .. " bar=" .. string.gsub(session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("PLAYER").definition, "\n", ";"))
 if failures == 0 then log("[VRF][E2E137] SETUP PASS") else log_error("[VRF][E2E137] SETUP FAIL failures=" .. tostring(failures)) end

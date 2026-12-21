@@ -1,5 +1,12 @@
 # Battle verification
 
+## 配對封存技能等級與測試戰場 Lv1（#166）
+
+- **離線**：以 `node tests/<name>_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -` 跑 `player_economy`、`matched_skill_loadout`、`faction_war_skill_loadout`、`player_skill`、`player_skill_session`。涵蓋共享寫入鎖、讀取失敗、續約、取消後重排、舊票券、缺席複製、真人／守衛與本局 Tooltip；比對全場／選點傷害和原本的半徑、冷卻、次數、控場。舊票券若整個等級欄位不存在，沿用 Lv1；有等級欄位但不完整的票券拒絕解析。
+- **Maker Play**：從大廳起始，用 [`matched_skill_levels_runtime_probe.lua`](matched_skill_levels_runtime_probe.lua) 的 `step`，依檔頭指定的執行空間發送。`HOLD_PEER=true` 先讓真人對手缺席，確認正式戰鬥已開始後執行 `releasePeer`、`peerCast`；用 `try_reconnect` 之後再執行 `hover` 可檢查重連後的自己的 Tooltip。最後執行 `cleanup`，再停止 Maker Play。經濟、配置、編隊、怪物等級使用隔離鍵；正式交接鍵會先備份，測後還原。不要讓正式配對探針跑到結算。
+- **Maker 結果**：真人票券不同技能等級，現場施放天怒 `Lv.3／24`；缺席方晚到後施放高空箭 `Lv.7／16`；重連仍顯示自己的 `Lv.3／24`。舊票券解碼保留原配置。守衛戰實測保留玩家 `Lv.8／34` 且守衛沒有技能列；戰鬥已先結束，因此守衛命中傷害由離線規則測驗。測試戰場首次和重打都實際造成 20 傷害，Tooltip 顯示 `Lv.1`。
+- **驗收邊界**：Tooltip 由實際收到的客戶端資料渲染，探針呼叫 hover handler（不驗滑鼠命中）。Maker 的本機配對不能替代發布後跨 WorldInstance 的交接、共享鎖與重連驗收。
+
 ## 技能管理：目前技能等級與實際傷害（#165）
 
 - **離線驗證**：`node --test tests/town_skill_loadout_contract.test.cjs` 檢查共享畫面、入口層級、列表無升級控制，以及重載按鈕。以下兩項驗證等級傷害、下架移出配置、連續取代已占用鍵位、自動儲存與讀取失敗後重試：

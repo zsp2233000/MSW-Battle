@@ -118,6 +118,29 @@ local st, doc, raw = readDoc("p1")
 check(st == _DocumentCodes.OkStatus and doc.mesos == 0 and raw == "", "new account Read returns OK default 0")
 check(readRaw(backend, "p1") == nil, "new account Read does not write to storage")
 
+-- #166: the real shared storage guard excludes unconfirmed writes, even if old bytes are readable.
+do
+    local guarded = resetBackend()
+    seedRaw(guarded, "buyer", storage:Encode({ schema = 1, mesos = 100, skillLevels = {}, settled = {} }))
+    local nextRaw = storage:Encode({ schema = 1, mesos = 50, skillLevels = { fire = 2 }, settled = {} })
+    local lease
+    _FormationStorage:BeginExclusive("buyer", storage.StorageKey, function(status, guard)
+        assert(status == "OK")
+        lease = guard
+    end)
+    _FormationStorage:KeepUncertain(lease, nextRaw, false)
+    local function snapshot() return storage:ReadForMatch("buyer", 2, function() return true end) end
+    check(snapshot().failure == "SKILL_LEVELS_PENDING", "still-readable old bytes cannot admit a queue while the CAS is uncertain")
+    seedRaw(guarded, "buyer", nextRaw)
+    check(snapshot().failure == "SKILL_LEVELS_PENDING", "first retry observes late bytes but does not admit through a held guard")
+    check(snapshot().levels.fire == 2, "confirmed late write releases the shared guard and fresh queue sees the upgraded level")
+    _StorageFaults:ConfigureMakerFaults(1, 0, 0)
+    _FormationStorage:UseBackend(_StorageFaults:Wrap(guarded))
+    check(snapshot().failure == "SKILL_LEVELS_READ_FAILED", "transport read failure refuses the queue")
+    check(snapshot().levels.fire == 2, "failed read releases the shared guard")
+    backend = resetBackend()
+end
+
 -- 3. Reward calculations: human=10, guard=5, invalid counts rejected.
 local humanReward = rules:CalculateMatchReward({ m1 = 2, m2 = 1 }, false)
 check(humanReward ~= nil and humanReward.kills == 3 and humanReward.mesos == 30, "human opponent awards 10 mesos per enemy kill")

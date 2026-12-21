@@ -61,7 +61,7 @@ local ok, detail = pcall(function()
     local function slot(slot)
         local profile = player.PlayerComponent.ProfileCode
         local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
-        local side = assert(caster:Snapshot(battle:SkillSideForProfile(profile)), 'owner skill snapshot')
+        local side = assert(caster:InputSnapshot(battle:SkillSideForProfile(profile)), 'owner skill snapshot')
         local snapshot = _SkillWireCodec:Decode(side.definition, side.details, side.state)
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
@@ -114,7 +114,7 @@ local ok, detail = pcall(function()
     deploy.clickStart(ctx)
     started(first + 1)
     wait(18.4) -- past the previous accepted cast's deadline, despite starting again right away
-    assert(slot(2).count == '2' and battle.Entity:GetComponent("script.PlayerSkillCaster").HomeSkillState == '', 'no previous skill state or spend')
+    assert(slot(2).count == '2' and battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot("PLAYER").state == '', 'no previous skill state or spend')
     log('[VRF][TestBattleRoundsProbe] PAST_STOP_DEADLINE')
 
     await('opening for cast just before a natural result', function()

@@ -138,13 +138,12 @@ script FactionWarAttack extends Logic
             return
         end
         local function refuse(reason)
-            log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=" .. (reason == _StandbyGuard.SkillBusyBlock and "SKILL_LOADOUT_PENDING" or "ENGAGED") .. " guard=" .. reason)
-            if reason == _StandbyGuard.SkillBusyBlock then
-                _MatchFlow:Report(userId, { code = "SKILL_LOADOUT_PENDING" })
-                self:ReceiveAttackResult("SKILL_LOADOUT_PENDING", userId)
-            else
-                self:ReceiveAttackResult("ENGAGED", userId)
-            end
+            local code = "ENGAGED"
+            if reason == _StandbyGuard.SkillBusyBlock then code = "SKILL_LOADOUT_PENDING"
+            elseif reason == "SKILL_LEVELS_PENDING" then code = reason end
+            log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=" .. code .. " guard=" .. reason)
+            if code ~= "ENGAGED" then _MatchFlow:Report(userId, { code = code }) end
+            self:ReceiveAttackResult(code, userId)
         end
         local blocked = _StandbyGuard:BlockedBy(userId, _StandbyGuard.AttackAction, nil)
         if blocked ~= "" then refuse(blocked) return end

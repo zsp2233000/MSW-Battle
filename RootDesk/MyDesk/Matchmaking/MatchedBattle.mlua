@@ -180,20 +180,21 @@ script MatchedBattle extends Component
         local awayUnits = admission.absent == "away" and absentUnits
             or (admission.guard and _FactionWarGuard:Roster(admission.awayTown) or _FormationHandoff:Roster(admission.awayTicket))
         local absent = self._T.absent
-        local absentLoadout = absent ~= nil and absent.profile == admission.absentProfile and absent.skillLoadout or nil
-        local homeLoadout, awayLoadout = nil, nil
-        if admission.absent == "home" then homeLoadout = absentLoadout
-        elseif admission.homeTicket ~= nil then homeLoadout = _FormationHandoff:SkillLoadout(admission.homeTicket) end
-        if admission.guard then awayLoadout = { "", "", "", "" }
-        elseif admission.absent == "away" then awayLoadout = absentLoadout
-        elseif admission.awayTicket ~= nil then awayLoadout = _FormationHandoff:SkillLoadout(admission.awayTicket) end
+        local absentSkills = absent ~= nil and absent.profile == admission.absentProfile and absent.skills or nil
+        local homeSkills, awaySkills = nil, nil
+        if admission.absent == "home" then homeSkills = absentSkills
+        elseif admission.homeTicket ~= nil then homeSkills = _FormationHandoff:SkillSnapshot(admission.homeTicket) end
+        if admission.guard then awaySkills = { loadout = { "", "", "", "" } }
+        elseif admission.absent == "away" then awaySkills = absentSkills
+        elseif admission.awayTicket ~= nil then awaySkills = _FormationHandoff:SkillSnapshot(admission.awayTicket) end
+        homeSkills, awaySkills = homeSkills or {}, awaySkills or {}
         local guardAway = _FactionWarGuard:IsGuardProfile(admission.away)
         local startedMatch = false
         if homeUnits ~= nil and awayUnits ~= nil and not _FactionWarGuard:IsGuardProfile(admission.home)
             and guardAway == (admission.guard == true) and (not guardAway or admission.absent == nil) then
             startedMatch = battle:InitializeMatchedBattle(admission.key,
-                { profile = admission.home, units = homeUnits, loadout = homeLoadout },
-                { profile = admission.away, units = awayUnits, loadout = awayLoadout })
+                { profile = admission.home, units = homeUnits, loadout = homeSkills.loadout, skillLevels = homeSkills.levels },
+                { profile = admission.away, units = awayUnits, loadout = awaySkills.loadout, skillLevels = awaySkills.levels })
         end
         self._T.started = startedMatch
         -- A war match carries the two towns it was queued for; a lobby match leaves them empty.
@@ -220,10 +221,10 @@ script MatchedBattle extends Component
         if slot == nil or slot.profile ~= admission.absentProfile then
             slot = { profile = admission.absentProfile, status = "LOADING" }
             self._T.absent = slot
-            _FormationHandoff:LoadAbsentRoster(slot.profile, admission.pairing, function(units, skillLoadout)
+            _FormationHandoff:LoadAbsentRoster(slot.profile, admission.pairing, function(units, skillLoadout, skillLevels)
                 if self._T.absent ~= slot then return end
                 slot.units = units
-                slot.skillLoadout = skillLoadout
+                slot.skills = { loadout = skillLoadout, levels = skillLevels }
                 slot.status = units ~= nil and "READY" or "FAILED"
             end)
         end

@@ -200,6 +200,8 @@ script PlayerSkillManagementState extends Logic
         if code == "SKILL_LOADOUT_PENDING" then return "技能配置尚未就緒，請稍後再試。" end
         if code == "SKILL_LOADOUT_UNCONFIRMED" then return "技能配置尚未確認，請在技能管理重新載入後再配對。" end
         if code == "SKILL_LOADOUT_READ_FAILED" then return "讀取技能配置失敗，請稍後重新配對。" end
+        if code == "SKILL_LEVELS_PENDING" then return "技能等級尚未確認，請稍後再配對。" end
+        if code == "SKILL_LEVELS_READ_FAILED" then return "讀取技能等級失敗，請稍後重新配對。" end
         return ""
     end
 

@@ -426,7 +426,8 @@ script PlayerSkillInput extends Logic
         end
         local detail = view.detail
         if isvalid(ui.tooltipTitle) then
-            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name
+            local level = detail ~= nil and ("　Lv." .. tostring(detail.level)) or ""
+            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name .. level
         end
         if isvalid(ui.tooltipMeta) then
             local scope = view.aims and ("指定範圍 (半徑 " .. string.format("%g", view.radius) .. ")") or "全場即時施放"

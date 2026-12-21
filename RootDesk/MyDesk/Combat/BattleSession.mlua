@@ -565,8 +565,8 @@ script BattleSession extends Component
         self._T.rebuilding = false
         if not replaced then return false end
         local caster = self._T.skillCaster
-        if not isvalid(caster) or not caster:BindSide("PLAYER", homeProfile, homeSide.loadout)
-            or not caster:BindSide("ENEMY", awayProfile, awaySide.loadout) then
+        if not isvalid(caster) or not caster:BindSealedSide("PLAYER", homeProfile, homeSide.loadout, homeSide.skillLevels)
+            or not caster:BindSealedSide("ENEMY", awayProfile, awaySide.loadout, awaySide.skillLevels) then
             self:FailConfiguration("matched skill loadout setup failed")
             return false
         end

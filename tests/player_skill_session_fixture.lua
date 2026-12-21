@@ -115,7 +115,30 @@ local function newMatch(options)
     }
     local session = instance(_BattleSession, map)
     map.components["script.BattleSession"] = session
-    if not options.legacy then map:AddComponent("script.PlayerSkillCaster") end
+    if not options.legacy then
+        map:AddComponent("script.PlayerSkillCaster")
+        local caster = map.components["script.PlayerSkillCaster"]
+        function caster:ReceiveSkillBar(key, side, definition, details, state, target)
+            local localUser = _UserService.LocalPlayer
+            if localUser ~= nil and localUser.PlayerComponent.UserId == target then
+                _PlayerSkillCaster.ReceiveSkillBar(self, key, side, definition, details, state)
+            end
+        end
+        function caster:RequestSkillBar(key)
+            local original = senderUserId
+            senderUserId = _UserService.LocalPlayer.PlayerComponent.UserId
+            _PlayerSkillCaster.RequestSkillBar(self, key)
+            senderUserId = original
+        end
+        function caster:InputSnapshot(side)
+            -- Switching the simulated local connection is equivalent to a fresh client cache.
+            if self._T.localUser ~= _UserService.LocalPlayer then
+                self._T.localUser = _UserService.LocalPlayer
+                self._T.privateBar, self._T.requestedKey = nil, nil
+            end
+            return _PlayerSkillCaster.InputSnapshot(self, side)
+        end
+    end
     session.RequireMatchedFormations = options.matched ~= false
     session.MatchKey, session.HomeProfile, session.AwayProfile = "match-1", "home", options.away or "away"
     session._T.units, session._T.deaths = {}, { PLAYER = {}, ENEMY = {} }
@@ -245,10 +268,10 @@ local function newMatch(options)
         table.insert(fighters, { transform = transform, body = body })
         return { entity = entity, unit = unit, attack = attack, record = record, position = transform.WorldPosition }
     end
-    function match:begin()
+    function match:begin(homeLevels, awayLevels)
         assert(session:LoadPlayerSkills(), "the match loads its skills: " .. tostring(session.ConfigurationError))
-        assert(session._T.skillCaster:BindSide("PLAYER",session.HomeProfile,nil))
-        assert(session._T.skillCaster:BindSide("ENEMY",session.AwayProfile,nil))
+        assert(session._T.skillCaster:BindSealedSide("PLAYER", session.HomeProfile, nil, homeLevels))
+        assert(session._T.skillCaster:BindSealedSide("ENEMY", session.AwayProfile, nil, awayLevels))
         session.Phase = "BATTLE"
     end
     match.clock = 0

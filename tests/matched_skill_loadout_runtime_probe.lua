@@ -236,7 +236,7 @@ local ok, detail = pcall(function()
         local transfer = _FormationService:ExportConfirmed(user.PlayerComponent.UserId)
         transfer.fixed = _HttpService:JSONEncode({ { monsterId = "monster_tank", x = -7, y = 0 } })
         transfer.levels = { monster_tank = 1 }
-        transfer.skillLoadout = nil
+        transfer.skillLoadout, transfer.skillLevels = nil, nil
         hf._T.byId["legacy-probe"] = { metadata = { attempt = "legacy-probe", state = "TRANSFER" }, transfer = transfer }
         local decoded, loadout = hf:DecodeTicket("legacy-probe"), hf:SkillLoadout("legacy-probe")
         hf._T.byId["legacy-probe"] = nil

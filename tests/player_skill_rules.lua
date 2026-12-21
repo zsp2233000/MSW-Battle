@@ -137,7 +137,7 @@ local homeParticipant = { profile = "home", side = "PLAYER" }
 local awayParticipant = { profile = "away", side = "ENEMY" }
 
 -- A small battlefield of the shape the caster needs: its living units and the damage it is handed.
-local function battlefield(catalog, homeSlots, awayProfile, awaySlots)
+local function battlefield(catalog, homeSlots, awayProfile, awaySlots, homeLevels, awayLevels)
     local world = { active = true, units = {}, casts = {}, sounds = {}, pointEffects = {}, SessionGeneration = 7 }
     local view = {}
     world.entity = { GetComponent = function(_, name) if name == "script.BattleView" then return view end end }
@@ -182,8 +182,8 @@ local function battlefield(catalog, homeSlots, awayProfile, awaySlots)
     caster._T.session, caster._T.catalog = world, catalog
     caster._T.loadouts, caster._T.sides = {}, {}
     caster:Reset()
-    assert(caster:BindSide("PLAYER", "home", homeSlots))
-    assert(caster:BindSide("ENEMY", awayProfile or "away", awaySlots))
+    assert(caster:BindSealedSide("PLAYER", "home", homeSlots, homeLevels))
+    assert(caster:BindSealedSide("ENEMY", awayProfile or "away", awaySlots, awayLevels))
     caster.CheckSkillPoint = function(_, x, y) return world:CheckSkillPoint(x, y) end
     local publish = caster.PublishState
     function caster:PublishState(profile)
@@ -223,9 +223,10 @@ do
     check(caster:SkillRequestKey() == "", "no request key after teardown")
 end
 
--- Each local input frame combines the viewer's side, round and projection without a production BattleSession.
+-- The targeted RPC delivers a player's private bar, not the other side's progression.
 do
-    local world, caster = battlefield(shippedCatalog())
+    local world, caster = battlefield(shippedCatalog(), nil, nil, nil,
+        { skill_field_damage = 3, skill_point_damage = 4 }, { skill_field_damage = 6 })
     world.MatchKey = "match-light"
     local component = world.entity.GetComponent
     function world.entity:GetComponent(name)
@@ -239,22 +240,48 @@ do
     local view = component(world.entity, "script.BattleView")
     function view:GetViewerSign() return -1 end
     function view:ProjectX(x, sign) return x * sign end
-    world:add("home", "PLAYER", 400)
-    world:add("away", "ENEMY", 400)
-    local home, away = "PLAYER", "ENEMY"
+    local homeUnit = world:add("home", "PLAYER", 400)
+    local awayUnit = world:add("away", "ENEMY", 400)
+    local home, away, replies = "PLAYER", "ENEMY", {}
+    local deliver = caster.ReceiveSkillBar
+    function caster:ReceiveSkillBar(key, side, definition, details, state, userId)
+        replies[userId] = { key, side, definition, details, state }
+        if userId == "home" then deliver(self, key, side, definition, details, state) end
+    end
+    _UtilLogic.ElapsedSeconds = 10
+    senderUserId = "home"
     local frame = assert(caster:InputSnapshot(home))
     check(frame.matchKey == "match-light" and frame.caster == caster and frame.toFieldX(3) == -3, "one snapshot identifies and projects the local battle")
-    check(frame.definition ~= "" and frame.details ~= "", "binding publishes the slot facts")
-    check(frame.state == "" and caster:InputSnapshot(away).state == "", "no state before a cast")
-    check(caster:InputSnapshot("") == nil, "strangers do not see either bar")
+    local homeBar = _SkillWireCodec:Decode(frame.definition, frame.details, frame.state)
+    check(homeBar[1].detail.level == 3 and homeBar[1].detail.damage == 24 and homeBar[1].detail.cooldown == 14,
+        "home's field bar has Lv3 damage and the original cooldown")
+    check(homeBar[4].detail.level == 4 and homeBar[4].detail.damage == 13 and homeBar[4].radius == 1.6
+        and homeBar[4].detail.primary == 0.30 and homeBar[4].detail.secondary == 2.5,
+        "home's point bar has Lv4 damage without changing radius")
+    check(replies.away == nil and caster:InputSnapshot(away) == nil, "home cannot receive or display the away bar")
+    senderUserId = "outsider"
+    caster:RequestSkillBar("match-light")
+    check(replies.outsider == nil, "unauthenticated viewer receives no packet")
+    senderUserId = "away"
+    caster:RequestSkillBar("old-match")
+    check(replies.away == nil, "stale request does not return this match's bar")
+    caster:RequestSkillBar("match-light")
+    local awayBar = _SkillWireCodec:Decode(replies.away[3], replies.away[4], replies.away[5])
+    check(awayBar[1].detail.level == 6 and awayBar[1].detail.damage == 30 and replies.home[5] == "",
+        "different level for the same skill is sent only to away; no pre-cast state")
     check(caster:TryCastSkillForUser("home", 1).accepted, "home casts")
     local published = caster:InputSnapshot(home).state
-    check(published:sub(1, 3) == "1\t1" and caster:InputSnapshot(away).state == "", "only home shows the spent use")
+    check(published:sub(1, 3) == "1\t1" and replies.away[5] == "", "only home receives the spent use")
     check(not caster:TryCastSkillForUser("home", 1).accepted and caster:InputSnapshot(home).state == published, "refusal does not republish or spend")
-    check(caster:TryCastSkillForUser("away", 1).accepted and caster:InputSnapshot(away).state:sub(1, 3) == "1\t1", "away spends on its own bar")
+    check(caster:TryCastSkillForUser("away", 1).accepted and replies.away[5]:sub(1, 3) == "1\t1", "away spends on its own bar")
+    caster:Advance(1)
+    check(homeUnit.hp == 370 and awayUnit.hp == 376, "both field hits use their respective frozen levels")
+    check(caster:TryCastSkillForUser("home", 4, { x = 0, y = 0 }).accepted, "home casts the sealed point skill")
+    caster:Advance(1)
+    check(awayUnit.hp == 363 and homeUnit.hp == 370, "the point hit uses the same damage as the bar")
     check(frame.state == "", "an earlier snapshot remains a detached value")
     caster:Reset()
-    check(caster:InputSnapshot(home).state == "" and caster:InputSnapshot(away).state == "", "reset empties both sides")
+    check(caster:InputSnapshot(home).state == "" and replies.away[5] == "", "reset clears both private state snapshots")
 end
 
 -- The shipped table's first skill alone, for the bar texts that are checked line by line (the other slots have their own checks).
@@ -799,7 +826,7 @@ do
         { slot = 4, usesLeft = 3, readyAt = 1001, cooldownDuration = 1, cooldownSource = "SHARED" },
     })
     check(bar.definition == "1\t\t\t2\t1\tFIELD\t0\n4\t緩速\ticon\t3\t0\tPOINT\t1.6", "definition bytes do not change")
-    check(bar.details == "1\t20\t14\tNONE\t0\t0\n4\t10\t8\tSLOW\t0.3\t2.5", "tooltip bytes do not change")
+    check(bar.details == "1\t20\t14\tNONE\t0\t0\t1\n4\t10\t8\tSLOW\t0.3\t2.5\t1", "tooltip appends the frozen Lv1 without altering details")
     check(state == "1\t1\t1014.125\n4\t3\t1001.000\nD\t1\t14\tSKILL\nD\t4\t1\tSHARED", "state order and precision do not change")
     local slots = codec:Decode(bar.definition, bar.details, state)
     check(slots[1].name == "" and slots[1].icon == "" and slots[1].maxUses == 2 and slots[1].castable and not slots[1].aims,

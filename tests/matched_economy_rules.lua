@@ -43,7 +43,7 @@ _FactionWarTownDocument = {
 _FactionWarLanding = { Judge = function() end }
 _AbsentResult = { Compose = function(_, kind, matchKey, result, receipt) return { kind = kind, id = matchKey, result = result, war = receipt } end,
     Write = function(_, _, _, cb) cb(true) end, Announce = function() end, Clear = function() end }
-_FormationHandoff = { Roster = function() return {} end, SkillLoadout = function() return { "", "", "", "" } end }
+_FormationHandoff = { Roster = function() return {} end, SkillSnapshot = function() return { loadout = { "", "", "", "" } } end }
 
 local function resetBackend()
     timers = {}

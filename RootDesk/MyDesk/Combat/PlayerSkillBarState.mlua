@@ -180,7 +180,7 @@ script PlayerSkillBarState extends Logic
         view.aims, view.radius = skill.aims, skill.radius
         if skill.detail ~= nil then
             local detail = skill.detail
-            view.detail = { damage = detail.damage, cooldown = detail.cooldown, controlType = detail.controlType,
+            view.detail = { level = detail.level, damage = detail.damage, cooldown = detail.cooldown, controlType = detail.controlType,
                 primary = detail.primary, secondary = detail.secondary }
         end
         view.count = string.format("%d", usesLeft)

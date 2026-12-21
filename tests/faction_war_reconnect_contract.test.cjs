@@ -34,7 +34,9 @@ const silentExits = text => {
 test('a queue request that is refused says why instead of returning silently', () => {
   const queue = body(attack(), 'AttackFor');
   assert.deepEqual(silentExits(queue.split('\n').slice(0, 14).join('\n')), [], 'every refusal before the read logs a [VRF] line');
-  for (const reason of ['ENGAGED', 'UNAVAILABLE', 'INVALID']) {
+  assert.match(queue, /local code = "ENGAGED"[^]*log\("\[VRF\]\[FactionWarAttack\] queue refused[^\n]*reason=" \.\. code/,
+    'guard refusal logs ENGAGED or the specific skill refusal');
+  for (const reason of ['UNAVAILABLE', 'INVALID']) {
     assert.match(queue, new RegExp(`log\\("\\[VRF\\]\\[FactionWarAttack\\] queue refused[^\\n]*${reason}`), `${reason} is logged`);
   }
 });

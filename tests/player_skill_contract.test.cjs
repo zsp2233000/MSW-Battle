@@ -160,14 +160,15 @@ test('the catalog recognizes every column of the skill table, including the opti
 });
 
 
-test('the existing Maker sync fields carry the skill bar snapshot and only the server can publish it', () => {
-  const session = source(CASTER);
-  for (const name of ['HomeSkillBarDefinition', 'HomeSkillBarDetails', 'AwaySkillBarDefinition', 'AwaySkillBarDetails', 'HomeSkillState', 'AwaySkillState']) {
-    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
-  }
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PublishState\(/);
+test('the server sends skill bar facts only to their authorized participant', () => {
+  const caster = source(CASTER);
+  assert.doesNotMatch(caster, /@Sync property|@ExecSpace\("Multicast"\)/, 'do not replicate either personal bar');
+  assert.match(caster, /@ExecSpace\("Server"\)\n    method void RequestSkillBar\(/);
+  assert.match(body(caster, 'RequestSkillBar'), /self:SendBar\(senderUserId, true\)/);
+  assert.match(caster, /@ExecSpace\("ServerOnly"\)\n    method void SendBar\(/);
+  assert.match(body(caster, 'SendBar'), /session:SkillSideForUser\(userId\)[^]*self:ReceiveSkillBar\([^\n]+, userId\)/);
+  assert.match(caster, /@ExecSpace\("Client"\)\n    method void ReceiveSkillBar\(/);
   assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method table Refresh\(/);
-  // Side routing, resync, and HUD behavior are covered through the real Lua modules in player_skill_session_rules.lua.
 });
 
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
@@ -180,8 +181,7 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
   // Match changes and hidden-bar input are covered through the public rules interface.
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
-  const session = source(SESSION);
-  assert.match(body(source(CASTER), 'PublishState'), /self\._T\.sides\[profile\][^]*HomeSkillState = text[^]*AwaySkillState = text/);
+  assert.match(body(source(CASTER), 'PublishState'), /self:SendBar\(userId, false\)/, 'updates reuse authenticated private delivery');
 });
 
 test('the point skill: the click belongs to the client, the judgement to the server, and both ask the one rule of the field', () => {
@@ -222,20 +222,13 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   }
 });
 
-test('personal loadouts wire per-side replicated bars and read-only TestBattle entry without breaking legacy mode (#155)', () => {
-  const session = source(CASTER);
-  for (const name of [
-    'HomeSkillBarDefinition', 'HomeSkillBarDetails',
-    'AwaySkillBarDefinition', 'AwaySkillBarDetails',
-  ]) {
-    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
-  }
-  assert.doesNotMatch(session + source(SESSION), /SkillLoadoutActive|@Sync property string SkillBar/);
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean BindSide/);
-  assert.match(body(session,'Prepare'), /HomeSkillBarDefinition[^]*AwaySkillBarDefinition/);
+test('personal loadouts use private bars and preserve the read-only Lv1 TestBattle entry', () => {
+  const caster = source(CASTER);
+  assert.doesNotMatch(caster + source(SESSION), /SkillLoadoutActive|@Sync property string SkillBar/);
+  assert.match(caster, /@ExecSpace\("ServerOnly"\)\n    method any Snapshot/);
+  assert.match(body(caster, 'BindSide'), /self:BindSealedSide\(side, profile, slots, nil\)/);
   assert.match(body(source(INPUT),'ReadBattle'), /caster:InputSnapshot\(session:SkillSideForPlayer\(_UserService.LocalPlayer\)\)/);
-  assert.match(body(source(CASTER),'InputSnapshot'), /self:Snapshot\(side\)/);
-  assert.match(body(session,'Snapshot'), /HomeSkillBarDefinition[^]*HomeSkillBarDetails[^]*AwaySkillBarDefinition[^]*AwaySkillBarDetails/);
+  assert.match(body(caster, 'InputSnapshot'), /bar\.key ~= key or bar\.side ~= side/);
   const loadout = source('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
   const readStorage = body(loadout, 'ReadStorageSlots');
   const readConfirmed = body(loadout, 'ReadConfirmed');
@@ -252,17 +245,17 @@ test('#156 matched battle wires per-side ticket loadouts before combat with opti
   const session = source(SESSION);
   const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
   assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattle\(string matchKey, table homeSide, table awaySide\)/);
-  assert.match(body(session,'InitializeMatchedBattle'), /ReplaceRoster\([^]*BindSide\("PLAYER", homeProfile, homeSide.loadout\)[^]*BindSide\("ENEMY", awayProfile, awaySide.loadout\)[^]*TryStartBattle\(\)/);
+  assert.match(body(session,'InitializeMatchedBattle'), /ReplaceRoster\([^]*BindSealedSide\("PLAYER", homeProfile, homeSide\.loadout, homeSide\.skillLevels\)[^]*BindSealedSide\("ENEMY", awayProfile, awaySide\.loadout, awaySide\.skillLevels\)[^]*TryStartBattle\(\)/);
   const startMatch = body(matched, 'StartMatch');
-  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.homeTicket\)/);
-  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.awayTicket\)/);
-  assert.match(startMatch, /loadout = homeLoadout[^]*loadout = awayLoadout/);
+  assert.match(startMatch, /_FormationHandoff:SkillSnapshot\(admission\.homeTicket\)/);
+  assert.match(startMatch, /_FormationHandoff:SkillSnapshot\(admission\.awayTicket\)/);
+  assert.match(startMatch, /skillLevels = homeSkills\.levels[^]*skillLevels = awaySkills\.levels/);
   assert.match(startMatch, /InitializeMatchedBattle\(/);
 });
 
 test('#158 matched battles lock active/terminal BindSide and log resume state on reconnect', () => {
   const session = source(SESSION);
-  const setLoadout = body(source(CASTER), 'BindSide');
+  const setLoadout = body(source(CASTER), 'BindSealedSide');
   assert.match(setLoadout, /session\.Phase ~= "WAITING" and session\.Phase ~= "DEPLOYMENT" then\s+log\("\[VRF\]\[PlayerSkill\] LOADOUT_LOCKED profile=".*\n\s+return false/);
   assert.match(setLoadout, /self._T.sides\[profile\] ~= nil then return false/);
   assert.match(setLoadout, /bound == side then return false/);

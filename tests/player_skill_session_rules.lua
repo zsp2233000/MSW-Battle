@@ -272,11 +272,11 @@ do
 
     senderUserId = "u-home"
     session._T.skillCaster:RequestCastPlayerSkill(1)
-    check(replies == 0 and session._T.skillCaster.HomeSkillState ~= "", "accepted field press sends no explicit reply and publishes the spent use")
+    check(replies == 0 and session._T.skillCaster:Snapshot("PLAYER").state ~= "", "accepted field press sends no explicit reply and publishes the spent use")
     match:steps(120)
     session._T.skillCaster:RequestCastPlayerSkillAt(4, 3, 1, 70)
     check(replies == 1 and reply.accepted and reply.serial == 70 and reply.to == "u-home", "accepted point press replies to its sender")
-    local homeState = session._T.skillCaster.HomeSkillState
+    local homeState = session._T.skillCaster:Snapshot("PLAYER").state
 
     offlineUserId = "u-home"
     check(home.CurrentMap == match.map and session:ParticipantSide("home") == "PLAYER", "the disconnected entity and sealed side both remain")
@@ -289,13 +289,13 @@ do
     check(caster:TryCastSkillForUser("u-home", 5, nil).reason == "NO_SKILLS" and caster:TryCastSkillForUser("u-home", 5, {x=3,y=1}).reason == "NO_SKILLS", "detached caster refuses field and point")
     caster._T.session = session
     session.Phase = "BATTLE"
-    check(session._T.skillCaster.HomeSkillState == homeState and session._T.skillCaster.AwaySkillState == "", "no refusal changes the replicated uses or deadlines for either side")
+    check(session._T.skillCaster:Snapshot("PLAYER").state == homeState and session._T.skillCaster:Snapshot("ENEMY").state == "", "no refusal changes the replicated uses or deadlines for either side")
 
     match:user("u-home-again", "home")
     refusedPair("u-home-again", 1, 4, "SHARED_COOLDOWN")
     match:steps(120)
     refusedPair("u-home-again", 1, 4, "SKILL_COOLDOWN")
-    local slots = projectSkillBar(session._T.skillCaster.HomeSkillBarDefinition, session._T.skillCaster.HomeSkillBarDetails, session._T.skillCaster.HomeSkillState, _UtilLogic.ServerElapsedSeconds)
+    local slots = projectSkillBar(session._T.skillCaster:Snapshot("PLAYER").definition, session._T.skillCaster:Snapshot("PLAYER").details, session._T.skillCaster:Snapshot("PLAYER").state, _UtilLogic.ServerElapsedSeconds)
     check(slots[1].count == "1" and slots[4].count == "2", "reconnected profile still has exactly one spent use on each slot")
     offlineUserId, senderUserId = nil, nil
 end
@@ -378,9 +378,9 @@ do
     field('gm-user')
     check(reply ~= nil and not reply.accepted, 'requests to the previous room fail even on another instance of the same map')
     owner.CurrentMap = map
-    check(battle._T.skillCaster.HomeSkillState == '' and battle._T.skillCaster.AwaySkillState == '', 'refused inputs spend no uses')
+    check(battle._T.skillCaster:Snapshot("PLAYER").state == '' and battle._T.skillCaster:Snapshot("ENEMY").state == '', 'refused inputs spend no uses')
     field('gm-user')
-    check(reply == nil and battle._T.skillCaster.HomeSkillState:match('^1\t1\t') ~= nil, 'the formal field cast spends one of two uses for the left only')
+    check(reply == nil and battle._T.skillCaster:Snapshot("PLAYER").state:match('^1\t1\t') ~= nil, 'the formal field cast spends one of two uses for the left only')
     point('gm-user', 6, 0)
     check(reply.reason == 'SHARED_COOLDOWN', 'the field cast also cools the point slot')
     match:steps(14)
@@ -396,15 +396,15 @@ do
     check(roster[1].unit.Hp == 400 and roster[2].unit.Hp == 370 and roster[3].unit.Hp == 380, 'the point hits only the right-side unit inside its circle')
     match:stepsTo(841)
     field('gm-user')
-    check(reply == nil and battle._T.skillCaster.HomeSkillState:match('^1\t0\t') ~= nil, 'the last field use is spent after its cooldown')
+    check(reply == nil and battle._T.skillCaster:Snapshot("PLAYER").state:match('^1\t0\t') ~= nil, 'the last field use is spent after its cooldown')
     match:stepsTo(1682)
     field('gm-user')
     check(reply.reason == 'NO_USES', 'waiting does not replenish the formal use limit')
-    check(battle._T.skillCaster.AwaySkillState == '', 'the right side has no skill caster')
+    check(battle._T.skillCaster:Snapshot("ENEMY").state == '', 'the right side has no skill caster')
     battle:QueueDamage(roster[1].entity, 400, roster[2].entity)
     match:steps(1)
     field('gm-user')
-    check(battle.Phase == 'RESULT' and reply.reason == 'NOT_BATTLE' and battle._T.skillCaster.HomeSkillState == '' and #settled == 0, 'the test result closes skills and never settles player experience')
+    check(battle.Phase == 'RESULT' and reply.reason == 'NOT_BATTLE' and battle._T.skillCaster:Snapshot("PLAYER").state == '' and #settled == 0, 'the test result closes skills and never settles player experience')
     check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls after the result')
 
     -- #149: commands go through the owner RPC; the same session and production caster run every round.
@@ -423,7 +423,7 @@ do
             local unit = entity:GetComponent('script.BattleUnit')
             check(unit.MonsterId == 'tank' and unit.Level == 1 and unit.Hp == 400, 'the roster starts at full Lv1 health')
         end
-        check(battle.Result == '' and battle:ResultReport() == nil and battle._T.skillCaster.HomeSkillState == '', 'no old verdict or skill spend survives')
+        check(battle.Result == '' and battle:ResultReport() == nil and battle._T.skillCaster:Snapshot("PLAYER").state == '', 'no old verdict or skill spend survives')
         return left[1], right[1]:GetComponent('script.BattleUnit')
     end
     local resultGeneration = battle.SessionGeneration
@@ -445,9 +445,9 @@ do
     map.components['script.BattleView'] = nil
     local left, right = checkFresh(-6)
     field('gm-user', resultGeneration)
-    check(battle._T.skillCaster.HomeSkillState == '', 'an old cast request cannot spend a new round use')
+    check(battle._T.skillCaster:Snapshot("PLAYER").state == '', 'an old cast request cannot spend a new round use')
     field('gm-user')
-    check(reply == nil and battle._T.skillCaster.HomeSkillState:match('^1\t1\t') ~= nil, 'the fresh round can cast immediately with restored uses')
+    check(reply == nil and battle._T.skillCaster:Snapshot("PLAYER").state:match('^1\t1\t') ~= nil, 'the fresh round can cast immediately with restored uses')
     left.TransformComponent.WorldPosition.x = -2 -- native movement after the snapshot
     command('STOP', resultGeneration)
     check(battle:IsBattleActive(), 'an old stop command cannot stop the new round')
@@ -593,11 +593,14 @@ local function skillBarClient()
     local function entity()
         return {
             SpriteGUIRendererComponent = { OutlineColor = Color(1, 1, 1, 1) }, TextGUIRendererComponent = {},
-            ButtonComponent = {}, UITransformComponent = {}, ConnectEvent = function() return {} end,
+            ButtonComponent = {}, UITransformComponent = { anchoredPosition = Vector2(0, 0) }, ConnectEvent = function() return {} end,
             SetEnable = function(self, enabled) self.Enable = enabled end,
         }
     end
     local bar = entity()
+    children.Tooltip = entity()
+    local tooltip = { Title = entity(), Desc = entity(), Meta = entity() }
+    function children.Tooltip:GetChildByName(name) return tooltip[name] end
     function bar:GetChildByName(name) return children[name] end
     for slot = 1, 4 do
         for _, part in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
@@ -621,7 +624,7 @@ do
     match:unit("away_1", "ENEMY", "monster_away", 400)
     local session = match.session
     session.Entity.components["script.PlayerSkillCaster"].PlayerSkillDataSetName = "ShortCooldown"
-    match:begin()
+    match:begin({ skill_field_damage = 3 }, { skill_field_damage = 6 })
     check(session._T.skillCaster:TryCastSkillForUser("u-home", 1).accepted, "the short-cooldown skill is cast")
     match:steps(37)
     _UtilLogic.ServerElapsedSeconds = 1000.625
@@ -636,6 +639,14 @@ do
     local awayInput, awayParts = skillBarClient()
     awayInput:OnUpdate(0)
     check(awayParts.Count1.TextGUIRendererComponent.Text == "x2" and awayParts.Mask1.Enable == false, "the other side reads its own untouched state")
+    awayInput.HoverSoundRUID = ""
+    awayInput:OnSlotHoverEnter(1)
+    awayInput:OnUpdate(0)
+    local tip = awayParts.Tooltip
+    check(tip.Enable and tip:GetChildByName("Title").TextGUIRendererComponent.Text == "天怒　Lv.6"
+        and tip:GetChildByName("Desc").TextGUIRendererComponent.Text:find("30 點傷害", 1, true),
+        "hover renders the receiving player's frozen level and effective damage")
+    awayInput:OnSlotHoverExit(1)
 
     -- The same client immediately enters another active match, with no intervening hidden frame.
     local nextMatch = newMatch()
@@ -765,6 +776,13 @@ do
         "slot 3 displays the fifth field skill")
     check(parts.Slot4.ButtonComponent.Enable == true and parts.Name4.TextGUIRendererComponent.Text == "天怒" and parts.Count4.TextGUIRendererComponent.Text == "x2",
         "slot 4 displays swapped field damage skill")
+    input.HoverSoundRUID = ""
+    input:OnSlotHoverEnter(4)
+    input:OnUpdate(0)
+    local tip = parts.Tooltip
+    check(tip:GetChildByName("Title").TextGUIRendererComponent.Text == "天怒　Lv.1"
+        and tip:GetChildByName("Desc").TextGUIRendererComponent.Text:find("20 點傷害", 1, true), "test room shows the Lv1 damage baseline")
+    input:OnSlotHoverExit(4)
 
     check(rpcCaster:Snapshot(battle:SkillSideForProfile("other-gm")) == nil,
         "non-owner GM receives no skill bar definition")
@@ -774,7 +792,7 @@ do
 
     senderUserId = "gm-user"
     input:HandleKey({ key = KeyboardKey.Alpha2 })
-    check(battle._T.skillCaster.HomeSkillState == "", "pressing an empty hotkey sends no cast")
+    check(battle._T.skillCaster:Snapshot("PLAYER").state == "", "pressing an empty hotkey sends no cast")
     check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 2).reason == "NO_SKILL", "server rejects empty slot with NO_SKILL")
 
     senderUserId = "gm-user"
@@ -817,7 +835,7 @@ do
     senderUserId = "gm-user"
     room:RequestDeployment("START", "", "", 0, 0, 0)
     input:OnUpdate(0)
-    check(rpcCaster.HomeSkillBarDefinition == "" and rpcCaster.HomeSkillBarDetails == "",
+    check(rpcCaster:Snapshot("PLAYER").definition == "" and rpcCaster:Snapshot("PLAYER").details == "",
         "all-empty loadout syncs an empty definition without fallback")
     senderUserId = "gm-user"
     for s = 1, 4 do
@@ -827,7 +845,7 @@ do
         input:HandleKey({ key = KeyboardKey["Alpha" .. s] })
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", s).reason == "NO_SKILL", "all-empty slot " .. tostring(s) .. " cannot cast")
     end
-    check(battle._T.skillCaster.HomeSkillState == "", "all-empty presses produce no skill spend")
+    check(battle._T.skillCaster:Snapshot("PLAYER").state == "", "all-empty presses produce no skill spend")
     KeyboardKey = oldKey
     _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
 end
@@ -841,7 +859,7 @@ do
     match:unit("away_1", "ENEMY", "monster_away", 400)
     match:begin()
     local caster = match.session._T.skillCaster
-    check(caster.HomeSkillBarDefinition ~= "" and caster.HomeSkillBarDefinition == caster.AwaySkillBarDefinition,
+    check(caster:Snapshot("PLAYER").definition ~= "" and caster:Snapshot("PLAYER").definition == caster:Snapshot("ENEMY").definition,
         "legacy MATCHED mode preserves catalog SkillBarDefinition for both participants")
 end
 
@@ -1030,7 +1048,7 @@ do
         _RoomService = { RoomKey = "match-loadout-1", IsInstanceRoom = function() return true end }
 
         local prevRoster = _FormationHandoff.Roster
-        local prevSkillLoadout = _FormationHandoff.SkillLoadout
+        local prevSkillLoadout = _FormationHandoff.SkillSnapshot
         local rosters = {
             ["ticket-home"] = { { monsterId = "monster_home", x = -3, y = 0, level = 1 } },
             ["ticket-away"] = { { monsterId = "monster_away", x = -3, y = 0, level = 1 } },
@@ -1040,7 +1058,7 @@ do
             ["ticket-away"] = awaySlots,
         }
         function _FormationHandoff:Roster(tid) return rosters[tid] end
-        function _FormationHandoff:SkillLoadout(tid) return loadouts[tid] end
+        function _FormationHandoff:SkillSnapshot(tid) return { loadout = loadouts[tid] } end
 
         local admission = {
             key = "match-loadout-1", home = "home", away = "away",
@@ -1050,7 +1068,7 @@ do
         }
         coordinator:StartMatch(session, admission, nil)
         _FormationHandoff.Roster = prevRoster
-        _FormationHandoff.SkillLoadout = prevSkillLoadout
+        _FormationHandoff.SkillSnapshot = prevSkillLoadout
 
         check(coordinator._T.started and session.Phase == "BATTLE", "StartMatch enters active BATTLE")
         local homeEntity = session:GetLivingUnits("PLAYER")[1]
@@ -1107,7 +1125,7 @@ do
             senderUserId = "u-home"
             homeInput:HandleKey({ key = KeyboardKey.Alpha2 })
             check(session._T.skillCaster:TryCastSkillForUser("u-home", 2).reason == "NO_SKILL", "home empty slot 2 cannot cast")
-            check(session._T.skillCaster.HomeSkillState == "", "empty hotkey sends zero casts")
+            check(session._T.skillCaster:Snapshot("PLAYER").state == "", "empty hotkey sends zero casts")
 
             -- Home casts POINT skill on key 1 via hotkey + world point click -> hits awayUnit (slow + 10 dmg).
             homeInput:HandleKey({ key = KeyboardKey.Alpha1 })
@@ -1165,7 +1183,7 @@ do
                         "legacy tickets expand defaults in catalog order for both profiles")
                 end
             end
-            check(caster.HomeSkillBarDefinition ~= "" and caster.HomeSkillBarDefinition == caster.AwaySkillBarDefinition,
+            check(caster:Snapshot("PLAYER").definition ~= "" and caster:Snapshot("PLAYER").definition == caster:Snapshot("ENEMY").definition,
                 "legacy matched tickets preserve shipped fixed 4 catalog slots")
         end
     )
