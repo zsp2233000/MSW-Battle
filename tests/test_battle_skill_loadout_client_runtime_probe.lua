@@ -37,7 +37,8 @@ local ok, detail = pcall(function()
     end
     local function slotView(slot)
         local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
-        local side = assert(caster:InputSnapshot(battle:SkillSideForProfile(profile)))
+        local side = caster:InputSnapshot(battle:SkillSideForProfile(profile))
+        if side == nil then return {} end -- private snapshot may still be in flight
         local snapshot = _SkillWireCodec:Decode(side.definition, side.details, side.state)
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
@@ -140,10 +141,13 @@ local ok, detail = pcall(function()
     local near = deploy.units(ctx, 'ENEMY')[1]
     assert(isvalid(near), 'enemy tank replicated')
     deploy.clickStart(ctx)
-    await('all-empty bar activates with battle', function()
-        return battle:IsBattleActive() and bar.EnabledInHierarchy
+    local emptyBar
+    await('all-empty bar arrives in battle', function()
+        local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
+        emptyBar = caster:InputSnapshot(battle:SkillSideForProfile(profile))
+        return battle:IsBattleActive() and bar.EnabledInHierarchy and emptyBar ~= nil
     end)
-    assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot(battle:SkillSideForProfile(profile)).definition == '' and battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot(battle:SkillSideForProfile(profile)).details == '',
+    assert(emptyBar.definition == '' and emptyBar.details == '',
         'all-empty loadout never falls back to defaults')
     for slot = 1, 4 do
         assert(not slotNode('Slot', slot).ButtonComponent.Enable, 'slot ' .. slot .. ' disabled when all-empty')

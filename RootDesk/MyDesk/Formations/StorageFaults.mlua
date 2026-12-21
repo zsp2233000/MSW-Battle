@@ -6,6 +6,7 @@ script StorageFaults extends Logic
         -- Decorate either native or isolated storage without making callers aware of faults.
         local adapter = {}
         adapter.Storage = function(_, owner) return backend:Storage(owner) end
+        adapter.ObserveGuard = function(_, name) return backend:ObserveGuard(name) end
         adapter.Acquire = function(_, profile, key, name, complete)
             backend:Acquire(profile, key, name, complete)
         end

@@ -145,12 +145,10 @@ local function newHarness()
                 complete(raw and 0 or 1000002, key, raw)
             end
         end,
-        BeginExclusive = function(_, owner, key, complete)
+        ObserveGuard = function(_, _, key)
             assert(key == _PlayerEconomyStorage.StorageKey)
-            if h.economyLocked then complete(_DocumentCodes.BusyStatus, nil)
-            else complete(_DocumentCodes.OkStatus, { profile = owner, key = key }) end
+            return { status = h.economyLocked and _DocumentCodes.BusyStatus or _DocumentCodes.OkStatus, version = "" }
         end,
-        EndExclusive = function() end,
         Swap = function(_, profile, key, expected, raw, complete)
             h.pendingSkillWrite = function()
                 local code = h.writeSkillError

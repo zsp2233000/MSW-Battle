@@ -42,36 +42,28 @@ script PlayerEconomyStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method table ReadForMatch(string profile, number timeout, any current)
-        -- Use the same shared guard as upgrades and GM edits. Reading old bytes while
-        -- a timed-out CAS can still land does not establish the queue-time level.
-        local acquiring, status, guard = true, nil, nil
-        _FormationStorage:BeginExclusive(profile, self.StorageKey, function(code, acquired)
-            if not acquiring then
-                if acquired ~= nil then _FormationStorage:EndExclusive(acquired) end
-                return
-            end
-            status, guard = code, acquired
-        end)
-        _MatchRuntime:Await(timeout, function() return status ~= nil end, current)
-        acquiring = false
-        if status == _DocumentCodes.BusyStatus then
+        -- Accept only a read bracketed by the same free writer guard version.
+        -- Queueing never acquires a guard that could be orphaned by a read-only attempt.
+        local before = _FormationStorage:ObserveGuard(profile, self.StorageKey)
+        if before.status == _DocumentCodes.BusyStatus then
             -- A read can reconcile an observed late write, but never admits this attempt.
             self:Read(profile, function() end)
             return { failure = "SKILL_LEVELS_PENDING" }
         end
-        if guard == nil then return { failure = "SKILL_LEVELS_READ_FAILED" } end
+        if before.status ~= _DocumentCodes.OkStatus or not current() then return { failure = "SKILL_LEVELS_READ_FAILED" } end
         local done, levels = false, nil
-        local readOk, reason = pcall(function()
-            if not current() then return end
-            self:Read(profile, function(code, document)
-                if code == _DocumentCodes.OkStatus and document ~= nil then levels = document.skillLevels end
-                done = true
-            end)
-            _MatchRuntime:Await(timeout, function() return done end, current)
+        self:Read(profile, function(code, document)
+            if code == _DocumentCodes.OkStatus and document ~= nil then levels = document.skillLevels end
+            done = true
         end)
-        _FormationStorage:EndExclusive(guard)
-        if not readOk then log_error("[VRF][PlayerEconomy] queue read interrupted: " .. tostring(reason)) end
-        if not readOk or not done or levels == nil or not current() then return { failure = "SKILL_LEVELS_READ_FAILED" } end
+        if not _MatchRuntime:Await(timeout, function() return done end, current) or levels == nil or not current() then
+            return { failure = "SKILL_LEVELS_READ_FAILED" }
+        end
+        local after = _FormationStorage:ObserveGuard(profile, self.StorageKey)
+        if not current() then return { failure = "SKILL_LEVELS_READ_FAILED" } end
+        if after.status == _DocumentCodes.BusyStatus then return { failure = "SKILL_LEVELS_PENDING" } end
+        if after.status ~= _DocumentCodes.OkStatus then return { failure = "SKILL_LEVELS_READ_FAILED" } end
+        if before.version ~= after.version then return { failure = "SKILL_LEVELS_PENDING" } end
         return { levels = levels }
     end
 

@@ -27,6 +27,10 @@ end
 local function inspect(bar)
     return _SkillWireCodec:Decode(bar.definition, bar.details, bar.state)
 end
+local function deleteIfPresent(storage, key)
+    local code = storage:DeleteAndWait(key)
+    assert(code == 0 or code == 1000002, "cleanup failed for " .. key .. ": " .. tostring(code))
+end
 local function setProgress(storage, field, point)
     local encoded = _PlayerEconomyStorage:Encode({schema = 1, mesos = 0, settled = {},
         skillLevels = {skill_field_damage = field, skill_point_damage = point}})
@@ -102,16 +106,22 @@ local function run()
         assert(ds:SetAndWait(slots, _PlayerSkillLoadout:EncodeLoadout(_PlayerSkillLoadout.Defaults)) == 0)
         setProgress(ds, 8, 2)
         if user.CurrentMapName ~= "zuoying" then _TeleportService:TeleportToMapPosition(user, Vector3(0, 0, 0), "zuoying") end
-        assert(await(function() return user.CurrentMapName == "zuoying" end))
+        assert(await(function()
+            local current = _MatchRuntime:User(id)
+            return isvalid(current) and current.CurrentMapName == "zuoying"
+                and _StandbyGuard:TravelBlock(id, _StandbyGuard.QueueAction, nil) == ""
+                and _FormationService:ActiveFormation(id) ~= nil
+        end), "wait for town arrival and a confirmed roster")
         local originalWait = _FactionWarGuard.WaitSeconds
         _FactionWarGuard.WaitSeconds = 1
-        local queued, err = pcall(function() _MatchFlow:QueueForWar(id, "zuoying", "gushan") end)
+        -- A capital guard fight cannot deduct town strength, even if the probe arrives after a win.
+        local queued, result = pcall(function() return _MatchFlow:QueueForWar(id, "zuoying", "yancheng") end)
         _FactionWarGuard.WaitSeconds = originalWait
-        assert(queued, err)
+        assert(queued and result == "RESERVED", tostring(result))
     elseif step == "guardArena" or step == "guardBar" then
         local battle, caster = arena()
         assert(await(function() return battle.Phase == "BATTLE" or (step == "guardBar" and battle.Phase == "RESULT") end), "guard admission")
-        assert(battle.AwayProfile == "guard:gushan")
+        assert(battle.AwayProfile == "guard:yancheng")
         local human = inspect(caster:Snapshot("PLAYER"))
         assert(human[1].detail.level == 8 and human[1].detail.damage == 34 and caster:Snapshot("ENEMY").definition == "")
         if step == "guardArena" then
@@ -250,13 +260,13 @@ local function run()
         local fixture = assert(_FormationHandoff._T.skillLevelsProbe)
         for _, entry in pairs(fixture.saved) do
             _MatchFaults:ConfigureAbsent(entry.id, false)
-            if entry.handoff == nil then entry.storage:DeleteAndWait(_FormationHandoff.StorageKey)
+            if entry.handoff == nil then deleteIfPresent(entry.storage, _FormationHandoff.StorageKey)
             else assert(entry.storage:SetAndWait(_FormationHandoff.StorageKey, entry.handoff) == 0) end
             for _, record in ipairs(entry.settlement or {}) do
-                if record.before == nil then entry.storage:DeleteAndWait(record.key)
+                if record.before == nil then deleteIfPresent(entry.storage, record.key)
                 else assert(entry.storage:SetAndWait(record.key, record.before) == 0) end
             end
-            for _, key in ipairs({ forms, monsters, slots, levels }) do entry.storage:DeleteAndWait(key) end
+            for _, key in ipairs({ forms, monsters, slots, levels }) do deleteIfPresent(entry.storage, key) end
         end
         _FormationService.StorageKey, _MonsterLevelStorage.StorageKey, _PlayerSkillLoadout.StorageKey, _PlayerEconomyStorage.StorageKey = table.unpack(fixture.original)
         _FormationHandoff._T.skillLevelsProbe = nil

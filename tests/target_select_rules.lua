@@ -35,7 +35,7 @@ local engaged, queued = false, {}
 _RoomService = { IsInstanceRoom = function() return false end }
 _FormationService = { StandbyBusy = function() return false end }
 _PlayerSkillLoadout = { IsBusyForUser = function() return false end }
-_MatchFlow = { IsOffline = function() return false end, IsBusyForUser = function() return engaged end, StateForUser = function() return engaged and "QUEUED" or "IDLE" end, TargetForUser = function() return engaged and "gushan" or "" end, QueueForWar = function(_, userId, origin, target) table.insert(queued, userId .. ":" .. origin .. ">" .. target) end }
+_MatchFlow = { IsOffline = function() return false end, IsBusyForUser = function() return engaged end, StateForUser = function() return engaged and "QUEUED" or "IDLE" end, TargetForUser = function() return engaged and "gushan" or "" end, QueueForWar = function(_, userId, origin, target) table.insert(queued, userId .. ":" .. origin .. ">" .. target); return "RESERVED" end }
 _FormationHandoff = { IsLockedForUser = function() return false end }
 local judged = {}
 _FactionWarLanding = { IsJudging = function() return false end, Judge = function(_, userId, request) table.insert(judged, userId .. ":" .. request.kind .. ":" .. request.town) return false end }

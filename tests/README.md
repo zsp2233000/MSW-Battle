@@ -4,8 +4,8 @@
 
 - **離線**：以 `node tests/<name>_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -` 跑 `player_economy`、`matched_skill_loadout`、`faction_war_skill_loadout`、`player_skill`、`player_skill_session`。涵蓋共享寫入鎖、讀取失敗、續約、取消後重排、舊票券、缺席複製、真人／守衛與本局 Tooltip；比對全場／選點傷害和原本的半徑、冷卻、次數、控場。舊票券若整個等級欄位不存在，沿用 Lv1；有等級欄位但不完整的票券拒絕解析。
 - **Maker Play**：從大廳起始，用 [`matched_skill_levels_runtime_probe.lua`](matched_skill_levels_runtime_probe.lua) 的 `step`，依檔頭指定的執行空間發送。`HOLD_PEER=true` 先讓真人對手缺席，確認正式戰鬥已開始後執行 `releasePeer`、`peerCast`；用 `try_reconnect` 之後再執行 `hover` 可檢查重連後的自己的 Tooltip。最後執行 `cleanup`，再停止 Maker Play。經濟、配置、編隊、怪物等級使用隔離鍵；正式交接鍵會先備份，測後還原。不要讓正式配對探針跑到結算。
-- **Maker 結果**：真人票券不同技能等級，現場施放天怒 `Lv.3／24`；缺席方晚到後施放高空箭 `Lv.7／16`；重連仍顯示自己的 `Lv.3／24`。舊票券解碼保留原配置。守衛戰實測保留玩家 `Lv.8／34` 且守衛沒有技能列；戰鬥已先結束，因此守衛命中傷害由離線規則測驗。測試戰場首次和重打都實際造成 20 傷害，Tooltip 顯示 `Lv.1`。
-- **驗收邊界**：Tooltip 由實際收到的客戶端資料渲染，探針呼叫 hover handler（不驗滑鼠命中）。Maker 的本機配對不能替代發布後跨 WorldInstance 的交接、共享鎖與重連驗收。
+- **Maker 結果**：真人票券不同技能等級，現場施放天怒 `Lv.3／24`；缺席方晚到後施放高空箭 `Lv.7／16`；重連仍顯示自己的 `Lv.3／24`。舊票券解碼保留原配置。守衛戰確認玩家天怒 `Lv.8` 對三隻守衛各造成 34 傷害，守衛沒有技能列。測試戰場首次和重打都實際造成 20 傷害，Tooltip 顯示 `Lv.1`。
+- **驗收邊界**：Tooltip 由實際收到的客戶端資料渲染，探針呼叫 hover handler（不驗滑鼠命中）。發布後仍須測兩個 WorldInstance：A 保留逾時未確認的升級，在 B 重登重排時應拒絕，確認後才可開排；同時驗跨實例交接、缺席、重連。原生 API 只文件化同一 WorldInstance 的房間共享，Maker 不能證明跨實例的寫入狀態可見。若發布環境的 guard 確實隔離，跨實例排隊需另設持久化寫入確認機制。
 
 ## 技能管理：目前技能等級與實際傷害（#165）
 
@@ -110,7 +110,7 @@ node tests/placement_preview_local.cjs | npm exec --yes --package=fengari-node-c
 ## GM 測試戰場：重打、返回配置與停止測試（#149）
 
 - `node tests/player_skill_session_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`：用正式回合與技能入口驗證停止不出結果、返回配置可再編輯、重打保留初始站位，生命、冷卻和次數重置。跨過兩種舊回合的命中時間，並確認新局技能仍能命中、舊回合請求不能操作新局。`test_battle_local.cjs` 另驗空場進入及隔離資料下的原城、失守回主城落點。
-- Maker：用 `node tests/test_battle_probe.cjs deployment --step=ENTER` 從 GM 面板進房；從城鎮出發時先開啟城鎮的大廳面板。等房間顯示空白配置，再於新建的 `server_instance_testbattle-…` 將該房技能表的第 2 格延遲暫改為 18 秒（`local map = _EntityService:GetEntityByPath('/maps/testbattle'); local row = map:GetComponent('script.PlayerSkillCatalog'):GetSkillBySlot(2); row.HitDelaySeconds = 18; log(row.HitDelaySeconds)`）。等 Console 印出 `18` 才執行 `node tests/test_battle_probe.cjs rounds` 組合後的 [`test_battle_rounds_client_runtime_probe.lua`](test_battle_rounds_client_runtime_probe.lua)。只改一次性房間的執行時資料，不改正式技能表；其餘仍走正式技能的冷卻、次數、特效及判定。
+- Maker：用 `node tests/test_battle_probe.cjs deployment --step=ENTER` 從 GM 面板進房；從城鎮出發時先開啟城鎮的大廳面板。等房間顯示空白配置，再於新建的 `server_instance_testbattle-…` 將該房已綁定的第 2 格技能延遲暫改為 18 秒（`local map = _EntityService:GetEntityByPath('/maps/testbattle'); local room = map:GetComponent('script.TestBattleRoom'); local caster = map:GetComponent('script.PlayerSkillCaster'); local row = assert(caster:ResolveSkill(room.OwnerProfile, 2)); row.HitDelaySeconds = 18; assert(caster:ResolveSkill(room.OwnerProfile, 2).HitDelaySeconds == 18); log(row.HitDelaySeconds)`）。等 Console 印出 `18` 才執行 `node tests/test_battle_probe.cjs rounds` 組合後的 [`test_battle_rounds_client_runtime_probe.lua`](test_battle_rounds_client_runtime_probe.lua)。只改一次性房間的執行時資料，不改正式技能表；其餘仍走正式技能的冷卻、次數、特效及判定。
 - 在 `client` 執行組合後探針。預設 `USE_KEYS=false` 由探針直接呼叫 `Cast` 與 `ConfirmWorldPoint`；`--use-keys`（`USE_KEYS=true`）則由操作者按 `2`、`2`、`1`，探針負責送出選點。預期 `STOP_PASS` → `PAST_STOP_DEADLINE` → `PAST_RESULT_DEADLINE` → `REPLAY_AND_EDIT_PASS`。對照伺服器 `PlayerSkill` 日誌：兩次 slot 2 接受後均無 `HIT`，下一局 slot 1 有 `CAST` 與 `HIT`；客戶端 `TestBattleRound` 應記錄移除上一局的固定特效。完成會離場，重進核對空場。存檔／配對資料／盤面比對可用 `test_battle_deployment_storage_runtime_probe.lua` 的 `BEFORE`／`AFTER`（只讀，用獨立 Maker 測試資料）。
 - 投射物：配置左方星光精靈 `(-2, 0)`、右方菇菇寶貝 `(2.5, 0)`，在第一發投射物還飛行時停止，馬上開戰。核對舊 ID 有 `LAUNCH` → `END reason=CANCEL` → 客戶端 `HIDE`，沒有 `ARRIVE`；新 ID 可以 `ARRIVE`。血腥哈維的正式資料沒有投射物，不能拿來驗這個案例。
 

@@ -4,13 +4,18 @@ script MemoryDocumentStorage extends Logic
     @ExecSpace("ServerOnly")
     method table Create()
         -- Share one adapter between simulated rooms; a new adapter starts with no documents or guards.
-        local buckets, locks = {}, {}
+        local buckets, locks, versions = {}, {}, {}
         local sequence = 0
         local backend = {}
         backend.Dispatch = function(_, operation, key, perform, complete) perform(complete) end
         backend.Storage = function(_, owner)
             if buckets[owner] == nil then buckets[owner] = self:Bucket() end
             return buckets[owner]
+        end
+        backend.ObserveGuard = function(_, name)
+            if #name > 100 then return { status = _DocumentCodes.FailedStatus } end
+            if locks[name] ~= nil then return { status = _DocumentCodes.BusyStatus } end
+            return { status = _DocumentCodes.OkStatus, version = versions[name] or "" }
         end
         backend.Acquire = function(_, profile, key, name, complete)
             if #name > 100 then complete(_DocumentCodes.Failure, nil) return end
@@ -20,7 +25,10 @@ script MemoryDocumentStorage extends Logic
             complete(0, { profile = profile, key = key, memory = locks, lockName = name, etag = locks[name] })
         end
         backend.Release = function(_, memory, name, etag)
-            if memory[name] == etag then memory[name] = nil end
+            if memory[name] == etag then
+                memory[name] = nil
+                versions[name] = etag
+            end
             return true
         end
         return backend

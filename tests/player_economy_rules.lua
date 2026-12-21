@@ -137,7 +137,23 @@ do
     _StorageFaults:ConfigureMakerFaults(1, 0, 0)
     _FormationStorage:UseBackend(_StorageFaults:Wrap(guarded))
     check(snapshot().failure == "SKILL_LEVELS_READ_FAILED", "transport read failure refuses the queue")
-    check(snapshot().levels.fire == 2, "failed read releases the shared guard")
+    check(snapshot().levels.fire == 2, "failed read permits a later retry without an orphaned guard")
+    local dispatch = guarded.Dispatch
+    guarded.Dispatch = function(self, operation, key, perform, complete)
+        dispatch(self, operation, key, perform, function(code, loadedKey, raw)
+            if operation == "READ" then
+                _FormationStorage:BeginExclusive("buyer", storage.StorageKey, function(status, guard)
+                    assert(status == "OK")
+                    seedRaw(guarded, "buyer", storage:Encode({ schema = 1, mesos = 0, skillLevels = { fire = 3 }, settled = {} }))
+                    _FormationStorage:EndExclusive(guard)
+                end)
+            end
+            complete(code, loadedKey, raw)
+        end)
+    end
+    check(snapshot().failure == "SKILL_LEVELS_PENDING", "read is refused if a writer acquires and releases during the read")
+    guarded.Dispatch = dispatch
+    check(snapshot().levels.fire == 3, "retry starts from the new confirmed version")
     backend = resetBackend()
 end
 

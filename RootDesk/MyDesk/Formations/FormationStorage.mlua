@@ -158,6 +158,13 @@ script FormationStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method table ObserveGuard(string owner, string key)
+        -- A read-only caller can reject concurrent guarded writes without owning a persistent guard.
+        self:RetryRelease(owner, key)
+        return self:Backend():ObserveGuard(self:LockName(owner, key))
+    end
+
+    @ExecSpace("ServerOnly")
     method void BeginExclusive(string profile, string key, any complete)
         -- Retry deferred cleanup before claiming exclusive ownership.
         self:RetryRelease(profile, key)

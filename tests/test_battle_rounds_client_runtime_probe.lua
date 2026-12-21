@@ -61,14 +61,15 @@ local ok, detail = pcall(function()
     local function slot(slot)
         local profile = player.PlayerComponent.ProfileCode
         local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
-        local side = assert(caster:InputSnapshot(battle:SkillSideForProfile(profile)), 'owner skill snapshot')
+        local side = caster:InputSnapshot(battle:SkillSideForProfile(profile))
+        if side == nil then return {} end -- wait for the new generation's private reply
         local snapshot = _SkillWireCodec:Decode(side.definition, side.details, side.state)
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
     local function started(generation)
         await('live round controls', function()
             return battle.Phase == 'BATTLE' and battle.SessionGeneration >= generation and stop.EnabledInHierarchy
-                and bar.EnabledInHierarchy and #deploy.units(ctx) == 3
+                and bar.EnabledInHierarchy and #deploy.units(ctx) == 3 and slot(2).status == 'READY'
         end)
         assert(not replay.EnabledInHierarchy and not edit.EnabledInHierarchy and not dock.EnabledInHierarchy, 'only stop is available in combat')
         assert(_BattleUIController.OwnResult == '' and slot(2).status == 'READY' and slot(2).count == '2', 'fresh result and skill state')

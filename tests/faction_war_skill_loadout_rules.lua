@@ -159,7 +159,8 @@ local function newWarHarness()
         Read = function(_, profile, key, complete)
             if key == _PlayerEconomyStorage.StorageKey then
                 local raw = h.economy and h.economy[profile]
-                complete(raw and 0 or 1000002, key, raw)
+                local code = h.economyError or (raw and 0 or 1000002)
+                complete(code, key, code == 0 and raw or nil)
             elseif key == skillStorageKey then
                 local raw = h.skillSaves[profile]
                 local code = h.readSkillError ~= 0 and h.readSkillError or (raw and 0 or 1000002)
@@ -172,11 +173,11 @@ local function newWarHarness()
                 complete(f and 0 or 1000002, key, f)
             end
         end,
-        BeginExclusive = function(_, owner, key, complete)
+        ObserveGuard = function(_, _, key)
             assert(key == _PlayerEconomyStorage.StorageKey)
-            complete(_DocumentCodes.OkStatus, { profile = owner, key = key })
+            if h.economyLocked then return { status = _DocumentCodes.BusyStatus } end
+            return { status = _DocumentCodes.OkStatus, version = "" }
         end,
-        EndExclusive = function() end,
         Swap = function(_, profile, key, expected, raw, complete)
             h.pendingSkillWrite = function()
                 local code = h.writeSkillError
@@ -385,6 +386,19 @@ do
     check(_MatchFlow:StateForUser("alice") == "IDLE" and h.notifications[#h.notifications].snapshot.reasonCode == "SKILL_LOADOUT_READ_FAILED",
         "storage read failure during war QueueForWar fails closed cleanly")
     h.readSkillError = 0
+    h.economyLocked = true
+    _FactionWarMapUI:ConfirmAttack()
+    check(h.confirm.Enable and _MatchFlow:StateForUser("alice") == "IDLE"
+        and h.status.TextGUIRendererComponent.Text == _PlayerSkillManagementState:Message("SKILL_LEVELS_PENDING"),
+        "the confirmation remains open with the skill-level refusal")
+    h.economyLocked, h.economyError = false, 1000004
+    _FactionWarMapUI:ConfirmAttack()
+    check(h.confirm.Enable and _MatchFlow:StateForUser("alice") == "IDLE"
+        and h.status.TextGUIRendererComponent.Text == _PlayerSkillManagementState:Message("SKILL_LEVELS_READ_FAILED"),
+        "failed level read displays its retryable error instead of closing the confirmation")
+    h.economyError = nil
+    _FactionWarMapUI:ConfirmAttack()
+    check(not h.confirm.Enable and _MatchFlow:StateForUser("alice") == "QUEUED", "confirmation closes only after successful reservation")
 end
 
 -- Slice 2.2: Confirmed war queue locks immutable loadout across waiting, Renew, cancel+requeue, and 10s GuardFire -> Seal -> Commit.

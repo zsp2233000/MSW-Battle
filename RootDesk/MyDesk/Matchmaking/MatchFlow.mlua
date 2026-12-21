@@ -318,26 +318,27 @@ script MatchFlow extends Logic
     end
 
     @ExecSpace("ServerOnly")
-    method void QueueForWar(string userId, string origin, string target)
-        -- A war queue starts from the player's own town and names the one enemy town it attacks.
+    method string QueueForWar(string userId, string origin, string target)
+        -- Keep the town confirmation open until the authoritative reservation has succeeded.
         local player = self:Player(userId)
-        if player == nil then self:Report(userId, { code = "DISABLED_OR_NOT_PUBLISHED" }) return end
-        if origin == "" or target == "" or origin == target or player.CurrentMapName ~= origin then self:Report(userId, { code = "TOWN_ONLY" }) return end
-        self:QueueTicket(userId, { origin = origin, target = target })
+        if player == nil then self:Report(userId, { code = "DISABLED_OR_NOT_PUBLISHED" }) return "UNAVAILABLE" end
+        if origin == "" or target == "" or origin == target or player.CurrentMapName ~= origin then self:Report(userId, { code = "TOWN_ONLY" }) return "INVALID" end
+        return self:QueueTicket(userId, { origin = origin, target = target })
     end
 
     @ExecSpace("ServerOnly")
-    method void QueueTicket(string userId, any war)
-        -- Freeze the active formation and enter the queue; war carries the optional origin and target towns.
+    method string QueueTicket(string userId, any war)
+        -- Freeze the active formation and enter the queue; return the same refusal to the requesting UI.
         local playerFlow = self:PlayerFlow(userId)
         local player = self:Player(userId)
-        if player == nil then return end
-        if not self:QueueAdapter():Configured(self.LeaderboardId) then self:Report(userId, { code = "MATCHMAKING_NOT_CONFIGURED" }) return end
-        if _MatchRuntime:IsInstanceRoom() or playerFlow.busy or playerFlow.phase ~= nil then return end
+        if player == nil then return "UNAVAILABLE" end
+        if not self:QueueAdapter():Configured(self.LeaderboardId) then self:Report(userId, { code = "MATCHMAKING_NOT_CONFIGURED" }) return "UNAVAILABLE" end
+        if _MatchRuntime:IsInstanceRoom() or playerFlow.busy or playerFlow.phase ~= nil then return "ENGAGED" end
         local blocked = _StandbyGuard:TravelBlock(userId, _StandbyGuard.QueueAction, nil)
         if blocked ~= "" then
-            self:Report(userId, { code = blocked == "SKILL_LEVELS_PENDING" and blocked or "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE" })
-            return
+            local code = blocked == "SKILL_LEVELS_PENDING" and blocked or "NEED_LOADED_VALID_ACTIVE_FORMATION_AND_NO_PENDING_SAVE"
+            self:Report(userId, { code = code })
+            return code
         end
         local result = self:WithBusy(userId, function()
             local phase = self:OpenPhase(userId)
@@ -359,11 +360,12 @@ script MatchFlow extends Logic
             end
             return "RESERVED"
         end)
-        if result == nil then return end
+        if result == nil then return "UNAVAILABLE" end
         if result == "EXISTING_TICKET_USE_STATUS_OR_CANCEL" then self:Recover(userId) end
-        if result ~= "RESERVED" then self:Report(userId, { code = result }) return end
+        if result ~= "RESERVED" then self:Report(userId, { code = result }) return result end
         local phase = playerFlow.phase
         if phase ~= nil and self:Player(userId) ~= nil then self:SubmitQueue(userId, phase) end
+        return "RESERVED"
     end
 
     @ExecSpace("ServerOnly")

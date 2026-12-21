@@ -20,6 +20,18 @@ script NativeDocumentStorage extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method table ObserveGuard(string lockName)
+        -- A read-only fence must not leave a writing marker behind if its room disappears.
+        local code, memory = _WorldInstanceService:GetSharedMemory("BattleFormationWrites")
+        if code ~= SharedMemoryResultCode.OK or #lockName > 100 then return { status = _DocumentCodes.FailedStatus } end
+        local current = memory:GetVariableAndWait(lockName)
+        if current.Code == SharedMemoryResultCode.NotFound then return { status = _DocumentCodes.OkStatus, version = "" } end
+        if current.Code ~= SharedMemoryResultCode.OK then return { status = _DocumentCodes.FailedStatus } end
+        if current.Info.Value ~= "free" then return { status = _DocumentCodes.BusyStatus } end
+        return { status = _DocumentCodes.OkStatus, version = current.Info.ETag }
+    end
+
+    @ExecSpace("ServerOnly")
     method void Acquire(string profile, string key, string lockName, any complete)
         -- Create or reclaim only a free shared-memory guard.
         local memoryCode, memory = _WorldInstanceService:GetSharedMemory("BattleFormationWrites")

@@ -158,9 +158,9 @@ script FactionWarAttack extends Logic
                 log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=INVALID " .. origin .. " -> " .. target .. " faction=" .. faction)
                 self:ReceiveAttackResult("INVALID", userId)
             else
-                log("[VRF][FactionWarAttack] queue " .. origin .. " -> " .. target)
-                self:ReceiveAttackResult("QUEUING", userId)
-                _MatchFlow:QueueForWar(userId, origin, target)
+                log("[VRF][FactionWarAttack] reserving " .. origin .. " -> " .. target)
+                local reserved = _MatchFlow:QueueForWar(userId, origin, target)
+                self:ReceiveAttackResult(reserved == "RESERVED" and "QUEUING" or reserved, userId)
             end
         end)
     end

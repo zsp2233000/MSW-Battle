@@ -217,11 +217,13 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("Server")
     method void RequestSkillBar(string matchKey)
+        -- Rejoin and initial requests identify the round, never the requested side.
         if matchKey ~= "" and matchKey == self:SkillRequestKey() then self:SendBar(senderUserId, true) end
     end
 
     @ExecSpace("ServerOnly")
     method void SendBar(string userId, boolean subscribe)
+        -- Authenticate the recipient again on every reply and push.
         local session = self._T.session
         if not isvalid(session) then return end
         local participant = session:SkillSideForUser(userId)
@@ -237,6 +239,7 @@ script PlayerSkillCaster extends Component
 
     @ExecSpace("Client")
     method void ReceiveSkillBar(string key, string side, string definition, string details, string state)
+        -- A stale round's packet must not recreate the previous skill bar.
         if key == "" or key ~= self:SkillRequestKey() then return end
         self._T.privateBar = { key = key, side = side, definition = definition, details = details, state = state }
     end
