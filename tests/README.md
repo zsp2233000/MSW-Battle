@@ -1,5 +1,11 @@
 # Battle verification
 
+## 技能管理：目前技能等級與實際傷害（#165）
+
+- **離線驗證**：`node --test tests/town_skill_loadout_contract.test.cjs` 檢查城鎮／大廳共用畫面與入口層級、列表沒有升級控制及保留重載按鈕。`player_skill_loadout_local.cjs`、`town_skill_loadout_local.cjs`（管線用法見下節）驗證各玩家的等級傷害、下架移出配置、連續取代、自動儲存與讀取失敗後重試。
+- **Maker Play**：使用單人測試世界，從城鎮開始，依 [`skill_management_runtime_probe.lua`](skill_management_runtime_probe.lua) 開頭的順序切換 `step`。探針透過城鎮入口確認天怒 `Lv.1`／20 傷害，按 `E` 開啟強化視窗並購買後重開技能管理，確認 `Lv.2`／22 傷害。再拖曳換位、連續取代、卸下，確認「已儲存」後返回大廳。最後注入一次讀取失敗，確認錯誤提示、不顯示舊資料，按「重新載入」後仍是 `Lv.2`／22 傷害，四個鍵位維持已儲存配置。
+- **結果**：左營及遊戲大廳的 Maker Build 為 0 Error；Play 收到 `town PASS`、`buy PASS`、`lobby PASS`、`read error PASS`、`retry PASS`、`cleanup PASS`。只在測試世界使用兩個隔離存檔鍵；結束前執行 `cleanup` 刪除，不碰正式存檔。
+
 ## 戰鬥重連與遲到鎖定（#158）
 
 - **離線邏輯與靜態契約**：
