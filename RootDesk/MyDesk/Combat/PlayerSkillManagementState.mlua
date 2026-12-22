@@ -209,6 +209,11 @@ script PlayerSkillManagementState extends Logic
     method table Readiness()
         -- Distinguish pending work from a save that requires explicit confirmation.
         self:EnsureState()
+        if _SkillUpgrade ~= nil and _SkillUpgrade:Unconfirmed() then
+            local message = "強化結果尚未確認，請至城鎮技能強化 NPC 重新讀取後再配對。"
+            return { blocked = true, code = "SKILL_LEVELS_PENDING", label = "需確認強化",
+                message = message, lobbyText = message }
+        end
         local s = self._T.edit
         if s.loading or #s.saves > 0 or s.server == "SAVING" then
             return { blocked = true, code = "SKILL_LOADOUT_PENDING", label = "處理中…",

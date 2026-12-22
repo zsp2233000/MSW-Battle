@@ -69,8 +69,10 @@ test('#161 MatchedBattle settles mesos once for enemy kills, skips guards, resen
   assert.match(body(matched, 'HandleResultReconnect'), /self\._T\.mesosSent\[profile\] = nil/);
   assert.match(body(matched, 'OnEndPlay'), /_PlayerEconomyStorage:Finish\(operation, "FAILED"\)/);
   assert.match(matched, /method boolean IsCurrentLocalReceipt\(table receipt\)/);
-  assert.match(body(matched, 'MesosReceipt'), /gained = operation\.gained \}/);
-  assert.doesNotMatch(body(matched, 'MesosReceipt'), /kills|mesos =/);
+  const receipt = body(matched, 'MesosReceipt');
+  assert.match(receipt, /gained = operation\.gained, mesos = mesos \}/);
+  assert.match(receipt, /operation\.status == "SAVED" and operation\.mesos or nil/);
+  assert.doesNotMatch(receipt, /kills/);
   assert.match(body(matched, 'ReceiveMesosResult'), /receipt\.status == "PENDING"/);
   assert.match(read('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), /@ExecSpace\("Client"\)\n    method void ReceiveMesosResult\(table receipt\)/);
 });

@@ -69,9 +69,42 @@ script FormationStorage extends Logic
     @ExecSpace("ServerOnly")
     method void CompareSnapshot(string owner, string key, string expected, string raw, any complete)
         -- Update an existing entry only when its exact snapshot still owns the slot.
-        self:Storage(owner):UpdateAsync(key, expected, raw, function(code, savedKey, saved)
-            complete(_DocumentCodes:Status(code))
-        end)
+        self:Backend():Dispatch("COMPARE", key, function(reply)
+            self:Storage(owner):UpdateAsync(key, expected, raw, function(code) reply(code) end)
+        end, function(code) complete(_DocumentCodes:Status(code)) end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void PrepareSnapshot(string owner, string key, string expected, string raw, any allowed, any complete)
+        -- Reserve an existing document without changing gameplay data. A late reservation
+        -- cannot commit a purchase; the caller must observe success before submitting that CAS.
+        self:Backend():Dispatch("PREPARE", key, function(reply)
+            if not allowed() then reply(_DocumentCodes.Invalid) return end
+            self:BeginExclusive(owner, key, function(status, guard)
+                if status ~= _DocumentCodes.OkStatus then reply(_DocumentCodes:Diagnostic(status)) return end
+                if not allowed() then
+                    self:EndExclusive(guard)
+                    reply(_DocumentCodes.Invalid)
+                    return
+                end
+                self:Storage(owner):UpdateAsync(key, expected, raw, function(code)
+                    self:EndExclusive(guard)
+                    reply(code == _DocumentCodes.NotFound and _DocumentCodes.Conflict or code)
+                end)
+            end)
+        end, function(code) complete(_DocumentCodes:Status(code)) end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CommitPreparedSnapshot(string owner, string key, string expected, string raw, any allowed, any complete)
+        -- The unique persisted reservation is the guard for this CAS. Do not retain a
+        -- room-local lock on timeout: recovery can invalidate the exact expected bytes.
+        self:Backend():Dispatch("WRITE", key, function(reply)
+            if not allowed() then reply(_DocumentCodes.Invalid) return end
+            self:Storage(owner):UpdateAsync(key, expected, raw, function(code)
+                reply(code == _DocumentCodes.NotFound and _DocumentCodes.Conflict or code)
+            end)
+        end, function(code) complete(_DocumentCodes:Status(code)) end)
     end
 
     @ExecSpace("ServerOnly")

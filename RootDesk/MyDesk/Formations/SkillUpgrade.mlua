@@ -53,20 +53,19 @@ script SkillUpgrade extends Logic
             return
         end
         local function eligible() return self:Library(userId, lease) end
+        local library = eligible()
         local function finish(status, document)
-            local library = eligible()
             _StandbyGuard:ReleaseUpgrade(userId, lease)
-            if _UserService:GetUserEntityByUserId(userId) ~= player then return end
-            if library == nil then status = "LOCKED" end
             log("[VRF][Upgrade] skill=" .. skillId .. " status=" .. status)
+            if _UserService:GetUserEntityByUserId(userId) ~= player then return end
             if status ~= "OK" then
                 self:Receive(sequence, status, "", {}, userId)
                 return
             end
+            -- Eligibility is checked before dispatching the CAS, never used to reinterpret its result.
             self:Receive(sequence, status, string.format("%.0f", document.mesos), self:Rows(document, library), userId)
-            if skillId ~= "" then _FactionWar:RefreshTownMesosForProfile(lease.profile) end
         end
-        if eligible() == nil then finish("LOCKED", nil) return end
+        if library == nil then finish("LOCKED", nil) return end
         _PlayerEconomyStorage:Upgrade(lease.profile, skillId, level, eligible, finish)
     end
 
@@ -103,7 +102,12 @@ script SkillUpgrade extends Logic
         self._T.page = 1
         self._T.rows = {}
         self._T.balance = ""
-        self:Send("", 0)
+        if self._T.pending then
+            self:Render("處理中…")
+            _EntityService:GetEntityByPath("/ui/SkillUpgradeGroup/Overlay"):SetEnable(true)
+        else
+            self:Send("", 0)
+        end
     end
 
     @ExecSpace("ClientOnly")
@@ -130,6 +134,7 @@ script SkillUpgrade extends Logic
         self._T.reload = false
         self._T.elapsed = 0
         self._T.purchase = skillId ~= ""
+        if self._T.purchase then self._T.unconfirmed = true end
         self:Render("處理中…")
         self:Request(self._T.sequence, skillId, level)
     end
@@ -138,6 +143,13 @@ script SkillUpgrade extends Logic
     method void Receive(integer sequence, string status, string balance, table rows)
         if sequence ~= self._T.sequence or not self._T.pending then return end
         self._T.pending = false
+        if status == "OK" or (self._T.purchase and (status == "LOCKED" or status == "FUNDS"
+            or status == "MAX" or status == "UNLISTED" or status == "STALE")) then
+            self._T.unconfirmed = false
+        elseif status == "BUSY" then
+            self._T.unconfirmed = true
+        end
+        if not self._T.town then return end
         if status == "LOCKED" then
             local town = self._T.town
             self:Close()
@@ -148,7 +160,8 @@ script SkillUpgrade extends Logic
         if status ~= "OK" then
             self._T.reload = true
             local messages = { CATALOG = "技能庫尚未就緒，請重試", FUNDS = "楓幣不足", MAX = "已滿級", UNLISTED = "技能已下架",
-                TIMEOUT = "逾時，請重新讀取確認結果", STALE = "技能等級已變動" }
+                TIMEOUT = "逾時，請重新讀取確認結果", BUSY = "強化尚未確認，請稍後重新讀取",
+                STALE = "技能等級已變動" }
             self:Render(messages[status] or "資料未確認，請重新讀取")
             return
         end
@@ -232,8 +245,7 @@ script SkillUpgrade extends Logic
         local player = _UserService.LocalPlayer
         local map = isvalid(player) and player.CurrentMapName or ""
         if self._T.map ~= map then self:BindTown(map) end
-        if not self._T.town then return end
-        if not isvalid(player) or player.CurrentMapName ~= self._T.town then self:Close() return end
+        if self._T.town and (not isvalid(player) or player.CurrentMapName ~= self._T.town) then self:Close() end
         if self._T.pending then
             self._T.elapsed = self._T.elapsed + delta
             if self._T.elapsed > 10 then self:Receive(self._T.sequence, "TIMEOUT", "", {}) end
@@ -241,9 +253,14 @@ script SkillUpgrade extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method boolean Unconfirmed()
+        -- Match UI must see this even when the upgrade overlay is closed.
+        return self._T.unconfirmed == true
+    end
+
+    @ExecSpace("ClientOnly")
     method void Close()
         self._T.town = nil
-        self._T.pending = false
         local overlay = _EntityService:GetEntityByPath("/ui/SkillUpgradeGroup/Overlay")
         if isvalid(overlay) then overlay:SetEnable(false) end
         _OverlayCoordinator:Close(_OverlayCoordinator.UpgradeLayer)
@@ -253,6 +270,7 @@ script SkillUpgrade extends Logic
     method void OnEndPlay()
         self:BindTown("")
         self:Close()
+        self._T.pending, self._T.unconfirmed = false, false
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.key) end
         end

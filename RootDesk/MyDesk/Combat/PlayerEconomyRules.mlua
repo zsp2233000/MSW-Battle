@@ -98,9 +98,15 @@ script PlayerEconomyRules extends Logic
             return false
         end
         for key, _ in pairs(document) do
-            if key ~= "schema" and key ~= "mesos" and key ~= "skillLevels" and key ~= "settled" then
+            if key ~= "schema" and key ~= "mesos" and key ~= "skillLevels" and key ~= "settled"
+                and key ~= "upgradeId" and key ~= "upgradeUntil" then
                 return false
             end
+        end
+        if document.upgradeId ~= nil or document.upgradeUntil ~= nil then
+            if type(document.upgradeId) ~= "string" or #document.upgradeId ~= 32
+                or string.match(document.upgradeId, "^%x+$") == nil
+                or not self:IsValidMesos(document.upgradeUntil) or document.upgradeUntil == 0 then return false end
         end
         if not self:IsValidMesos(document.mesos) then return false end
         for skillId, level in pairs(document.skillLevels) do

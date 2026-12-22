@@ -188,13 +188,16 @@ script PlayerSkillCaster extends Component
         if not isvalid(self.Entity) or (side ~= "PLAYER" and side ~= "ENEMY") then return nil end
         local key = self:SkillRequestKey()
         if key == "" then return nil end
-        local now = _UtilLogic.ElapsedSeconds
-        if self._T.requestedKey ~= key or now >= (self._T.nextBarRequest or 0) then
-            self._T.requestedKey, self._T.nextBarRequest = key, now + self.BarRequestSeconds
-            self:RequestSkillBar(key)
-        end
         local bar = self._T.privateBar
-        if bar == nil or bar.key ~= key or bar.side ~= side then return nil end
+        if bar == nil or bar.key ~= key or bar.side ~= side then
+            local now = _UtilLogic.ElapsedSeconds
+            if self._T.requestedKey ~= key or now >= (self._T.nextBarRequest or 0) then
+                self._T.requestedKey, self._T.nextBarRequest = key, now + self.BarRequestSeconds
+                self:RequestSkillBar(key)
+                bar = self._T.privateBar
+            end
+            if bar == nil or bar.key ~= key or bar.side ~= side then return nil end
+        end
         ---@type BattleView
         local view = self.Entity:GetComponent("script.BattleView")
         local sign = isvalid(view) and view:GetViewerSign() or 1

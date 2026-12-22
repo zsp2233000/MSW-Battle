@@ -306,8 +306,9 @@ script MatchedBattle extends Component
 
     @ExecSpace("ServerOnly")
     method table MesosReceipt(string profile, table operation)
-        -- Project only the match award and settlement status needed by the battle result screen.
-        return { matchId = operation.matchId, profile = profile, status = operation.status, gained = operation.gained }
+        -- Only the owning participant receives the confirmed post-settlement balance.
+        local mesos = operation.status == "SAVED" and operation.mesos or nil
+        return { matchId = operation.matchId, profile = profile, status = operation.status, gained = operation.gained, mesos = mesos }
     end
 
     @ExecSpace("ClientOnly")
@@ -407,7 +408,7 @@ script MatchedBattle extends Component
                     local mesosReceipt = self:MesosReceipt(profile, mesosOp)
                     self._T.mesosSent[profile] = { entity = user, status = mesosOp.status }
                     self:ReceiveMesosResult(mesosReceipt, userId)
-                    log("[VRF][ResultMesos] sent profile=" .. profile .. " status=" .. mesosReceipt.status .. " gained=" .. tostring(mesosReceipt.gained) .. " mesos=" .. tostring(mesosReceipt.mesos))
+                    log("[VRF][ResultMesos] sent profile=" .. profile .. " status=" .. mesosReceipt.status .. " gained=" .. tostring(mesosReceipt.gained) .. " mesos=" .. tostring(mesosReceipt.mesos or "unconfirmed"))
                 end
                 local side = war ~= nil and war.profiles[profile] or nil
                 if side ~= nil and _MatchFlow:Player(userId) == user then

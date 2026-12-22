@@ -5,7 +5,7 @@
 - **離線**：以 `node tests/<name>_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -` 跑 `player_economy`、`matched_skill_loadout`、`faction_war_skill_loadout`、`player_skill`、`player_skill_session`。涵蓋共享寫入鎖、讀取失敗、續約、取消後重排、舊票券、缺席複製、真人／守衛與本局 Tooltip；比對全場／選點傷害和原本的半徑、冷卻、次數、控場。舊票券若整個等級欄位不存在，沿用 Lv1；有等級欄位但不完整的票券拒絕解析。
 - **Maker Play**：從大廳起始，用 [`matched_skill_levels_runtime_probe.lua`](matched_skill_levels_runtime_probe.lua) 的 `step`，依檔頭指定的執行空間發送。`HOLD_PEER=true` 先讓真人對手缺席，確認正式戰鬥已開始後執行 `releasePeer`、`peerCast`；用 `try_reconnect` 之後再執行 `hover` 可檢查重連後的自己的 Tooltip。最後執行 `cleanup`，再停止 Maker Play。經濟、配置、編隊、怪物等級使用隔離鍵；正式交接鍵會先備份，測後還原。不要讓正式配對探針跑到結算。
 - **Maker 結果**：真人票券不同技能等級，現場施放天怒 `Lv.3／24`；缺席方晚到後施放高空箭 `Lv.7／16`；重連仍顯示自己的 `Lv.3／24`。舊票券解碼保留原配置。守衛戰確認玩家天怒 `Lv.8` 對三隻守衛各造成 34 傷害，守衛沒有技能列。測試戰場首次和重打都實際造成 20 傷害，Tooltip 顯示 `Lv.1`。
-- **驗收邊界**：Tooltip 由實際收到的客戶端資料渲染，探針呼叫 hover handler（不驗滑鼠命中）。發布後仍須測兩個 WorldInstance：A 保留逾時未確認的升級，在 B 重登重排時應拒絕，確認後才可開排；同時驗跨實例交接、缺席、重連。原生 API 只文件化同一 WorldInstance 的房間共享，Maker 不能證明跨實例的寫入狀態可見。若發布環境的 guard 確實隔離，跨實例排隊需另設持久化寫入確認機制。
+- **驗收邊界**：Tooltip 由實際收到的客戶端資料渲染，探針呼叫 hover handler（不驗滑鼠命中）。發布後仍須測兩個 WorldInstance：A 保留逾時未確認的升級，在 B 重登重排時應拒絕，確認後才可開排；同時驗跨實例交接、缺席、重連。強化扣款前會在同一楓幣文件保存短期預約；其他實例讀到尚未確認的預約時拒絕開排。逾期重新讀取以同一筆預約的完整內容做條件更新，舊扣款與取消最多只能有一筆成功。離線測試模擬兩實例不共用記憶體鎖；Maker 仍不能取代發布世界的跨實例驗收。
 
 ## 技能管理：目前技能等級與實際傷害（#165）
 

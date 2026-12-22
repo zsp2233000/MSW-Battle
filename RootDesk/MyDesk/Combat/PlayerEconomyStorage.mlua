@@ -4,13 +4,19 @@ script PlayerEconomyStorage extends Logic
     property string StorageKey = "PlayerEconomyV1"
     property integer MaxAttempts = 5
     property number TimeoutSeconds = 5
+    property number UpgradeRecoverySeconds = 12
 
     method string Encode(table document)
         -- Native JSONEncode rejects empty Lua tables; emit explicit empty containers and exact integers.
         local skillLevels = next(document.skillLevels) == nil and "{}" or _HttpService:JSONEncode(document.skillLevels)
         local settled = #document.settled == 0 and "[]" or _HttpService:JSONEncode(document.settled)
+        local reservation = ""
+        if document.upgradeId ~= nil then
+            reservation = ',"upgradeId":"' .. document.upgradeId .. '","upgradeUntil":'
+                .. string.format("%.0f", document.upgradeUntil)
+        end
         return '{"schema":1,"mesos":' .. string.format("%.0f", document.mesos)
-            .. ',"skillLevels":' .. skillLevels .. ',"settled":' .. settled .. '}'
+            .. ',"skillLevels":' .. skillLevels .. ',"settled":' .. settled .. reservation .. '}'
     end
 
     method table Decode(string raw)
@@ -33,10 +39,35 @@ script PlayerEconomyStorage extends Logic
                 if document == nil then
                     log_error("[VRF][PlayerEconomy] invalid document profile=" .. profile)
                     complete(_DocumentCodes.InvalidStatus, nil, nil)
+                elseif document.upgradeId ~= nil then
+                    self:ReconcileUpgrade(profile, key, raw, document, complete)
                 else
                     complete(_DocumentCodes.OkStatus, document, raw)
                 end
             end
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ReconcileUpgrade(string profile, string key, string raw, table document, any complete)
+        -- Expiry allows an attempt to cancel, never a blind unlock. The late purchase
+        -- and cancellation race on the exact, unique reservation; only one can commit.
+        if DateTime.UtcNow.Elapsed < document.upgradeUntil then
+            -- The reservation has not changed the last confirmed balance. Only OK
+            -- may be used for purchases, editing or building a match snapshot.
+            complete(_DocumentCodes.BusyStatus, document, raw)
+            return
+        end
+        document.upgradeId, document.upgradeUntil = nil, nil
+        local confirmed = self:Encode(document)
+        _FormationStorage:CompareSnapshot(profile, key, raw, confirmed, function(status)
+            if status ~= _DocumentCodes.OkStatus then
+                -- Another writer may have committed. Never report our stale candidate.
+                complete(status, nil, nil)
+                return
+            end
+            log("[VRF][PlayerEconomy] expired upgrade cancelled profile=" .. profile)
+            complete(status, document, confirmed)
         end)
     end
 
@@ -51,14 +82,17 @@ script PlayerEconomyStorage extends Logic
             return { failure = "SKILL_LEVELS_PENDING" }
         end
         if before.status ~= _DocumentCodes.OkStatus or not current() then return { failure = "SKILL_LEVELS_READ_FAILED" } end
-        local done, levels = false, nil
+        local done, levels, readStatus = false, nil, ""
         self:Read(profile, function(code, document)
+            readStatus = code
             if code == _DocumentCodes.OkStatus and document ~= nil then levels = document.skillLevels end
             done = true
         end)
-        if not _MatchRuntime:Await(timeout, function() return done end, current) or levels == nil or not current() then
+        if not _MatchRuntime:Await(timeout, function() return done end, current) or not current() then
             return { failure = "SKILL_LEVELS_READ_FAILED" }
         end
+        if readStatus == _DocumentCodes.BusyStatus then return { failure = "SKILL_LEVELS_PENDING" } end
+        if levels == nil then return { failure = "SKILL_LEVELS_READ_FAILED" } end
         local after = _FormationStorage:ObserveGuard(profile, self.StorageKey)
         if not current() then return { failure = "SKILL_LEVELS_READ_FAILED" } end
         if after.status == _DocumentCodes.BusyStatus then return { failure = "SKILL_LEVELS_PENDING" } end
@@ -69,37 +103,98 @@ script PlayerEconomyStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void Upgrade(string profile, string skillId, integer expectedLevel, any eligibleLibrary, any complete)
-        -- Empty id is a read-only quote. Revalidate after async read, immediately before CAS.
-        local policy = { attempts = 1, timeout = self.TimeoutSeconds }
-        _FormationStorage:Mutate(profile, self.StorageKey, policy, function(raw)
+        -- Publish an unchanged reservation before purchasing, so another instance
+        -- cannot mistake still-readable old levels for a confirmed snapshot.
+        local key = self.StorageKey
+        local request = {}
+        self._T.upgrades = self._T.upgrades or {}
+        local requests = self._T.upgrades
+        requests[request] = true
+        local function finish(status, document)
+            if request.closed then return end
+            request.closed = true
+            requests[request] = nil
+            _TimerService:ClearTimer(request.timer)
+            complete(status, document)
+        end
+        request.timer = _TimerService:SetTimerOnce(function() finish(_DocumentCodes.TimeoutStatus, nil) end, self.TimeoutSeconds)
+        self:Read(profile, function(status, doc, raw)
+            if request.closed then return end
+            if status ~= _DocumentCodes.OkStatus then finish(status, nil) return end
             local library = eligibleLibrary()
-            if library == nil then return { value = "LOCKED" } end
-            local doc = _PlayerEconomyRules:DefaultDocument()
-            if raw ~= nil then
-                doc = self:Decode(raw)
-                if doc == nil then return { failed = true } end
+            if library == nil then finish("LOCKED", nil) return end
+            if skillId == "" then finish(status, doc) return end
+            local quote = self:QuoteUpgrade(doc, library, skillId, expectedLevel)
+            if quote.refusal ~= nil then finish(quote.refusal, nil) return end
+            -- A valid purchase always has existing bytes: a missing save has zero mesos.
+            local expires = DateTime.UtcNow.Elapsed + math.floor(self.UpgradeRecoverySeconds * 1000)
+            doc.upgradeId, doc.upgradeUntil = _UtilLogic:NewGuid(), expires
+            local reserved = self:Encode(doc)
+            doc.upgradeId, doc.upgradeUntil = nil, nil
+            doc.mesos = doc.mesos - quote.cost
+            doc.skillLevels[skillId] = expectedLevel + 1
+            local upgraded = self:Encode(doc)
+            local limit = _PlayerEconomyRules.MaxDocumentBytes
+            if #reserved > limit or #upgraded > limit then finish(_DocumentCodes.InvalidStatus, nil) return end
+            local function active()
+                return not request.closed and DateTime.UtcNow.Elapsed < expires and eligibleLibrary() ~= nil
             end
-            if skillId == "" then return { value = doc } end
-            local listed = false
-            for _, skill in ipairs(library) do
-                if skill.SkillId == skillId then listed = true break end
+            local function cancelReservation(reason)
+                -- No debit was dispatched. Fence cleanup so it cannot replace newer bytes.
+                _FormationStorage:CompareSnapshot(profile, key, reserved, raw, function(cancelled)
+                    log("[VRF][PlayerEconomy] upgrade reservation cancelled reason=" .. reason .. " status=" .. cancelled)
+                    finish(cancelled == _DocumentCodes.OkStatus and reason or cancelled, nil)
+                end)
             end
-            if not listed then return { value = "UNLISTED" } end
-            local level = doc.skillLevels[skillId] or _PlayerEconomyRules.MinSkillLevel
-            if level ~= expectedLevel then return { value = "STALE" } end
-            if level >= _PlayerEconomyRules.MaxSkillLevel then return { value = "MAX" } end
-            local cost = _PlayerEconomyRules:UpgradeCost(level)
-            if doc.mesos < cost then return { value = "FUNDS" } end
-            doc.mesos = doc.mesos - cost
-            doc.skillLevels[skillId] = level + 1
-            local bytes = self:Encode(doc)
-            if #bytes > _PlayerEconomyRules.MaxDocumentBytes then return { failed = true } end
-            return { bytes = bytes, value = doc }
-        end, function(status, value)
-            if status ~= _DocumentCodes.OkStatus then complete(status, nil)
-            elseif type(value) == "string" then complete(value, nil)
-            else complete(status, value) end
+            _FormationStorage:PrepareSnapshot(profile, key, raw, reserved, active, function(prepared)
+                if self._T.upgrades ~= requests then return end
+                if prepared ~= _DocumentCodes.OkStatus then finish(prepared, nil) return end
+                if request.closed then cancelReservation(_DocumentCodes.TimeoutStatus) return end
+                local refusal = ""
+                local function mayCommit()
+                    if request.closed or DateTime.UtcNow.Elapsed >= expires then
+                        refusal = _DocumentCodes.TimeoutStatus
+                    else
+                        local current = eligibleLibrary()
+                        if current == nil then refusal = "LOCKED"
+                        elseif not self:IsSkillListed(current, skillId) then refusal = "UNLISTED" end
+                    end
+                    return refusal == ""
+                end
+                _FormationStorage:CommitPreparedSnapshot(profile, key, reserved, upgraded, mayCommit, function(committed)
+                    if self._T.upgrades ~= requests then return end
+                    if committed == _DocumentCodes.OkStatus then
+                        -- A late success still refreshes the HUD, even if the request or window ended.
+                        finish(committed, doc)
+                        self:AnnounceUpdated(profile)
+                        log("[VRF][PlayerEconomy] upgrade saved profile=" .. profile .. " skill=" .. skillId)
+                    elseif refusal ~= "" then
+                        cancelReservation(refusal)
+                    else
+                        finish(committed, nil)
+                    end
+                end)
+            end)
         end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean IsSkillListed(table library, string skillId)
+        for _, skill in ipairs(library) do
+            if skill.SkillId == skillId then return true end
+        end
+        return false
+    end
+
+    @ExecSpace("ServerOnly")
+    method table QuoteUpgrade(table doc, table library, string skillId, integer expectedLevel)
+        if not self:IsSkillListed(library, skillId) then return { refusal = "UNLISTED" } end
+        local level = doc.skillLevels[skillId] or _PlayerEconomyRules.MinSkillLevel
+        if level ~= expectedLevel then return { refusal = "STALE" } end
+        if level >= _PlayerEconomyRules.MaxSkillLevel then return { refusal = "MAX" } end
+        local cost = _PlayerEconomyRules:UpgradeCost(level)
+        if doc.mesos < cost then return { refusal = "FUNDS" } end
+        return { cost = cost }
     end
 
     @ExecSpace("ServerOnly")
@@ -184,6 +279,8 @@ script PlayerEconomyStorage extends Logic
         if applied.duplicate then
             return { value = { duplicate = true, mesos = applied.document.mesos, gained = 0 } }
         end
+        -- Settlement may supersede a purchase reservation, but never loses a kill reward.
+        -- The purchase's exact reservation CAS then fails and its caller must reread.
         local encoded = self:Encode(applied.document)
         if #encoded > _PlayerEconomyRules.MaxDocumentBytes then return { failed = true } end
         return { bytes = encoded, value = { duplicate = false, mesos = applied.document.mesos, gained = operation.reward } }
@@ -191,7 +288,13 @@ script PlayerEconomyStorage extends Logic
 
     @ExecSpace("ServerOnly")
     method void OnEndPlay()
-        -- Abandon pending settlements during teardown without issuing shutdown storage writes.
+        -- Abandon pending work without issuing shutdown storage writes. Persisted
+        -- reservations can be reconciled by the next room or instance that reads them.
+        for request, _ in pairs(self._T.upgrades or {}) do
+            request.closed = true
+            _TimerService:ClearTimer(request.timer)
+        end
+        self._T.upgrades = {}
         for operation, _ in pairs(self._T.operations or {}) do self:Finish(operation, "FAILED") end
     end
 

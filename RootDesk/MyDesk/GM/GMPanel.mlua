@@ -857,7 +857,7 @@ script GMPanel extends Logic
             local name = row:GetChildByName("Name")
             if data.skillId then
                 name.UITransformComponent.RectSize = Vector2(330, 50)
-                name.TextGUIRendererComponent.Text = data.skillName
+                name.TextGUIRendererComponent.Text = data.skillName ~= "" and data.skillName or data.skillId
                 local code = row:GetChildByName("SkillCode")
                 code:SetEnable(true)
                 code.TextGUIRendererComponent.Text = data.skillId

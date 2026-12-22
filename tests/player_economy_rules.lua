@@ -63,6 +63,9 @@ log = function() end
 log_error = function() end
 
 local rules, storage = _PlayerEconomyRules, _PlayerEconomyStorage
+local guid = 0
+_UtilLogic = { NewGuid = function() guid = guid + 1; return string.format("%032x", guid) end }
+DateTime = { UtcNow = { Elapsed = 1000 } }
 
 local function resetBackend()
     timers = {}
@@ -396,6 +399,129 @@ do
     check(buy(1) == _DocumentCodes.TimeoutStatus, "lost acknowledgement requires reread")
     st, doc = readDoc("buyer")
     check(doc.mesos == 150 and doc.skillLevels.fire == 2, "confirmed by reread, not blind repeat")
+end
+
+-- A write still waiting to be dispatched cannot buy a level after the request timed out.
+do
+    backend = resetBackend()
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=100, settled={}, skillLevels={}}))
+    local dispatch, held = backend.Dispatch, nil
+    backend.Dispatch = function(self, op, key, perform, cb)
+        if op == "WRITE" or op == "PREPARE" then
+            held = function() dispatch(self, op, key, perform, cb) end
+        else
+            dispatch(self, op, key, perform, cb)
+        end
+    end
+    local status
+    storage:Upgrade("buyer", "fire", 1, function() return {{SkillId="fire"}} end, function(s) status = s end)
+    check(held ~= nil and status == nil, "purchase is waiting to dispatch")
+    drainTimers()
+    check(status == "TIMEOUT", "waiting purchase times out")
+    backend.Dispatch = dispatch
+    check(storage:ReadForMatch("buyer", 2, function() return true end).levels ~= nil, "confirmed old level can queue")
+    held()
+    local _, confirmed = readDoc("buyer")
+    check(confirmed.mesos == 100 and confirmed.skillLevels.fire == nil, "a closed purchase cannot charge after queue admission")
+end
+
+-- An unconfirmed native commit is visible through the persisted document, even without the local writer guard.
+do
+    backend = resetBackend()
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=100, settled={}, skillLevels={}}))
+    local bucket = backend:Storage("buyer")
+    local cas, late, writes = bucket.UpdateAsync, nil, 0
+    bucket.UpdateAsync = function(self, key, expected, value, reply)
+        writes = writes + 1
+        if writes ~= 2 then cas(self, key, expected, value, reply) return end
+        late = function() cas(self, key, expected, value, function(code) check(code ~= 0, "old native CAS is fenced after recovery") end) end
+        reply(_DocumentCodes.Timeout, key, nil)
+    end
+    local status
+    storage:Upgrade("buyer", "fire", 1, function() return {{SkillId="fire"}} end, function(s) status = s end)
+    check(status == "TIMEOUT" and late ~= nil, "the dispatched purchase timed out without committing")
+    -- A different instance can see the same bytes but has no access to the original local guard or lease.
+    backend.ObserveGuard = function() return { status = "OK", version = "" } end
+    check(storage:ReadForMatch("buyer", 2, function() return true end).failure == "SKILL_LEVELS_PENDING", "another instance refuses unconfirmed levels")
+    DateTime.UtcNow.Elapsed = 60000
+    local result, confirmed = readDoc("buyer")
+    check(result == "OK" and confirmed.mesos == 100, "explicit reread safely recovers the uncommitted purchase")
+    late()
+    check(storage:ReadForMatch("buyer", 2, function() return true end).levels.fire == nil, "fresh queue sees unchanged levels")
+    storage:Upgrade("buyer", "fire", 1, function() return {{SkillId="fire"}} end, function(s) status = s end)
+    local _, upgraded = readDoc("buyer")
+    check(status == "OK" and upgraded.skillLevels.fire == 2 and upgraded.mesos == 50, "fresh purchase succeeds once after reconciliation")
+end
+
+-- A late prepare has not submitted any debit. It can cancel its own marker immediately.
+do
+    backend = resetBackend()
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=100, settled={}, skillLevels={}}))
+    local dispatch, acknowledge = backend.Dispatch, nil
+    backend.Dispatch = function(self, op, key, perform, cb)
+        if op == "PREPARE" then
+            return dispatch(self, op, key, perform, function(code) acknowledge = function() cb(code) end end)
+        end
+        dispatch(self, op, key, perform, cb)
+    end
+    local status
+    storage:Upgrade("buyer", "fire", 1, function() return {{SkillId="fire"}} end, function(s) status = s end)
+    check(acknowledge ~= nil, "native prepare saved but ack is held")
+    drainTimers()
+    check(status == "TIMEOUT", "lost prepare ack expires the request")
+    acknowledge()
+    local confirmedStatus, confirmed = readDoc("buyer")
+    check(confirmedStatus == "OK" and confirmed.mesos == 100 and not confirmed.skillLevels.fire,
+        "late prepare acknowledgement cancels the reservation before expiry without debiting")
+end
+
+-- The scoped Maker injector can fail prepare without affecting reads or normal settlement.
+do
+    backend = resetBackend()
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=100, settled={}, skillLevels={}}))
+    _FormationStorage:UseBackend(_StorageFaults:Wrap(backend))
+    _StorageFaults:ConfigureMakerSnapshotResponse(storage.StorageKey, "PREPARE", "FAIL", 0)
+    local status
+    storage:Upgrade("buyer", "fire", 1, function() return {{SkillId="fire"}} end, function(s) status = s end)
+    local confirmedStatus, confirmed = readDoc("buyer")
+    check(status == "TIMEOUT" and confirmedStatus == "OK" and confirmed.mesos == 100,
+        "prepare fault preserves confirmed bytes")
+    local settlement = storage:Settle("buyer", "other-match", {slime=1}, false)
+    check(settlement.status == "SAVED" and settlement.mesos == 110, "prepare fault does not leak onto ordinary writes")
+end
+
+-- Republishing the library after prepare can withdraw a skill without losing the real refusal reason.
+do
+    backend = resetBackend()
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=100, settled={}, skillLevels={}}))
+    local dispatch, listed = backend.Dispatch, true
+    backend.Dispatch = function(self, op, key, perform, cb)
+        if op == "WRITE" then listed = false end
+        dispatch(self, op, key, perform, cb)
+    end
+    local status
+    storage:Upgrade("buyer", "fire", 1, function() return listed and {{SkillId="fire"}} or {} end,
+        function(s) status = s end)
+    local confirmedStatus, confirmed = readDoc("buyer")
+    check(status == "UNLISTED" and confirmedStatus == "OK" and confirmed.mesos == 100,
+        "a skill delisted before final dispatch is reported as unlisted and not charged")
+end
+
+-- Closing the overlay does not unblock lobby/war until a definitive answer or a fresh read.
+do
+    local overlay = _OverlayCoordinator
+    _OverlayCoordinator = { Close = function() end }
+    _EntityService = { GetEntityByPath = function() return nil end }
+    isvalid = function(entity) return entity ~= nil end
+    _SkillUpgrade._T = { sequence = 1, pending = true, purchase = true, unconfirmed = true, town = "zuoying" }
+    _SkillUpgrade:Close()
+    check(_PlayerSkillManagementState:Readiness().code == "SKILL_LEVELS_PENDING", "closing while purchasing leaves client queue blocked")
+    _SkillUpgrade:Receive(1, "TIMEOUT", "", {})
+    check(_PlayerSkillManagementState:Readiness().code == "SKILL_LEVELS_PENDING", "timeout with window closed still blocks both queues")
+    _SkillUpgrade._T.sequence, _SkillUpgrade._T.pending, _SkillUpgrade._T.purchase = 2, true, false
+    _SkillUpgrade:Receive(2, "OK", "100", {})
+    check(not _PlayerSkillManagementState:Readiness().blocked, "confirmed reread re-enables queue")
+    _OverlayCoordinator = overlay
 end
 
 -- Exercise the upgrade RPC with the real standby guard and no client-supplied identity.

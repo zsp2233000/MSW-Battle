@@ -85,15 +85,21 @@ script GMCommandService extends Logic
 
     @ExecSpace("ServerOnly")
     method void Load(string profile, string key, any complete)
-        -- Read the current document without changing the guarded revision.
+        -- Provide a confirmed editable snapshot, not an in-flight purchase reservation.
         local catalog = self:Catalog(key)
         if catalog == nil and key ~= _FormationHandoff.StorageKey then complete({ status = "UNAVAILABLE" }) return end
         self:ReadCurrent(profile, key, catalog, function(code, stored, document, exists)
-            if code ~= _DocumentCodes.OkStatus then complete({ status = "STORAGE_ERROR", storageStatus = code, profile = profile }) return end
-            local response = self:Describe(profile, key, stored, document, exists, catalog)
+            local response = code == _DocumentCodes.OkStatus and self:Describe(profile, key, stored, document, exists, catalog)
+                or self:ReadFailure(profile, code)
             complete(response)
             log("[VRF][GM] load profile=" .. profile .. " key=" .. key .. " status=" .. response.status)
         end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ReadFailure(string profile, string code)
+        local status = (code == _DocumentCodes.BusyStatus or code == _DocumentCodes.TimeoutStatus) and code or "STORAGE_ERROR"
+        return { status = status, storageStatus = code, profile = profile }
     end
 
     @ExecSpace("ServerOnly")
@@ -134,7 +140,7 @@ script GMCommandService extends Logic
         if catalog == nil and key ~= _FormationHandoff.StorageKey then complete({ status = "UNAVAILABLE" }) return end
         self:AcquireGuards(profile, key, complete, function(guard, auditGuard, finish)
             self:ReadCurrent(profile, key, catalog, function(readCode, stored, document, exists)
-                if readCode ~= _DocumentCodes.OkStatus then finish({ status = "STORAGE_ERROR", storageStatus = readCode, profile = profile }, false, false) return end
+                if readCode ~= _DocumentCodes.OkStatus then finish(self:ReadFailure(profile, readCode), false, false) return end
                 if not force and (stored ~= command.expected or exists ~= command.expectedExists) then
                     local response = self:Describe(profile, key, stored, document, exists, catalog)
                     response.status = _DocumentCodes.ConflictStatus
@@ -170,13 +176,27 @@ script GMCommandService extends Logic
 
     @ExecSpace("ServerOnly")
     method void ReadCurrent(string profile, string key, any catalog, any complete)
-        -- Distinguish absence, corruption and storage errors without repairing any of them.
-        _FormationStorage:Read(profile, key, function(status, loadedKey, raw)
-            local missing = status == _DocumentCodes.MissingStatus
-            if not missing and status ~= _DocumentCodes.OkStatus then complete(status, nil, nil, false) return end
-            local stored = missing and "" or raw
-            complete(_DocumentCodes.OkStatus, stored, self:Decode(key, stored, not missing, catalog), not missing)
-        end)
+        -- Absence and corruption keep their existing meanings. An economy reservation
+        -- cannot be edited or archived; expired reservations can be cleared without money moving.
+        local function read(retry)
+            _FormationStorage:Read(profile, key, function(status, loadedKey, raw)
+                local missing = status == _DocumentCodes.MissingStatus
+                if not missing and status ~= _DocumentCodes.OkStatus then complete(status, nil, nil, false) return end
+                local stored = missing and "" or raw
+                local document = self:Decode(key, stored, not missing, catalog)
+                if key ~= _PlayerEconomyStorage.StorageKey or document == nil or document.upgradeId == nil then
+                    complete(_DocumentCodes.OkStatus, stored, document, not missing)
+                    return
+                end
+                _PlayerEconomyStorage:ReconcileUpgrade(profile, key, stored, document, function(code, confirmed, bytes)
+                    if code == _DocumentCodes.OkStatus then complete(code, bytes, confirmed, true)
+                    elseif retry and (code == _DocumentCodes.ConflictStatus or code == _DocumentCodes.MissingStatus) then
+                        read(false)
+                    else complete(code, nil, nil, false) end
+                end)
+            end)
+        end
+        read(true)
     end
 
     @ExecSpace("ServerOnly")
@@ -311,7 +331,7 @@ script GMCommandService extends Logic
             finish(response, retainWriteGuard, false)
         elseif status == _DocumentCodes.ConflictStatus then
             self:ReadCurrent(profile, context.key, context.catalog, function(code, current, currentDocument, currentExists)
-                if code ~= _DocumentCodes.OkStatus then finish({ status = "STORAGE_ERROR", storageStatus = code, profile = profile }, retainWriteGuard, false) return end
+                if code ~= _DocumentCodes.OkStatus then finish(self:ReadFailure(profile, code), retainWriteGuard, false) return end
                 local response = self:Describe(profile, context.key, current, currentDocument, currentExists, context.catalog)
                 response.status = _DocumentCodes.ConflictStatus
                 finish(response, retainWriteGuard, false)

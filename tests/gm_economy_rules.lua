@@ -72,4 +72,23 @@ assert(deleted.status == "SAVED" and not deleted.exists and deleted.mesos == 0)
 local deletion = run("LIST_AUDIT").records[1]
 assert(run("RESTORE_ECONOMY", deleted, {recordId = deletion.id}).raw == "broken")
 assert(not run("RESTORE_ECONOMY", corrupt, {recordId = history[2].id}).exists)
+-- A live reservation is unavailable (including under force); an expired one can be
+-- cleared on load without changing balance or writing an audit entry.
+local auditBefore = #run("LIST_AUDIT").records
+local reservation = { schema = 1, mesos = 73, skillLevels = {}, settled = {},
+    upgradeId = string.rep("a", 32), upgradeUntil = 13000 }
+replace("", _PlayerEconomyStorage:Encode(reservation))
+assert(run("LOAD_ECONOMY").status == "BUSY", "active reservation must not open an editable snapshot")
+assert(run("FORCE_SAVE_LEVELS", nil, {action = "SAVE_ECONOMY", mesos = 2}).status == "BUSY")
+assert(#run("LIST_AUDIT").records == auditBefore)
+DateTime.UtcNow.Elapsed = 14000
+_StorageFaults:ConfigureMakerSnapshotResponse(_PlayerEconomyStorage.StorageKey, "COMPARE", "FAIL", 0)
+local failed = run("LOAD_ECONOMY")
+assert(failed.status == "TIMEOUT" and failed.reason == "TIMEOUT" and failed.code == _DocumentCodes.Timeout,
+    "reconciliation timeout is not a live writer")
+_StorageFaults:ConfigureMakerSnapshotResponse("", "", "", 0)
+local confirmed = run("LOAD_ECONOMY")
+assert(confirmed.status == "READY" and confirmed.mesos == 73 and not _PlayerEconomyStorage:Decode(confirmed.expected).upgradeId)
+assert(#run("LIST_AUDIT").records == auditBefore)
+assert(run("SAVE_ECONOMY", confirmed, {mesos = 74}).status == "SAVED", "first save after fresh load uses the confirmed snapshot")
 print("GM economy rules PASS")

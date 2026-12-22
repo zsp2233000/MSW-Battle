@@ -162,6 +162,8 @@ end
 
 -- 1. Lobby human match (DRAW): both sides get 10 per enemy kill; enemy deaths vs player deaths are NOT swapped.
 local backend = resetBackend()
+backend:Storage("p-home"):SetAsync(_PlayerEconomyStorage.StorageKey,
+    _PlayerEconomyStorage:Encode({ schema = 1, mesos = 7, skillLevels = {}, settled = {} }), function() end)
 local homeUser = makePlayer("u-home", "p-home", nil, "matchprobe")
 local awayUser = makePlayer("u-away", "p-away", nil, "matchprobe")
 local lobby = makeRoom({
@@ -173,24 +175,29 @@ lobby.fireResult()
 lobby.match:SettleEconomy(lobby.battle) -- duplicate trigger must be ignored
 local stH, docH = readBalance("p-home")
 local stA, docA = readBalance("p-away")
-check(stH == _DocumentCodes.OkStatus and docH.mesos == 30, "lobby home earns 10 * enemy deaths (30), got " .. tostring(docH and docH.mesos))
+check(stH == _DocumentCodes.OkStatus and docH.mesos == 37, "home keeps the existing 7 plus 30 earned, got " .. tostring(docH and docH.mesos))
 check(stA == _DocumentCodes.OkStatus and docA.mesos == 20, "lobby away earns 10 * player deaths (20), got " .. tostring(docA and docA.mesos))
 check(#lobby.sentMesos == 2, "each participant receives one targeted mesos receipt")
 for _, msg in ipairs(lobby.sentMesos) do
-    check(msg.receipt.kills == nil and msg.receipt.mesos == nil, "client receipt omits unused kills and total balance")
+    check(msg.receipt.kills == nil, "client receipt omits unused kill count")
     if msg.userId == "u-home" then
-        check(msg.receipt.profile == "p-home" and msg.receipt.status == "SAVED" and msg.receipt.gained == 30, "home receipt has own gained")
+        check(msg.receipt.profile == "p-home" and msg.receipt.status == "SAVED" and msg.receipt.gained == 30
+            and msg.receipt.mesos == 37, "home receipt has own award and new balance")
     else
-        check(msg.receipt.profile == "p-away" and msg.receipt.status == "SAVED" and msg.receipt.gained == 20, "away receipt has own gained")
+        check(msg.receipt.profile == "p-away" and msg.receipt.status == "SAVED" and msg.receipt.gained == 20
+            and msg.receipt.mesos == 20, "away receipt has own award and new balance")
     end
 end
 
 -- 2. Reconnect resends mesos receipt without re-settling.
 lobby.match:HandleResultReconnect({ UserId = "u-home" })
 lobby.match:OnUpdate(0.3)
-check(#lobby.sentMesos == 3 and lobby.sentMesos[3].userId == "u-home" and lobby.sentMesos[3].receipt.gained == 30, "reconnect resends home mesos receipt")
+check(#lobby.sentMesos == 3 and lobby.sentMesos[3].userId == "u-home" and lobby.sentMesos[3].receipt.gained == 30
+    and lobby.sentMesos[3].receipt.mesos == 37, "reconnect resends the same private receipt")
+check(lobby.match:MesosReceipt("p-home", { status = "PENDING", gained = 0, mesos = 0 }).mesos == nil,
+    "a pending receipt does not claim a zero balance")
 stH, docH = readBalance("p-home")
-check(docH.mesos == 30, "reconnect does not double-award")
+check(docH.mesos == 37, "reconnect does not double-award")
 
 -- 3. War guard match: home gets 5 per kill; guard profile is never settled or written.
 backend = resetBackend()
@@ -282,9 +289,14 @@ check(#townMesosReplies == 1 and townMesosReplies[1].town == "zuoying" and townM
 backend:Storage("p-town"):SetAsync(_PlayerEconomyStorage.StorageKey, _PlayerEconomyStorage:Encode({ schema = 1, mesos = 135, skillLevels = {}, settled = {} }), function() end)
 fw:RequestTownStatus()
 check(#townMesosReplies == 2 and townMesosReplies[2].mesos == "135", "funded town player receives updated balance")
+backend:Storage("p-town"):SetAsync(_PlayerEconomyStorage.StorageKey, _PlayerEconomyStorage:Encode({
+    schema = 1, mesos = 135, skillLevels = {}, settled = {}, upgradeId = string.rep("a", 32), upgradeUntil = 9000,
+}), function() end)
+fw:RequestTownStatus()
+check(#townMesosReplies == 3 and townMesosReplies[3].mesos == "135", "town HUD shows last confirmed balance during an active reservation")
 backend:Storage("p-town"):SetAsync(_PlayerEconomyStorage.StorageKey, "{corrupt", function() end)
 fw:RequestTownStatus()
-check(#townMesosReplies == 3 and townMesosReplies[3].mesos == "讀取失敗", "corrupt economy document reports read failure without crashing")
+check(#townMesosReplies == 4 and townMesosReplies[4].mesos == "讀取失敗", "corrupt economy document reports read failure without crashing")
 local _, rawAfter = backend:Storage("p-town"):GetAndWait(_PlayerEconomyStorage.StorageKey)
 check(rawAfter == "{corrupt", "town read never overwrites corrupt bytes")
 

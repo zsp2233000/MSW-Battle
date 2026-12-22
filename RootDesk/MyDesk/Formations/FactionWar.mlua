@@ -402,7 +402,8 @@ script FactionWar extends Logic
         self._T.mesosSeq[userId] = seq
         _PlayerEconomyStorage:Read(profile, function(status, document)
             if (self._T.mesosSeq[userId] or 0) ~= seq or not self:StillIn(player, userId, town) then return end
-            local mesos = status == _DocumentCodes.OkStatus and document ~= nil and string.format("%.0f", document.mesos) or "讀取失敗"
+            local hasBalance = document ~= nil and (status == _DocumentCodes.OkStatus or status == _DocumentCodes.BusyStatus)
+            local mesos = hasBalance and string.format("%.0f", document.mesos) or "讀取失敗"
             self:ReceiveTownMesos(town, mesos, userId)
         end)
     end

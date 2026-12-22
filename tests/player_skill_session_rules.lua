@@ -635,6 +635,15 @@ do
     check(parts.Count1.TextGUIRendererComponent.Text == "x1" and parts.Cd1.TextGUIRendererComponent.Text == "0.4", "rebuilt HUD shows the spent use and time to the later deadline")
     check(parts.Mask1.Enable and math.abs(mask.FillAmount - 0.375) < 0.001 and mask.Color.a == 0.48, "the sweep uses the full shared duration and the shared cooldown color")
     check(parts.Mask2.Enable == false and parts.Cd2.Enable == false, "an empty slot has no mask or countdown even during shared cooldown")
+    local caster = session._T.skillCaster
+    local requestBar, requests = caster.RequestSkillBar, 0
+    function caster:RequestSkillBar(key)
+        requests = requests + 1
+        requestBar(self, key)
+    end
+    _UtilLogic.ElapsedSeconds = 1005
+    input:OnUpdate(0)
+    check(requests == 0 and parts.Count1.TextGUIRendererComponent.Text == "x1", "a current private bar is not polled again")
     _UserService.LocalPlayer = away
     local awayInput, awayParts = skillBarClient()
     awayInput:OnUpdate(0)

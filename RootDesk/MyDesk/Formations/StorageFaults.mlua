@@ -24,6 +24,8 @@ script StorageFaults extends Logic
                 complete(self:FailureCode(), false)
             elseif operation == "WRITE" then
                 self:DispatchWrite(key, send, complete)
+            elseif operation == "PREPARE" or operation == "COMPARE" then
+                self:DispatchSnapshot(operation, key, send, complete)
             else
                 send(complete)
             end
@@ -84,6 +86,29 @@ script StorageFaults extends Logic
         self._T.saveKey = key
         self._T.saveResponse = mode
         self._T.saveResponseDelay = math.max(0, math.min(15, delaySeconds))
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ConfigureMakerSnapshotResponse(string key, string operation, string mode, number delaySeconds)
+        -- Scope reservation/reconciliation faults independently of ordinary WRITE probes.
+        if not Environment:IsMakerPlay() then return end
+        self._T.snapshotFault = { key = key, operation = operation, mode = mode,
+            delay = math.max(0, math.min(15, delaySeconds)) }
+    end
+
+    @ExecSpace("ServerOnly")
+    method void DispatchSnapshot(string operation, string key, any perform, any complete)
+        local fault = self._T.snapshotFault
+        if fault ~= nil and fault.key == key and fault.operation == operation then
+            if fault.mode == "FAIL" then complete(self:FailureCode()) return end
+            if fault.mode == "LATE" then
+                perform(function(code)
+                    self:Schedule(function() complete(code) end, fault.delay)
+                end)
+                return
+            end
+        end
+        perform(complete)
     end
 
     @ExecSpace("ServerOnly")
