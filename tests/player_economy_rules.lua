@@ -507,6 +507,50 @@ do
         "a skill delisted before final dispatch is reported as unlisted and not charged")
 end
 
+-- Definitive final debit refusal can clear the reservation immediately, including a
+-- reply arriving after the client timeout. Failed cleanup keeps the fence in place.
+for _, scenario in ipairs({ "immediate", "late", "blocked cleanup" }) do
+    backend = resetBackend()
+    seedRaw(backend, "buyer", storage:Encode({schema=1, mesos=100, settled={}, skillLevels={}}))
+    local dispatch, deliver = backend.Dispatch, nil
+    backend.Dispatch = function(self, op, key, perform, cb)
+        if op == "WRITE" then
+            if scenario == "late" then deliver = function() cb(_DocumentCodes.Credit) end
+            else cb(_DocumentCodes.Credit) end
+        elseif op == "COMPARE" and scenario == "blocked cleanup" then
+            cb(_DocumentCodes.Credit)
+        else
+            dispatch(self, op, key, perform, cb)
+        end
+    end
+    local savedLog, lines = log, {}
+    log = function(message) table.insert(lines, message) end
+    local replies = {}
+    storage:Upgrade("buyer", "fire", 1, function() return {{SkillId="fire"}} end,
+        function(s) table.insert(replies, s) end)
+    if scenario == "late" then
+        drainTimers()
+        check(#replies == 1 and replies[1] == "TIMEOUT", "frontend times out before final credit refusal")
+        assert(deliver)()
+        check(#replies == 1 and table.concat(lines, "\n"):find("status=CREDIT late=true", 1, true),
+            "late refusal is logged without sending a duplicate reply")
+    elseif scenario == "blocked cleanup" then
+        check(#replies == 1 and replies[1] == "BUSY", "a refused cleanup does not claim confirmation")
+    else
+        check(#replies == 1 and replies[1] == "CREDIT", "confirmed credit refusal is surfaced")
+    end
+    log = savedLog
+    local readStatus, document = readDoc("buyer")
+    check(document.mesos == 100 and not document.skillLevels.fire, "credit refusal cannot debit or level up")
+    if scenario == "blocked cleanup" then
+        check(readStatus == "BUSY" and storage:ReadForMatch("buyer", 2, function() return true end).failure == "SKILL_LEVELS_PENDING",
+            "queue remains fenced when cancellation was refused too")
+    else
+        check(readStatus == "OK" and storage:ReadForMatch("buyer", 2, function() return true end).levels ~= nil,
+            "confirmed cancellation releases queue without waiting for expiry")
+    end
+end
+
 -- Closing the overlay does not unblock lobby/war until a definitive answer or a fresh read.
 do
     local overlay = _OverlayCoordinator
@@ -521,6 +565,9 @@ do
     _SkillUpgrade._T.sequence, _SkillUpgrade._T.pending, _SkillUpgrade._T.purchase = 2, true, false
     _SkillUpgrade:Receive(2, "OK", "100", {})
     check(not _PlayerSkillManagementState:Readiness().blocked, "confirmed reread re-enables queue")
+    _SkillUpgrade._T.sequence, _SkillUpgrade._T.pending, _SkillUpgrade._T.purchase, _SkillUpgrade._T.unconfirmed = 3, true, true, true
+    _SkillUpgrade:Receive(3, "CREDIT", "", {})
+    check(not _PlayerSkillManagementState:Readiness().blocked, "definitive credit refusal re-enables queue even with the overlay closed")
     _OverlayCoordinator = overlay
 end
 

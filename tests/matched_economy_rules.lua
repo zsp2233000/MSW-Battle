@@ -294,9 +294,21 @@ backend:Storage("p-town"):SetAsync(_PlayerEconomyStorage.StorageKey, _PlayerEcon
 }), function() end)
 fw:RequestTownStatus()
 check(#townMesosReplies == 3 and townMesosReplies[3].mesos == "135", "town HUD shows last confirmed balance during an active reservation")
+-- The expired reservation is still readable, but a late purchase wins before cancellation reaches storage.
+local townBucket = backend:Storage("p-town")
+local compareTown = townBucket.UpdateAsync
+local lateTownPurchase = _PlayerEconomyStorage:Encode({ schema = 1, mesos = 85, skillLevels = { fire = 2 }, settled = {} })
+townBucket.UpdateAsync = function(self, key, expected, value, complete)
+    townBucket.UpdateAsync = compareTown
+    self:SetAsync(key, lateTownPurchase, function() end)
+    compareTown(self, key, expected, value, complete)
+end
+DateTime.UtcNow.Elapsed = 10000
+fw:RequestTownStatus()
+check(#townMesosReplies == 4 and townMesosReplies[4].mesos == "85", "HUD rereads when the late purchase wins the expired cancellation CAS")
 backend:Storage("p-town"):SetAsync(_PlayerEconomyStorage.StorageKey, "{corrupt", function() end)
 fw:RequestTownStatus()
-check(#townMesosReplies == 4 and townMesosReplies[4].mesos == "讀取失敗", "corrupt economy document reports read failure without crashing")
+check(#townMesosReplies == 5 and townMesosReplies[5].mesos == "讀取失敗", "corrupt economy document reports read failure without crashing")
 local _, rawAfter = backend:Storage("p-town"):GetAndWait(_PlayerEconomyStorage.StorageKey)
 check(rawAfter == "{corrupt", "town read never overwrites corrupt bytes")
 

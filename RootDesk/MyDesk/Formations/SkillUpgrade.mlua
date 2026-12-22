@@ -144,7 +144,7 @@ script SkillUpgrade extends Logic
         if sequence ~= self._T.sequence or not self._T.pending then return end
         self._T.pending = false
         if status == "OK" or (self._T.purchase and (status == "LOCKED" or status == "FUNDS"
-            or status == "MAX" or status == "UNLISTED" or status == "STALE")) then
+            or status == "MAX" or status == "UNLISTED" or status == "STALE" or status == "CREDIT")) then
             self._T.unconfirmed = false
         elseif status == "BUSY" then
             self._T.unconfirmed = true
@@ -161,7 +161,7 @@ script SkillUpgrade extends Logic
             self._T.reload = true
             local messages = { CATALOG = "技能庫尚未就緒，請重試", FUNDS = "楓幣不足", MAX = "已滿級", UNLISTED = "技能已下架",
                 TIMEOUT = "逾時，請重新讀取確認結果", BUSY = "強化尚未確認，請稍後重新讀取",
-                STALE = "技能等級已變動" }
+                STALE = "技能等級已變動", CREDIT = "資料服務額度不足，請稍後重新讀取" }
             self:Render(messages[status] or "資料未確認，請重新讀取")
             return
         end

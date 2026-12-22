@@ -29,23 +29,36 @@ script PlayerEconomyStorage extends Logic
     @ExecSpace("ServerOnly")
     method void Read(string profile, any complete)
         -- An absent key reads as default 0 mesos without writing; corrupt bytes return INVALID without overwriting.
-        _FormationStorage:Read(profile, self.StorageKey, function(status, key, raw)
-            if status == _DocumentCodes.MissingStatus then
-                complete(_DocumentCodes.OkStatus, _PlayerEconomyRules:DefaultDocument(), "")
-            elseif status ~= _DocumentCodes.OkStatus then
-                complete(status, nil, nil)
-            else
-                local document = self:Decode(raw)
-                if document == nil then
-                    log_error("[VRF][PlayerEconomy] invalid document profile=" .. profile)
-                    complete(_DocumentCodes.InvalidStatus, nil, nil)
-                elseif document.upgradeId ~= nil then
-                    self:ReconcileUpgrade(profile, key, raw, document, complete)
+        local key = self.StorageKey
+        local function read(retry)
+            _FormationStorage:Read(profile, key, function(status, loadedKey, raw)
+                if status == _DocumentCodes.MissingStatus then
+                    complete(_DocumentCodes.OkStatus, _PlayerEconomyRules:DefaultDocument(), "")
+                elseif status ~= _DocumentCodes.OkStatus then
+                    complete(status, nil, nil)
                 else
-                    complete(_DocumentCodes.OkStatus, document, raw)
+                    local document = self:Decode(raw)
+                    if document == nil then
+                        log_error("[VRF][PlayerEconomy] invalid document profile=" .. profile)
+                        complete(_DocumentCodes.InvalidStatus, nil, nil)
+                    elseif document.upgradeId ~= nil then
+                        self:ReconcileUpgrade(profile, key, raw, document, function(code, confirmed, bytes)
+                            -- Native CAS can report NotFound for a failed byte comparison.
+                            -- Read the winner once; never display the expired candidate's balance.
+                            if retry and (code == _DocumentCodes.ConflictStatus or code == _DocumentCodes.MissingStatus) then
+                                log("[VRF][PlayerEconomy] upgrade recovery reread profile=" .. profile .. " status=" .. code)
+                                read(false)
+                            else
+                                complete(code, confirmed, bytes)
+                            end
+                        end)
+                    else
+                        complete(_DocumentCodes.OkStatus, document, raw)
+                    end
                 end
-            end
-        end)
+            end)
+        end
+        read(true)
     end
 
     @ExecSpace("ServerOnly")
@@ -140,10 +153,12 @@ script PlayerEconomyStorage extends Logic
                 return not request.closed and DateTime.UtcNow.Elapsed < expires and eligibleLibrary() ~= nil
             end
             local function cancelReservation(reason)
-                -- No debit was dispatched. Fence cleanup so it cannot replace newer bytes.
+                -- No debit can commit. Fence cleanup so it cannot replace newer bytes.
                 _FormationStorage:CompareSnapshot(profile, key, reserved, raw, function(cancelled)
                     log("[VRF][PlayerEconomy] upgrade reservation cancelled reason=" .. reason .. " status=" .. cancelled)
-                    finish(cancelled == _DocumentCodes.OkStatus and reason or cancelled, nil)
+                    if cancelled == _DocumentCodes.OkStatus then finish(reason, nil)
+                    elseif cancelled == _DocumentCodes.CreditStatus then finish(_DocumentCodes.BusyStatus, nil)
+                    else finish(cancelled, nil) end
                 end)
             end
             _FormationStorage:PrepareSnapshot(profile, key, raw, reserved, active, function(prepared)
@@ -168,10 +183,18 @@ script PlayerEconomyStorage extends Logic
                         finish(committed, doc)
                         self:AnnounceUpdated(profile)
                         log("[VRF][PlayerEconomy] upgrade saved profile=" .. profile .. " skill=" .. skillId)
-                    elseif refusal ~= "" then
-                        cancelReservation(refusal)
                     else
-                        finish(committed, nil)
+                        log("[VRF][PlayerEconomy] upgrade debit result profile=" .. profile .. " skill=" .. skillId
+                            .. " status=" .. committed .. " late=" .. tostring(request.closed == true))
+                        if refusal ~= "" then
+                            cancelReservation(refusal)
+                        elseif committed == _DocumentCodes.CreditStatus then
+                            -- Credit exhaustion rejects the debit before writing; a
+                            -- timeout may have committed and must go through reconciliation.
+                            cancelReservation(committed)
+                        else
+                            finish(committed, nil)
+                        end
                     end
                 end)
             end)
