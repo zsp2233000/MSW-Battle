@@ -924,6 +924,18 @@ do
     local r = requests[1]
     assertTrue(r.id == "monster_tank" and r.x == 0.25 and r.y == -1.75 and r.sequence == 0
         and r.generation == battle.SessionGeneration, "middle hand sends its identity and unsnapped point")
+    local other = ui.realtimeHud:GetChildByName("Hand1")
+    other:SendEvent(ButtonClickEvent())
+    ui:HandleBattlefieldClick(-3,0)
+    assertEqual(#requests, 1, "do not arm another card with the unacknowledged sequence")
+    battle.SummonSequence = 1
+    other:SendEvent(ButtonClickEvent())
+    ui:HandleBattlefieldClick(-3,0)
+    assertTrue(#requests == 2 and requests[2].sequence == 1, "server acknowledgement enables the next intent")
+    battle.SessionGeneration, battle.SummonSequence = battle.SessionGeneration + 1, 0
+    selectCard()
+    ui:HandleBattlefieldClick(-1,0)
+    assertEqual(#requests, 3, "a new round does not wait for the previous reply")
     Color = oldColor
 end
 

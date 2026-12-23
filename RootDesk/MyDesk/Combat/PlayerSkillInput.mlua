@@ -619,15 +619,14 @@ script PlayerSkillInput extends Logic
     method void SendIntent(table intent)
         -- Buttons, keyboard, and ground touches use the same rules and effects.
         local session = self:GetCastableSession()
+        -- A skill press replaces a pending ground selection, not a submitted summon.
+        if intent.kind == "PRESS" and isvalid(session) and session.Realtime then _TestBattleUI:CancelSummon() end
         local result = _PlayerSkillBarState:Intent(self:ReadBattle(session), intent, _UtilLogic.ElapsedSeconds, _UtilLogic.ServerElapsedSeconds)
         self:PresentResult(session, result)
     end
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
-        -- Choose one ground action before either listener can receive the next touch.
-        local session = self:GetCastableSession()
-        if isvalid(session) and session.Realtime then _TestBattleUI:CancelSummon() end
         self:SendIntent({ kind = "PRESS", slot = slot })
     end
 

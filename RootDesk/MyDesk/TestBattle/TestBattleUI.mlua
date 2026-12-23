@@ -194,13 +194,24 @@ script TestBattleUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method boolean SummonPending(any battle)
+        -- A reply advances the sequence even when the spawn was refused and the hand is unchanged.
+        local sent = self._T.sentSummon
+        if sent == nil then return false end
+        if battle == sent.battle and battle.SessionGeneration == sent.generation
+            and battle.SummonSequence == sent.sequence and battle:IsBattleActive() then return true end
+        self._T.sentSummon = nil
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
     method void SelectSummon(integer index, Entity card)
         local previous = self._T.summon
         self:CancelSummon()
         local battle = self:CurrentBattle()
         if not isvalid(battle) or not battle.Realtime or not battle:IsBattleActive() or self._T.leaving
             or battle:SkillSideForPlayer(_UserService.LocalPlayer) ~= "PLAYER" or self._T.hand ~= battle.PlayerHand then return end
-        if previous ~= nil and previous.card == card then return end
+        if self:SummonPending(battle) or (previous ~= nil and previous.card == card) then return end
         local option = self._T.handOptions[index]
         if option == nil then return end
         _PlayerSkillInput:CancelAiming()
@@ -231,11 +242,14 @@ script TestBattleUI extends Logic
         end
         if not show then
             self:CancelSummon()
+            self._T.sentSummon = nil
             self._T.hand = nil
             return
         end
         local leaves = "楓葉  " .. tostring(battle.PlayerLeaves) .. " / 10"
-        if self:HasSummon(battle) then
+        if self:SummonPending(battle) then
+            leaves = leaves .. "  ·  出兵中"
+        elseif self:HasSummon(battle) then
             local aim = self._T.summon
             if battle.PlayerLeaves < aim.cost then
                 leaves = leaves .. "   ·   楓葉不足"
@@ -497,6 +511,7 @@ script TestBattleUI extends Logic
             aim.blocked = trial:CheckSummonPoint(battle, "PLAYER", x, y) ~= ""
             if aim.blocked then return end
             self:CancelSummon()
+            self._T.sentSummon = aim
             trial:RequestSummon(aim.id, x, y, aim.generation, aim.sequence)
             return
         end
