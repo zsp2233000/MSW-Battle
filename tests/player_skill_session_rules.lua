@@ -358,20 +358,56 @@ do
     field('gm-user')
     check(reply ~= nil and reply.reason == 'NOT_BATTLE', 'GM casts are refused during deployment')
     senderUserId = 'gm-user'
+    for id, cost in pairs({
+        monster_warrior = 2, monster_monkey = 2, monster_tank = 3, monster_sun_pixie = 3, monster_moon_pixie = 3,
+        monster_oak_beetle = 4, monster_shooter = 4, monster_star_pixie = 4, monster_metal_beetle = 5, monster_dark_centaur = 5
+    }) do
+        check(battle:RealtimeCost(id) == cost, 'leaf cost for ' .. id)
+    end
+    local deck = 'monster_tank,monster_monkey,monster_shooter,monster_sun_pixie,monster_warrior,monster_star_pixie'
     local function command(action, generation, user)
         senderUserId = user or 'gm-user'
+        if action == 'REALTIME' then
+            room:RequestRealtime(deck, generation or battle.SessionGeneration)
+            return
+        end
         room:RequestRoundAction(action, generation or battle.SessionGeneration)
     end
     room:RequestDeployment('START', '', '', 0, 0, 0, battle.SessionGeneration)
     check(battle:IsDeploymentOpen() and room.DeploymentFeedback == 'EMPTY_TEAM', 'ordinary start still requires two armies')
     local deployment = battle.SessionGeneration
+    room:RequestRoundAction('REALTIME', deployment)
+    check(battle:IsDeploymentOpen(), 'legacy start cannot bypass deck selection')
+    for _, invalid in ipairs({'', 'monster_tank', deck .. ',monster_moon_pixie', deck .. ',',
+        (deck:gsub('monster_tank', 'unknown')), (deck:gsub('monster_tank', 'monster_monkey'))}) do
+        room:RequestRealtime(invalid, deployment)
+        check(battle:IsDeploymentOpen() and battle.SessionGeneration == deployment, 'reject invalid deck: ' .. invalid)
+    end
     command('REALTIME', deployment, 'other-user')
     command('REALTIME', deployment - 1)
     _RoomService.RoomKey = 'test-two'
     command('REALTIME')
     _RoomService.RoomKey = 'test-one'
     check(battle:IsDeploymentOpen(), 'only the current owner, room and generation can select realtime')
-    command('REALTIME')
+    local function fixedDeal(action)
+        local random, draws = math.random, 0
+        math.random = function(low, high)
+            draws = draws + 1
+            return draws <= 5 and low or high
+        end
+        command(action)
+        math.random = random
+        return draws
+    end
+    local opening = 'monster_shooter,monster_star_pixie,monster_sun_pixie'
+    check(fixedDeal('REALTIME') == 10 and battle.PlayerHand == opening, 'each side shuffles once before dealing')
+    local function cards(side)
+        local state = battle:RealtimeSide(side)
+        return table.concat(state.hand, ',') .. '/' .. table.concat(state.queue, ',')
+    end
+    check(cards('PLAYER') == opening .. '/monster_tank,monster_warrior,monster_monkey', 'remaining cards wait in order')
+    check(cards('ENEMY') == 'monster_tank,monster_metal_beetle,monster_warrior/monster_dark_centaur,monster_monkey,monster_shooter',
+        'computer has the six default cards and its own shuffle')
     check(battle:IsBattleActive() and battle.Realtime and battle.PlayerAlive == 0 and battle.EnemyAlive == 0,
         'the GM can start an empty realtime round')
     check(battle.PlayerCastleHP == 800 and battle.EnemyCastleHP == 800 and battle.SecondsLeft == 180,
@@ -381,7 +417,31 @@ do
     command('REALTIME')
     check(battle:IsBattleActive() and battle.SessionGeneration == firstRound, 'stale stop and duplicate start are ignored')
     check(battle:BeginManualSimulation(), 'the server clock is controllable')
-    battle:AdvanceForTest(179.5)
+    local function balances(player, enemy)
+        return battle.PlayerLeaves == player and battle:RealtimeSide('PLAYER').leaves == player
+            and battle:RealtimeSide('ENEMY').leaves == enemy
+    end
+    check(balances(5, 5), 'both sides start with five leaves')
+    battle:AdvanceForTest(1.99)
+    check(balances(5, 5), 'no early regeneration')
+    battle:AdvanceForTest(0.01)
+    check(balances(6, 6), 'one leaf at exactly two seconds')
+    check(battle:SpendLeaves('ENEMY', 5) and balances(6, 1), 'spending affects only the acting side')
+    check(not battle:SpendLeaves('ENEMY', 2) and balances(6, 1), 'no overdraft')
+    battle:StepSimulation(11)
+    check(balances(10, 6), 'multiple ticks cap independently')
+    check(battle:SpendLeaves('PLAYER', 3) and balances(7, 6), 'only the player balance is projected')
+    battle:StepSimulation(1)
+    check(balances(7, 7), 'no banked time at the cap; opponent keeps partial time')
+    battle:StepSimulation(1)
+    check(balances(8, 7), 'restores after two fresh seconds')
+    battle:StepSimulation(105)
+    check(balances(10, 10), 'both balances saturate')
+    check(battle:SpendLeaves('PLAYER', 5), 'make room for final-minute regen')
+    battle:StepSimulation(2)
+    check(balances(6, 10), 'no double income in the last minute')
+    battle:AdvanceForTest(57.5)
+    check(battle:SpendLeaves('PLAYER', 2), 'leave room before timeout')
     check(battle:IsBattleActive() and battle.SecondsLeft == 1, 'no army wipe on an empty battlefield')
     battle:AdvanceForTest(0.5)
     check(battle.Phase == 'RESULT' and battle.Result == 'DRAW' and battle.SecondsLeft == 0,
@@ -391,12 +451,18 @@ do
     battle:AdvanceForTest(3)
     check(reply.reason == 'NOT_BATTLE' and battle.EventSerial == serial and battle.LastEvent == 'RESULT'
         and battle.SecondsLeft == 0 and battle.Result == 'DRAW', 'one final result, no casts or overtime')
-    command('REPLAY')
+    check(balances(8, 10) and not battle:SpendLeaves('PLAYER', 1), 'result freezes both balances')
+    check(battle.PlayerHand == opening, 'waiting does not change the hand')
+    check(fixedDeal('REPLAY') == 10 and battle.PlayerHand == opening, 'replay shuffles the chosen deck even if it repeats')
+    check(balances(5, 5), 'replay resets both balances')
     check(battle:IsBattleActive() and battle.Realtime and battle.SecondsLeft == 180 and battle.SessionGeneration > firstRound,
         'replay starts a fresh realtime clock')
     battle:EndManualSimulation()
     command('STOP')
     check(battle:IsDeploymentOpen() and not battle.Realtime, 'stop returns to ordinary deployment')
+    battle:StepSimulation(4)
+    check(battle.PlayerLeaves == 0 and battle.PlayerHand == '' and battle:RealtimeSide('ENEMY') == nil,
+        'selection has no income or old cards')
     room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0, deployment)
     check(battle.PlayerAlive == 0, 'a delayed edit from before realtime cannot change the restored trial')
     room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0, battle.SessionGeneration)

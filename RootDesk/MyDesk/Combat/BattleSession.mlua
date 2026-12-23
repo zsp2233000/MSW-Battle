@@ -9,6 +9,8 @@ script BattleSession extends Component
     @Sync property integer InitialEnemyAlive = 0
     property integer CastleMaxHP = 800
     @Sync property boolean Realtime = false
+    @Sync property string PlayerHand = ""
+    @Sync property integer PlayerLeaves = 0
     @Sync property integer PlayerCastleHP = 0
     @Sync property integer EnemyCastleHP = 0
     @Sync property integer SecondsLeft = 0
@@ -229,6 +231,10 @@ script BattleSession extends Component
         -- The single reset list for every roster replacement; serials and generation stay monotonic.
         self:ClearUnits()
         self.Realtime = false
+        self._T.realtimeDeck = nil
+        self._T.realtimeSides = nil
+        self.PlayerHand = ""
+        self.PlayerLeaves = 0
         self.PlayerCastleHP, self.EnemyCastleHP = 0, 0
         self.SecondsLeft = 0
         self._T.timeLeft = 0
@@ -638,13 +644,98 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method boolean StartRealtimeBattle()
+    method integer RealtimeCost(string id)
+        if self._T.leafCosts == nil then
+            self._T.leafCosts = {
+                monster_warrior = 2, monster_monkey = 2,
+                monster_tank = 3, monster_sun_pixie = 3, monster_moon_pixie = 3,
+                monster_oak_beetle = 4, monster_shooter = 4, monster_star_pixie = 4,
+                monster_metal_beetle = 5, monster_dark_centaur = 5
+            }
+        end
+        return self._T.leafCosts[id] or 0
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ValidateRealtimeDeck(string selection)
+        if selection == nil or #selection > 160 then return nil end
+        local deck, seen = {}, {}
+        for id in string.gmatch(selection .. ",", "([^,]*),") do
+            if #deck >= 6 or seen[id] or self:RealtimeCost(id) == 0 or self:GetMonsterProfile(id) == nil then return nil end
+            seen[id] = true
+            table.insert(deck, id)
+        end
+        if #deck ~= 6 then return nil end
+        table.sort(deck)
+        return deck
+    end
+
+    @ExecSpace("ServerOnly")
+    method table DealRealtimeSide(table deck)
+        -- Shuffle a copy; replay keeps the original six, not last round's queue.
+        local cards = {}
+        for i, id in ipairs(deck) do cards[i] = id end
+        for i = #cards, 2, -1 do
+            local j = math.random(1, i)
+            cards[i], cards[j] = cards[j], cards[i]
+        end
+        return { hand = { cards[1], cards[2], cards[3] }, queue = { cards[4], cards[5], cards[6] },
+            leaves = 5, recharge = 0 }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table RealtimeSide(string faction)
+        if not self.Realtime then return nil end
+        return self._T.realtimeSides[faction]
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean SpendLeaves(string faction, integer cost)
+        if self.Phase ~= "BATTLE" or cost <= 0 then return false end
+        local side = self:RealtimeSide(faction)
+        if side == nil or side.leaves < cost then return false end
+        side.leaves = side.leaves - cost
+        if faction == "PLAYER" then self.PlayerLeaves = side.leaves end
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void RechargeLeaves(number delta)
+        for _, side in pairs(self._T.realtimeSides) do
+            if side.leaves < 10 then
+                local elapsed = side.recharge + delta
+                local ticks = math.floor((elapsed + 0.0000001) / 2)
+                side.leaves = math.min(10, side.leaves + ticks)
+                -- Discard the entire remainder once full, even on a long frame.
+                side.recharge = side.leaves == 10 and 0 or math.max(0, elapsed - ticks * 2)
+            end
+        end
+        self.PlayerLeaves = self._T.realtimeSides.PLAYER.leaves
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean StartRealtimeBattle(table deck)
         if not self:ModePolicy().test or self._T.rebuilding then return false end
-        if not self:IsDeploymentOpen() and not (self.Realtime and self.Phase == "RESULT") then return false end
+        if self.Realtime and self.Phase == "RESULT" then
+            deck = self._T.realtimeDeck
+        elseif not self:IsDeploymentOpen() then
+            return false
+        end
+        if deck == nil then return false end
+        local computer = { "monster_tank", "monster_metal_beetle", "monster_warrior",
+            "monster_dark_centaur", "monster_monkey", "monster_shooter" }
+        for _, id in ipairs(computer) do
+            if self:GetMonsterProfile(id) == nil then return false end
+        end
         self.Phase = "RESETTING"
         self:ResetRosterState()
         self.SessionGeneration = self.SessionGeneration + 1
         self.Realtime = true
+        self._T.realtimeDeck = deck
+        local player = self:DealRealtimeSide(deck)
+        self._T.realtimeSides = { PLAYER = player, ENEMY = self:DealRealtimeSide(computer) }
+        self.PlayerHand = table.concat(player.hand, ",")
+        self.PlayerLeaves = player.leaves
         self.PlayerCastleHP, self.EnemyCastleHP = self.CastleMaxHP, self.CastleMaxHP
         self._T.timeLeft = 180
         self.SecondsLeft = self._T.timeLeft
@@ -678,7 +769,7 @@ script BattleSession extends Component
         local map = self:GetMapEntity()
         if not isvalid(map) then return nil end
         local level = _MonsterProgression.DefaultLevel
-        if self:ModePolicy().matched or Environment:IsMakerPlay() then level = profile.Level or level end
+        if not self.Realtime and (self:ModePolicy().matched or Environment:IsMakerPlay()) then level = profile.Level or level end
         local stats = _MonsterProgression:CalculateStats(profile, level)
         if stats == nil then return nil end
         local configured = {}
@@ -835,6 +926,7 @@ script BattleSession extends Component
             if self.Realtime then
                 -- Cap the last batch at the deadline; ignore sub-microsecond frame rounding.
                 delta = math.min(delta, self._T.timeLeft)
+                self:RechargeLeaves(delta)
                 self._T.timeLeft = self._T.timeLeft - delta
                 self.SecondsLeft = math.max(0, math.ceil(self._T.timeLeft - 0.0000001))
             end

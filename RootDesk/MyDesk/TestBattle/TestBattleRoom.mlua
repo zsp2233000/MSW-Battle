@@ -64,6 +64,7 @@ script TestBattleRoom extends Component
         local catalog = {}
         for _, option in ipairs(options) do
             table.insert(catalog, { id = option.monsterId, label = option.monsterName, portrait = option.standRuid,
+                cost = battle:RealtimeCost(option.monsterId),
                 attackRange = option.attackRange, attackRangeY = option.attackRangeY,
                 bodyOffsetX = option.bodyOffsetX, bodyOffsetY = option.bodyOffsetY })
         end
@@ -217,18 +218,25 @@ script TestBattleRoom extends Component
     end
 
     @ExecSpace("Server")
+    method void RequestRealtime(string selection, integer generation)
+        local battle = self:BattleForOwner(senderUserId)
+        if not isvalid(battle) or battle.SessionGeneration ~= generation or not battle:IsDeploymentOpen() then return end
+        local deck = battle:ValidateRealtimeDeck(selection)
+        if deck == nil then
+            self.DeploymentFeedback = "INVALID_DECK"
+            return
+        end
+        self.DeploymentFeedback = self:StartConfiguredBattle(battle, deck)
+    end
+
+    @ExecSpace("Server")
     method void RequestRoundAction(string action, integer generation)
         -- Apply only to the round shown when the GM clicked; never turn a stopped round into a result.
         local battle = self:BattleForOwner(senderUserId)
         if not isvalid(battle) or battle.SessionGeneration ~= generation then return end
-        if action == "REALTIME" then
-            if not battle:IsDeploymentOpen() then return end
-            self.DeploymentFeedback = self:StartConfiguredBattle(battle, true)
-            return
-        end
         if self._T.initialRoster == nil then return end
         if action == "REPLAY" and battle.Realtime then
-            if battle.Phase ~= "RESULT" or not battle:StartRealtimeBattle() then return end
+            if battle.Phase ~= "RESULT" or not battle:StartRealtimeBattle(nil) then return end
         elseif not battle:RestoreTestRoster(self._T.initialRoster, action) then
             return
         end
@@ -246,12 +254,12 @@ script TestBattleRoom extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method string StartConfiguredBattle(any battle, boolean realtime)
+    method string StartConfiguredBattle(any battle, table deck)
         -- Freeze the validated identities and starting positions before combat moves or kills any unit.
         local initial = {}
         for _, faction in ipairs({ "PLAYER", "ENEMY" }) do
             local entities = battle:GetLivingUnits(faction)
-            if not realtime and #entities == 0 then return "EMPTY_TEAM" end
+            if deck == nil and #entities == 0 then return "EMPTY_TEAM" end
             if #entities > battle.DeploymentMaxUnits then return "TEAM_FULL" end
             local points = {}
             for _, entity in ipairs(entities) do
@@ -266,8 +274,8 @@ script TestBattleRoom extends Component
                 table.insert(points, position)
             end
         end
-        if realtime then
-            if not battle:StartRealtimeBattle() then return "NOT_READY" end
+        if deck ~= nil then
+            if not battle:StartRealtimeBattle(deck) then return "NOT_READY" end
         elseif not battle:TryStartBattle() then
             return "NOT_READY"
         end
@@ -278,7 +286,7 @@ script TestBattleRoom extends Component
     @ExecSpace("ServerOnly")
     method string ApplyDeployment(any battle, string action, string faction, string monsterId, integer order, number x, number y)
         -- Edit the real idle units; all stats come from the room's validated catalog, never the client.
-        if action == "START" then return self:StartConfiguredBattle(battle, false) end
+        if action == "START" then return self:StartConfiguredBattle(battle, nil) end
         if faction ~= "PLAYER" and faction ~= "ENEMY" then return "NOT_DEPLOYABLE" end
         local entities = battle:GetLivingUnits(faction)
         local selected = nil
