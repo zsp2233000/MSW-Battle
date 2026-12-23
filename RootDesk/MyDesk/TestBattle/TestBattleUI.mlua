@@ -14,6 +14,7 @@ script TestBattleUI extends Logic
     property any roundBindings = nil
     property number DeploymentPickRadius = 0.5
     property table DeploymentMessages = {
+        INVALID_DECK = "牌組無效，請重新選擇六種不同怪物",
         EMPTY_TEAM = "左右隊伍各需至少 1 隻怪物", TEAM_FULL = "這一方已達隊伍上限",
         NOT_DEPLOYABLE = "請在所選隊伍的部署區內放置", OUT_OF_BOUNDS = "此位置超出戰場",
         BLOCKED = "此位置不可行走", TOO_CLOSE = "距離同隊怪物太近",
@@ -56,6 +57,7 @@ script TestBattleUI extends Logic
                 if deck == nil then
                     room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
                 elseif deck.generation == battle.SessionGeneration and #deck.ids == 6 then
+                    if deck.feedback == "INVALID_DECK" then deck.feedback = nil end
                     room:RequestRealtime(table.concat(deck.ids, ","), battle.SessionGeneration)
                 end
             end,
@@ -65,8 +67,9 @@ script TestBattleUI extends Logic
                     return
                 end
                 local battle = self:CurrentBattle()
-                if isvalid(self:EditableRoom(battle)) then
-                    self:SetDeckPicker({ generation = battle.SessionGeneration, ids = {} })
+                local room = self:EditableRoom(battle)
+                if isvalid(room) then
+                    self:SetDeckPicker({ generation = battle.SessionGeneration, ids = {}, feedback = room.DeploymentFeedback })
                 end
             end
         }
@@ -395,7 +398,16 @@ script TestBattleUI extends Logic
             self._T.monsterId = options[1] and options[1].id or ""
             self:BuildCards(options)
         end
-        if self._T.deck ~= nil then return end
+        local deck = self._T.deck
+        if deck ~= nil then
+            -- Don't replace selection hints with feedback from a previous deployment.
+            if deck.feedback ~= room.DeploymentFeedback then
+                deck.feedback = room.DeploymentFeedback
+                local message = self.DeploymentMessages[deck.feedback]
+                if message ~= nil then _BattleUIController:SetText(self.deployment:GetChildByName("Feedback"), message) end
+            end
+            return
+        end
         local left, right, limit = battle.PlayerAlive, battle.EnemyAlive, battle.DeploymentMaxUnits
         local id, faction, unit = self._T.monsterId, self._T.faction, self._T.selectedUnit
         self:RenderCursorPreview(room, battle)

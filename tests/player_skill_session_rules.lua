@@ -382,6 +382,7 @@ do
         (deck:gsub('monster_tank', 'unknown')), (deck:gsub('monster_tank', 'monster_monkey'))}) do
         room:RequestRealtime(invalid, deployment)
         check(battle:IsDeploymentOpen() and battle.SessionGeneration == deployment, 'reject invalid deck: ' .. invalid)
+        check(room.DeploymentFeedback == 'INVALID_DECK', 'explain rejected deck to the picker')
     end
     command('REALTIME', deployment, 'other-user')
     command('REALTIME', deployment - 1)
