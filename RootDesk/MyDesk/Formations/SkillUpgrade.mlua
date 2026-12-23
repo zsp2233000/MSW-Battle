@@ -1,0 +1,278 @@
+@Logic
+script SkillUpgrade extends Logic
+
+    @ExecSpace("ServerOnly")
+    method table Library(string userId, table lease)
+        -- Recheck login, location and match state after storage yields.
+        local player = lease.player
+        if not _FactionWar:StillIn(player, userId, lease.town)
+            or player.PlayerComponent.ProfileCode ~= lease.profile
+            or _StandbyGuard:BlockedBy(userId, "UPGRADE", lease) ~= "" then return nil end
+        local npc = _EntityService:GetEntityByPath("/maps/" .. lease.town .. "/SkillUpgradeNpc")
+        if not isvalid(npc) then return nil end
+        local a, b = player.TransformComponent.WorldPosition, npc.TransformComponent.WorldPosition
+        if math.abs(a.x - b.x) > 1.3 or math.abs(a.y - b.y) > 1.7 then return nil end
+        local catalog = _PlayerSkillLoadout:ResolveCatalog(player)
+        if not isvalid(catalog) or not catalog.IsLoaded then return nil end
+        return catalog:GetLibrary(userId)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table Rows(table document, table library)
+        local rules = _PlayerEconomyRules
+        local rows = {}
+        for _, skill in ipairs(library) do
+            local level = document.skillLevels[skill.SkillId] or rules.MinSkillLevel
+            local full = level == rules.MaxSkillLevel
+            table.insert(rows, {
+                id = skill.SkillId, name = skill.DisplayName, icon = skill.IconRUID, level = level,
+                damage = rules:SkillDamage(skill, level),
+                nextDamage = rules:SkillDamage(skill, math.min(level + 1, rules.MaxSkillLevel)),
+                cost = full and 0 or rules:UpgradeCost(level)
+            })
+        end
+        return rows
+    end
+
+    @ExecSpace("Server")
+    method void Request(integer sequence, string skillId, integer level)
+        local userId = senderUserId
+        local player = _PlayerSkillLoadout:EditablePlayer(userId)
+        if not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) then
+            self:Receive(sequence, "LOCKED", "", {}, userId)
+            return
+        end
+        local lease = { player = player, town = player.CurrentMapName, profile = player.PlayerComponent.ProfileCode }
+        if not lease.profile or lease.profile == "" or not _StandbyGuard:ReserveUpgrade(userId, lease) then
+            self:Receive(sequence, "LOCKED", "", {}, userId)
+            return
+        end
+        if not _PlayerSkillLoadout:EnsureLoaded(_PlayerSkillLoadout:ResolveCatalog(player)) then
+            _StandbyGuard:ReleaseUpgrade(userId, lease)
+            self:Receive(sequence, "CATALOG", "", {}, userId)
+            return
+        end
+        local function eligible() return self:Library(userId, lease) end
+        local library = eligible()
+        local function finish(status, document)
+            _StandbyGuard:ReleaseUpgrade(userId, lease)
+            log("[VRF][Upgrade] skill=" .. skillId .. " status=" .. status)
+            if _UserService:GetUserEntityByUserId(userId) ~= player then return end
+            if status ~= "OK" then
+                self:Receive(sequence, status, "", {}, userId)
+                return
+            end
+            -- Eligibility is checked before dispatching the CAS, never used to reinterpret its result.
+            self:Receive(sequence, status, string.format("%.0f", document.mesos), self:Rows(document, library), userId)
+        end
+        if library == nil then finish("LOCKED", nil) return end
+        _PlayerEconomyStorage:Upgrade(lease.profile, skillId, level, eligible, finish)
+    end
+
+    @ExecSpace("ClientOnly")
+    method Entity Ui(string path)
+        return _EntityService:GetEntityByPath("/ui/SkillUpgradeGroup/Overlay/Window/" .. path)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        self._T.sequence = 0
+        self._T.bindings = {}
+        local function bind(path, fn)
+            local entity = self:Ui(path)
+            table.insert(self._T.bindings, { entity = entity, key = entity:ConnectEvent(ButtonClickEvent, fn) })
+        end
+        bind("Close", function() self:Close() end)
+        bind("Reload", function() self:Send("", 0) end)
+        bind("Prev", function() self:Page(-1) end)
+        bind("Next", function() self:Page(1) end)
+        for i = 1, 4 do
+            local index = i
+            bind("Row" .. tostring(i) .. "/Buy", function() self:Buy(index) end)
+        end
+        log("[VRF][Upgrade] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Open()
+        local player = _UserService.LocalPlayer
+        if not _OverlayCoordinator:AllowsWorldInput(player) or not _FactionWar:IsTown(player.CurrentMapName) then return end
+        if not _OverlayCoordinator:Open(_OverlayCoordinator.UpgradeLayer) then return end
+        self._T.town = player.CurrentMapName
+        self._T.page = 1
+        self._T.rows = {}
+        self._T.balance = ""
+        if self._T.pending then
+            self:Render("處理中…")
+            _EntityService:GetEntityByPath("/ui/SkillUpgradeGroup/Overlay"):SetEnable(true)
+        else
+            self:Send("", 0)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Page(integer step)
+        local page = self._T.page + step
+        if self._T.pending or self._T.reload or page < 1 or page > math.ceil(#self._T.rows / 4) then return end
+        self._T.page = page
+        self:Render("")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Buy(integer index)
+        if not self._T.town or self._T.pending or self._T.reload then return end
+        local row = self._T.rows[(self._T.page - 1) * 4 + index]
+        if not row or row.cost == 0 or row.cost > tonumber(self._T.balance) then return end
+        self:Send(row.id, row.level)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Send(string skillId, integer level)
+        if self._T.pending or not self._T.town then return end
+        self._T.sequence = self._T.sequence + 1
+        self._T.pending = true
+        self._T.reload = false
+        self._T.elapsed = 0
+        self._T.purchase = skillId ~= ""
+        if self._T.purchase then self._T.unconfirmed = true end
+        self:Render("處理中…")
+        self:Request(self._T.sequence, skillId, level)
+    end
+
+    @ExecSpace("Client")
+    method void Receive(integer sequence, string status, string balance, table rows)
+        if sequence ~= self._T.sequence or not self._T.pending then return end
+        self._T.pending = false
+        if status == "OK" or (self._T.purchase and (status == "LOCKED" or status == "FUNDS"
+            or status == "MAX" or status == "UNLISTED" or status == "STALE" or status == "CREDIT")) then
+            self._T.unconfirmed = false
+        elseif status == "BUSY" then
+            self._T.unconfirmed = true
+        end
+        if not self._T.town then return end
+        if status == "LOCKED" then
+            local town = self._T.town
+            self:Close()
+            _FactionWarUI:ShowTownNotice(town, "配對、交接或對戰中無法強化，請於待命時靠近技能強化 NPC。")
+            return
+        end
+        _EntityService:GetEntityByPath("/ui/SkillUpgradeGroup/Overlay"):SetEnable(true)
+        if status ~= "OK" then
+            self._T.reload = true
+            local messages = { CATALOG = "技能庫尚未就緒，請重試", FUNDS = "楓幣不足", MAX = "已滿級", UNLISTED = "技能已下架",
+                TIMEOUT = "逾時，請重新讀取確認結果", BUSY = "強化尚未確認，請稍後重新讀取",
+                STALE = "技能等級已變動", CREDIT = "資料服務額度不足，請稍後重新讀取" }
+            self:Render(messages[status] or "資料未確認，請重新讀取")
+            return
+        end
+        self._T.rows = rows
+        self._T.page = math.max(1, math.min(self._T.page, math.ceil(#rows / 4)))
+        self._T.balance = balance
+        _FactionWarUI:ShowTownMesos(self._T.town, balance)
+        self:Render(self._T.purchase and "強化成功" or "強化必定成功，扣款後無法退費。")
+        log("[VRF][Upgrade] rows=" .. tostring(#rows) .. " balance=" .. balance)
+    end
+
+    @ExecSpace("ClientOnly")
+    method string FormatBalance(string digits)
+        -- Group the server's decimal string without rounding large balances.
+        local formatted = digits
+        local cut = #digits - 3
+        while cut > 0 do
+            formatted = string.sub(formatted, 1, cut) .. "," .. string.sub(formatted, cut + 1)
+            cut = cut - 3
+        end
+        return formatted
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Render(string message)
+        local state = self._T
+        self:Ui("Balance").TextGUIRendererComponent.Text = "楓幣 " .. self:FormatBalance(state.balance)
+        self:Ui("Status").TextGUIRendererComponent.Text = message
+        self:Ui("Reload"):SetEnable(state.reload)
+        self:Ui("Prev"):SetEnable(not state.reload and state.page > 1)
+        self:Ui("Next"):SetEnable(not state.reload and state.page * 4 < #state.rows)
+        for i = 1, 4 do
+            local row = state.rows[(state.page - 1) * 4 + i]
+            local path = "Row" .. tostring(i)
+            self:Ui(path):SetEnable(row ~= nil)
+            if row then
+                local full = row.cost == 0
+                local poor = tonumber(state.balance) < row.cost
+                local icon = self:Ui(path .. "/Icon")
+                icon:SetEnable(row.icon ~= "")
+                if row.icon ~= "" then icon.SpriteGUIRendererComponent.ImageRUID = DataRef(row.icon) end
+                self:Ui(path .. "/Name").TextGUIRendererComponent.Text = row.name ~= "" and row.name or row.id
+                self:Ui(path .. "/Level").TextGUIRendererComponent.Text = "Lv." .. tostring(row.level) .. " / 10"
+                self:Ui(path .. "/Damage").TextGUIRendererComponent.Text = "傷害 " .. tostring(row.damage)
+                    .. (full and "（已滿級）" or " → " .. tostring(row.nextDamage))
+                for level = 1, _PlayerEconomyRules.MaxSkillLevel do
+                    local pip = self:Ui(path .. "/Pip" .. tostring(level))
+                    pip.SpriteGUIRendererComponent.Color = level <= row.level and Color(1, 0.81, 0.31, 1)
+                        or Color(0.38, 0.43, 0.59, 1)
+                end
+                self:Ui(path .. "/Coin"):SetEnable(not full)
+                self:Ui(path .. "/Cost").TextGUIRendererComponent.Text = full and "—" or tostring(row.cost)
+                local button = self:Ui(path .. "/Buy")
+                local available = not (state.pending or state.reload or full or poor)
+                button.ButtonComponent.Enable = available
+                button.SpriteGUIRendererComponent.Color = available and Color(0.33, 0.66, 0.22, 1)
+                    or Color(0.35, 0.38, 0.47, 1)
+                button.TextGUIRendererComponent.Text = full and "已滿級" or poor and "楓幣不足"
+                    or state.pending and "處理中" or state.reload and "待確認" or "提升"
+            end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void BindTown(string town)
+        -- The interaction belongs to the local map. Never retain listeners across travel.
+        if isvalid(self._T.npc) then self._T.npc:DisconnectEvent(InteractionEvent, self._T.listener) end
+        self._T.npc = nil
+        self._T.map = town
+        if not _FactionWar:IsTown(town) then return end
+        local npc = _EntityService:GetEntityByPath("/maps/" .. town .. "/SkillUpgradeNpc")
+        if not isvalid(npc) then self._T.map = nil return end
+        self._T.npc = npc
+        self._T.listener = npc:ConnectEvent(InteractionEvent, function(event)
+            if _OverlayCoordinator:AllowsWorldInput(event.InteractionEntity) then self:Open() end
+        end)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        local player = _UserService.LocalPlayer
+        local map = isvalid(player) and player.CurrentMapName or ""
+        if self._T.map ~= map then self:BindTown(map) end
+        if self._T.town and (not isvalid(player) or player.CurrentMapName ~= self._T.town) then self:Close() end
+        if self._T.pending then
+            self._T.elapsed = self._T.elapsed + delta
+            if self._T.elapsed > 10 then self:Receive(self._T.sequence, "TIMEOUT", "", {}) end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Unconfirmed()
+        -- Match UI must see this even when the upgrade overlay is closed.
+        return self._T.unconfirmed == true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Close()
+        self._T.town = nil
+        local overlay = _EntityService:GetEntityByPath("/ui/SkillUpgradeGroup/Overlay")
+        if isvalid(overlay) then overlay:SetEnable(false) end
+        _OverlayCoordinator:Close(_OverlayCoordinator.UpgradeLayer)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        self:BindTown("")
+        self:Close()
+        self._T.pending, self._T.unconfirmed = false, false
+        for _, binding in ipairs(self._T.bindings or {}) do
+            if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.key) end
+        end
+    end
+end

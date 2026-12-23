@@ -1,0 +1,127 @@
+@Logic
+script PlayerEconomyRules extends Logic
+
+    property integer DefaultMesos = 0
+    property integer MinSkillLevel = 1
+    property integer MaxSkillLevel = 10
+    property integer HumanKillReward = 10
+    property integer GuardKillReward = 5
+    property integer MaxMatchKills = 6
+    property integer MaxSettledHistory = 20
+    property integer MaxDocumentBytes = 4000
+    -- No gameplay balance cap; guard only IEEE-754 exact integer precision across JSON round-trips.
+    property number MaxSafeMesos = 9007199254740991
+    property string CopperDropRUID = "a724200c454c4fcf878b0a3cdbb706d6"
+    property string SilverDropRUID = "7b417b1a1b0b40469077a4a261b00cbf"
+    property string GoldDropRUID = "5c78b56b91964dcaa83c1d30b8cd3cce"
+    property string BillDropRUID = "c3fe3ffa606f41069ce8b36278e9e7e8"
+    property string BagDropRUID = "f0aa7764ff5344848d59accafa2dbf6e"
+
+    method table DefaultDocument()
+        -- Return a fresh default economy document so callers cannot mutate shared state.
+        return { schema = 1, mesos = self.DefaultMesos, skillLevels = {}, settled = {} }
+    end
+
+    method boolean IsValidMesos(any value)
+        -- Require a non-negative integer within JSON safe-integer bounds (no gameplay cap).
+        return type(value) == "number" and value == value and value >= 0
+            and value <= self.MaxSafeMesos and value % 1 == 0
+    end
+
+    method boolean IsValidSkillLevel(any level)
+        -- Skill levels are integers from 1 through 10 inclusive.
+        return type(level) == "number" and level >= self.MinSkillLevel
+            and level <= self.MaxSkillLevel and level % 1 == 0
+    end
+
+    method integer SkillDamage(table skill, integer level)
+        -- Only damage scales; never mutate the shared catalog definition.
+        return skill.Damage + skill.DamagePerLevel * (level - 1)
+    end
+
+    method integer UpgradeCost(integer level)
+        return 50 * level
+    end
+
+    method integer KillReward(boolean isGuardOpponent)
+        -- Human opponent kills grant 10 mesos; town guard kills grant 5 mesos.
+        return isGuardOpponent and self.GuardKillReward or self.HumanKillReward
+    end
+
+    method string DropAnimationRUID(any amount)
+        -- Map positive mesos amounts to their animated drop clip tier (1-49 copper, 50-99 silver, 100-499 gold, 500-999 bill, 1000+ bag).
+        if type(amount) ~= "number" or amount ~= amount or amount <= 0 then return "" end
+        if amount >= 1000 then return self.BagDropRUID end
+        if amount >= 500 then return self.BillDropRUID end
+        if amount >= 100 then return self.GoldDropRUID end
+        if amount >= 50 then return self.SilverDropRUID end
+        return self.CopperDropRUID
+    end
+
+    method any CalculateMatchReward(table deaths, boolean isGuardOpponent)
+        -- Validate enemy death counts and return total kills plus mesos reward, or nil if invalid.
+        if type(deaths) ~= "table" then return nil end
+        local total = 0
+        for monsterId, count in pairs(deaths) do
+            if type(monsterId) ~= "string" or monsterId == "" or type(count) ~= "number"
+                or count < 0 or count > self.MaxMatchKills or count % 1 ~= 0 then
+                return nil
+            end
+            total = total + count
+        end
+        if total > self.MaxMatchKills then return nil end
+        return { kills = total, mesos = total * self:KillReward(isGuardOpponent) }
+    end
+
+    method any ApplySettlement(table document, string matchId, integer reward)
+        -- Apply one match reward at most once, keeping FIFO history and guarding safe-integer overflow.
+        for _, settled in ipairs(document.settled) do
+            if settled == matchId then
+                return { duplicate = true, document = document }
+            end
+        end
+        if not self:IsValidMesos(reward) or document.mesos > self.MaxSafeMesos - reward then
+            return nil
+        end
+        local updated = { schema = 1, mesos = document.mesos + reward, skillLevels = {}, settled = {} }
+        for skillId, level in pairs(document.skillLevels) do updated.skillLevels[skillId] = level end
+        for _, existing in ipairs(document.settled) do table.insert(updated.settled, existing) end
+        table.insert(updated.settled, matchId)
+        while #updated.settled > self.MaxSettledHistory do table.remove(updated.settled, 1) end
+        return { duplicate = false, document = updated }
+    end
+
+    method boolean IsValidDocument(any document)
+        -- Fail closed on corrupt or unfamiliar documents; never repair stored bytes automatically.
+        if type(document) ~= "table" or document.schema ~= 1
+            or type(document.skillLevels) ~= "table" or type(document.settled) ~= "table" then
+            return false
+        end
+        for key, _ in pairs(document) do
+            if key ~= "schema" and key ~= "mesos" and key ~= "skillLevels" and key ~= "settled"
+                and key ~= "upgradeId" and key ~= "upgradeUntil" then
+                return false
+            end
+        end
+        if document.upgradeId ~= nil or document.upgradeUntil ~= nil then
+            if type(document.upgradeId) ~= "string" or #document.upgradeId ~= 32
+                or string.match(document.upgradeId, "^%x+$") == nil
+                or not self:IsValidMesos(document.upgradeUntil) or document.upgradeUntil == 0 then return false end
+        end
+        if not self:IsValidMesos(document.mesos) then return false end
+        for skillId, level in pairs(document.skillLevels) do
+            if type(skillId) ~= "string" or skillId == "" or not self:IsValidSkillLevel(level) then
+                return false
+            end
+        end
+        local count = _FormationSchema:ArrayCount(document.settled, self.MaxSettledHistory)
+        if count < 0 then return false end
+        local seen = {}
+        for _, matchId in ipairs(document.settled) do
+            if type(matchId) ~= "string" or matchId == "" or seen[matchId] then return false end
+            seen[matchId] = true
+        end
+        return true
+    end
+
+end

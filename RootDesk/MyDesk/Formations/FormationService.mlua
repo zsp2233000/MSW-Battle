@@ -50,6 +50,14 @@ script FormationService extends Logic
     end
 
     @ExecSpace("ServerOnly")
+    method boolean StandbyBusy(string userId, boolean requireConfirmed)
+        -- A writer may belong to a previous connection for this same profile.
+        local record = self:GetSession(userId)
+        if record == nil or record.pending or self._T.writers[record.profile] ~= nil then return true end
+        return record.uncertain ~= nil and (requireConfirmed or not _FormationSchema:IsLoadConfirmed(record.loadState))
+    end
+
+    @ExecSpace("ServerOnly")
     method void Publish(table record)
         -- Send detached private observations solely to the owning client's RPC target.
         if self._T.sessions[record.userId] ~= record then return end
@@ -118,14 +126,14 @@ script FormationService extends Logic
             record.levelEpoch = epoch + 1
             _TimerService:ClearTimer(timeout)
             self._T.saveTimers[timeout] = nil
-            record.levelLoadState = code == 0 and "READY" or "ERROR"
-            record.levels = code == 0 and document.monsters or nil
+            record.levelLoadState = code == _DocumentCodes.OkStatus and "READY" or "ERROR"
+            record.levels = code == _DocumentCodes.OkStatus and document.monsters or nil
             log("[VRF][LobbyLevels] load=" .. record.levelLoadState .. " user=" .. record.userId)
             self:Publish(record)
         end
         timeout = _TimerService:SetTimerOnce(function()
             self._T.saveTimers[timeout] = nil
-            complete(1000004, nil)
+            complete(_DocumentCodes.TimeoutStatus, nil)
         end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         _MonsterLevelStorage:Read(record.profile, complete)
@@ -163,16 +171,16 @@ script FormationService extends Logic
             self:Publish(record)
         end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[readTimeout] = true
-        _FormationStorage:Read(record.profile, self.StorageKey, function(code, key, raw)
+        _FormationStorage:Read(record.profile, self.StorageKey, function(status, key, raw)
             if self._T.sessions[record.userId] ~= record then return end
             if record.loadEpoch ~= epoch then return end
             _TimerService:ClearTimer(readTimeout)
             self._T.saveTimers[readTimeout] = nil
             local catalog = self:ResolveCatalog(true)
             local doc = nil
-            local missing = code == 1000002 or (code == 0 and raw == nil)
+            local missing = status == _DocumentCodes.MissingStatus
             if catalog ~= nil and missing then doc = _FormationSchema:EmptyDocument() end
-            if code == 0 and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
+            if status == _DocumentCodes.OkStatus and not missing and catalog ~= nil then doc = _FormationSchema:DecodeDocument(raw, catalog) end
             if doc == nil then
                 record.loadState = "ERROR"
                 record.message = "讀取失敗，原資料未變更；請重新讀取"
@@ -251,7 +259,7 @@ script FormationService extends Logic
             return
         end
         if _FormationSchema:SameUnits(slot.units, clean) then
-            self:Reject(record, "SAVE", slotId, requestId, "OK", "第 " .. key .. " 組沒有變更")
+            self:Reject(record, "SAVE", slotId, requestId, _DocumentCodes.OkStatus, "第 " .. key .. " 組沒有變更")
             return
         end
         local doc = _FormationSchema:CopyDocument(record.saved)
@@ -305,7 +313,7 @@ script FormationService extends Logic
         doc.writeId = _UtilLogic:NewGuid()
         local raw = _FormationSchema:EncodeDocument(doc)
         if #raw > 4000 then
-            self:Reject(record, kind, slotId, requestId, "FAILED", "隊伍資料過大，未儲存")
+            self:Reject(record, kind, slotId, requestId, _DocumentCodes.FailedStatus, "隊伍資料過大，未儲存")
             return
         end
         local expected = record.raw
@@ -322,11 +330,11 @@ script FormationService extends Logic
         self:Publish(record)
         local completed = false
         local timeout = 0
-        local complete = function(code)
+        local complete = function(code, retained)
             if completed then
                 -- Accept a late durable acknowledgement only while this source still owns this exact write.
-                if code ~= 0 or record.uncertain == nil or record.writeEpoch ~= epoch
-                    or _FormationHandoff:IsLocked(record.profile) or _FormationHandoff:IsLocked(record.profile) or self._T.sessions[record.userId] ~= record then return end
+                if code ~= _DocumentCodes.OkStatus or record.uncertain == nil or record.writeEpoch ~= epoch
+                    or _FormationHandoff:IsLocked(record.profile) or self._T.sessions[record.userId] ~= record then return end
                 if record.raw ~= expected then return end
             end
             completed = true
@@ -336,17 +344,17 @@ script FormationService extends Logic
             record.pending = false
             record.pendingSlot = 0
             record.pendingKind = ""
-            if code == 0 then
+            if code == _DocumentCodes.OkStatus then
                 record.saved = doc
                 record.raw = raw
                 record.loadState = "READY"
                 record.uncertain = nil
-                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = "OK", code = 0 }
+                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = _DocumentCodes.OkStatus, code = 0 }
                 record.message = description .. "成功"
             else
                 -- A timeout may have committed. Reload before another write rather than blind retry.
                 record.loadState = "CONFLICT"
-                local timedOut = code == 1000004
+                local timedOut = code == _DocumentCodes.TimeoutStatus
                 if timedOut then
                     -- One bounded reconciliation marker suffices; the durable bytes decide whether it won.
                     record.uncertain = { expected = expected }
@@ -355,12 +363,12 @@ script FormationService extends Logic
                     log("[Formation] write failed code=" .. tostring(code))
                     record.message = description .. "失敗，已儲存的隊伍與出戰選擇沒有變更；請重新讀取後再試"
                 end
-                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = timedOut and "UNCONFIRMED" or "FAILED", code = code }
+                record.result = { requestId = requestId, kind = kind, slotId = slotId, status = timedOut and "UNCONFIRMED" or _DocumentCodes.FailedStatus, code = _DocumentCodes:Diagnostic(code) }
             end
             log("[VRF][Formations] operation=" .. kind .. " slot=" .. tostring(slotId) .. " editSlot=" .. tostring(record.editSlot) .. " activeSlot=" .. tostring(record.saved.activeSlot) .. " revision=" .. tostring(doc.revision) .. " code=" .. tostring(code))
             self:Publish(record)
         end
-        timeout = _TimerService:SetTimerOnce(function() complete(1000004) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
+        timeout = _TimerService:SetTimerOnce(function() complete(_DocumentCodes.TimeoutStatus, false) end, math.max(1, math.min(10, self.SaveTimeoutSeconds)))
         self._T.saveTimers[timeout] = true
         local dispatch = 0
         dispatch = _TimerService:SetTimerOnce(function()
@@ -443,8 +451,7 @@ script FormationService extends Logic
         local player = _UserService:GetUserEntityByUserId(senderUserId)
         if not isvalid(player) then return end
         local record = self:GetSession(senderUserId)
-        local reconciled = record ~= nil and _FormationSchema:IsLoadConfirmed(record.loadState)
-        if _FormationHandoff:IsLockedForUser(senderUserId) or (record ~= nil and (record.pending or (record.uncertain ~= nil and not reconciled))) then
+        if _StandbyGuard:BlockedBy(senderUserId, _StandbyGuard.TravelAction, nil) ~= "" then
             if record ~= nil then self:Publish(record) end
             return
         end

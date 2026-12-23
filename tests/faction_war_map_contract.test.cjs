@@ -141,7 +141,7 @@ test('every stored settlement announces the change; the client closes outside to
   const finish = body(source('RootDesk/MyDesk/Formations/FactionWarAttack.mlua'), 'Finish');
   assert.match(finish, /status == "SAVED" or status == "DUPLICATE" then _FactionWarMap:AnnounceChange\(\)/);
   const text = client();
-  assert.match(body(text, 'CanOpen'), /_FactionWar:IsTown\(player\.CurrentMapName\) and not _FormationLobby:IsTownPanelOpen\(\)/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarMapSession.mlua'), 'CanOpenMap'), /_FactionWar:IsTown\(player\.CurrentMapName\) and _OverlayCoordinator:CanOpen\(_OverlayCoordinator\.MapLayer\)/);
   assert.match(body(text, 'OnUpdate'), /if view\.open and not available then\s+self:Close\(\)/);
   assert.match(body(text, 'HandleKey'), /KeyboardKey\.M/);
   assert.match(body(text, 'HideMap'), /_FactionWarMap:RequestClose\(\)/);

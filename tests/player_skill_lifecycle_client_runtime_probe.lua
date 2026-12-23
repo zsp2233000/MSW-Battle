@@ -45,7 +45,7 @@ local function run()
         assert(bar:GetChildByName("Name1", true).TextGUIRendererComponent.Text == "天怒", "same first skill")
     elseif STEP == "SPENT" then
         assert(await(function() return count.TextGUIRendererComponent.Text == "x1" and cd.EnabledInHierarchy end, 3), "spent one use and still cooling")
-        local readyAt = tonumber(session:SkillStateForProfile(profile):match("^1\t1\t([^\n]+)"))
+        local readyAt = tonumber(session.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot(session:SkillSideForProfile(profile)).state:match("^1\t1\t([^\n]+)"))
         local shown = tonumber(cd.TextGUIRendererComponent.Text)
         local remaining = readyAt and readyAt - _UtilLogic.ServerElapsedSeconds or 0
         assert(shown and remaining > 0 and math.abs(shown - math.ceil(remaining)) <= 1, "the shown seconds follow the original deadline")

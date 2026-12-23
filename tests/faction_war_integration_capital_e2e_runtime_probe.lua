@@ -59,7 +59,7 @@ end
 local function history(profile)
     local document, code, done = nil, nil, false
     _MonsterLevelStorage:Read(profile, function(c, d) code, document, done = c, d, true end)
-    assert(await(function() return done end, 100) and code == 0, "monster levels read " .. profile)
+    assert(await(function() return done end, 100) and code == "OK", "monster levels read " .. profile)
     return document
 end
 local function credited(document, key)
@@ -127,7 +127,7 @@ local ok, reason = pcall(function()
         for _, profile in ipairs({ P_PROFILE, Q_PROFILE }) do wipe(profile) end
         for profile, faction in pairs({ [P_PROFILE] = "A", [Q_PROFILE] = "B" }) do
             local saved = false
-            _FormationStorage:Write(profile, _FactionWar.FactionKey, "", faction, function(code) saved = code == 0 end)
+            _FormationStorage:Write(profile, _FactionWar.FactionKey, "", faction, function(code) saved = code == "OK" end)
             assert(await(function() return saved end, 100), "faction written for " .. profile)
         end
         -- B owns only its capital; Gushan is A at 10 (taken once), so one guard win takes it back.

@@ -22,6 +22,7 @@ const matchedBattle = readFileSync(join(__dirname, '../RootDesk/MyDesk/Matchmaki
   .replace(/\nend\s*$/, '');
 const receiptRules = readFileSync(join(__dirname, 'faction_war_result_receipt_rules.lua'), 'utf8');
 const { participantSideLua } = require('./participant_side_source.cjs');
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()\nlog = print\n${doc}\ndo\n${rules}\nend\n`);
 process.stdout.write(String.raw`
 -- Storage stand-in: encoded values are opaque bytes. A fresh serialization of the same table
@@ -60,7 +61,7 @@ local function tick(delay)
 end
 local reads, commits, timeouts, lostReply = 0, 0, 0, false
 local hold, pending = false, {}
-_FormationStorage = {
+_FormationStorage = documentFixture {
     GlobalPrefix = "global:",
     Read = function(_, owner, key, complete)
         assert(owner == "global:CountryWarV1" and key == "Towns")

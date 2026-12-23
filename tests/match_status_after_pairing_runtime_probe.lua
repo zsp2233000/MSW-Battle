@@ -56,9 +56,9 @@ local function runStage()
         if CASE == "HUMAN" then
             assert(peerId ~= "", "peer stayed in Gushan")
             flow:ReturnForUser(peerId)
-            assert(await(function() return not flow:IsFormationLocked(peerId) end, 200), "peer unlocked after its failure")
+            assert(await(function() return not _FormationHandoff:IsLockedForUser(peerId) end, 200), "peer unlocked after its failure")
         end
-        assert(not flow:IsFormationLocked(starterId), "starter unlocked")
+        assert(not _FormationHandoff:IsLockedForUser(starterId), "starter unlocked")
         _MatchFaults:Remove()
         flow.SaveDelaySeconds = 0
         _FactionWarGuard.WaitSeconds = 10
@@ -67,7 +67,7 @@ local function runStage()
     end
     assert(STAGE == "START" and (CASE == "HUMAN" or CASE == "GUARD" or CASE == "TIMEOUT"), "valid probe mode")
     assert(CASE ~= "HUMAN" or peerId ~= "", "human peer ready in Gushan")
-    assert(not flow:IsFormationLocked(starterId), "start unlocked")
+    assert(not _FormationHandoff:IsLockedForUser(starterId), "start unlocked")
     -- FIFO invokes both human callbacks in sequence, so each hold must leave room for its peer.
     flow.SaveDelaySeconds = CASE == "TIMEOUT" and 35 or (CASE == "HUMAN" and 8 or 14)
     if CASE == "HUMAN" then _FactionWarGuard.WaitSeconds = 60 end

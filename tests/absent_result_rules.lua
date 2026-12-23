@@ -15,7 +15,7 @@ _HttpService = {
     JSONEncode = function(_, value) table.insert(snapshots, copy(value)); return "bytes" .. tostring(#snapshots) end,
     JSONDecode = function(_, raw) return copy(assert(snapshots[tonumber(string.sub(raw, 6))], "invalid bytes")) end,
 }
-_FormationStorage = {
+_FormationStorage = documentFixture {
     Read = function(_, owner, key, complete)
         if failReads then complete(1000004, key, nil) return end
         local raw = store[owner .. "/" .. key]

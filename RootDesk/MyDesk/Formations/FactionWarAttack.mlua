@@ -48,15 +48,19 @@ script FactionWarAttack extends Logic
 
     @ExecSpace("ServerOnly")
     method boolean IsResolving(string userId)
-        return self._T.reading[userId] == true
+        -- Report an outstanding town decision that excludes concurrent travel.
+        return self._T.reading[userId] ~= nil
     end
 
     @ExecSpace("ServerOnly")
     method void Resolve(Entity player, string userId, string town, any answer)
         -- Read the caller's faction and the live town table once, then hand both to answer.
+        local request = {}
+        self._T.reading[userId] = request
         local profile = player.PlayerComponent.ProfileCode
         _FactionWar:ReadFaction(profile, function(faction)
             _FactionWarTownDocument:Read(function(towns)
+                if self._T.reading[userId] ~= request then return end
                 self._T.reading[userId] = nil
                 if not _FactionWar:StillIn(player, userId, town) then
                     log("[VRF][FactionWarAttack] answer dropped user=" .. userId .. " town=" .. town .. "; the player is no longer there")
@@ -83,8 +87,7 @@ script FactionWarAttack extends Logic
         local player = _UserService:GetUserEntityByUserId(userId)
         if not isvalid(player) or not isvalid(player.PlayerComponent) then return end
         local town = player.CurrentMapName
-        if not _FactionWar:IsTown(town) or self._T.reading[userId] then return end
-        self._T.reading[userId] = true
+        if not _FactionWar:IsTown(town) or self:IsResolving(userId) or _StandbyGuard:HasLease(userId) then return end
         self:Resolve(player, userId, town, function(faction, towns)
             if towns == nil or faction == nil or faction == "" then
                 self:ReceiveSelect(town, "UNAVAILABLE", {}, {}, {}, userId)
@@ -130,29 +133,34 @@ script FactionWarAttack extends Logic
             log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=NOT_A_TOWN origin=" .. origin .. " target=" .. target)
             return
         end
-        if self._T.reading[userId] then
+        if self:IsResolving(userId) then
             log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=READING a request of this player is still being read")
             return
         end
-        self._T.reading[userId] = true
+        local function refuse(reason)
+            local code = "ENGAGED"
+            if reason == _StandbyGuard.SkillBusyBlock then code = "SKILL_LOADOUT_PENDING"
+            elseif reason == "SKILL_LEVELS_PENDING" then code = reason end
+            log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=" .. code .. " guard=" .. reason)
+            if code ~= "ENGAGED" then _MatchFlow:Report(userId, { code = code }) end
+            self:ReceiveAttackResult(code, userId)
+        end
+        local blocked = _StandbyGuard:BlockedBy(userId, _StandbyGuard.AttackAction, nil)
+        if blocked ~= "" then refuse(blocked) return end
         self:Resolve(player, userId, origin, function(faction, towns)
-            if self:IsEngaged(userId) then
-                log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=ENGAGED state=" .. _MatchFlow:StateForUser(userId))
-                self:ReceiveAttackResult("ENGAGED", userId)
+            local reason = _StandbyGuard:BlockedBy(userId, _StandbyGuard.AttackAction, nil)
+            if reason ~= "" then
+                refuse(reason)
             elseif towns == nil or faction == nil or faction == "" then
                 log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=UNAVAILABLE faction=" .. tostring(faction) .. " towns=" .. tostring(towns ~= nil))
                 self:ReceiveAttackResult("UNAVAILABLE", userId)
             elseif not self:CanTarget(origin, target, faction, towns) then
                 log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=INVALID " .. origin .. " -> " .. target .. " faction=" .. faction)
                 self:ReceiveAttackResult("INVALID", userId)
-            elseif _PlayerSkillLoadout ~= nil and _PlayerSkillLoadout:IsBusyForUser(userId) then
-                log("[VRF][FactionWarAttack] queue refused user=" .. userId .. " reason=SKILL_LOADOUT_PENDING state=" .. _PlayerSkillLoadout:SkillBlockState(userId))
-                if _MatchFlow ~= nil and _MatchFlow.Report ~= nil then _MatchFlow:Report(userId, { code = "SKILL_LOADOUT_PENDING" }) end
-                self:ReceiveAttackResult("SKILL_LOADOUT_PENDING", userId)
             else
-                log("[VRF][FactionWarAttack] queue " .. origin .. " -> " .. target)
-                self:ReceiveAttackResult("QUEUING", userId)
-                _MatchFlow:QueueForWar(userId, origin, target)
+                log("[VRF][FactionWarAttack] reserving " .. origin .. " -> " .. target)
+                local reserved = _MatchFlow:QueueForWar(userId, origin, target)
+                self:ReceiveAttackResult(reserved == "RESERVED" and "QUEUING" or reserved, userId)
             end
         end)
     end

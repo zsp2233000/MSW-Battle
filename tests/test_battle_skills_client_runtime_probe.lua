@@ -31,7 +31,10 @@ local ok, detail = pcall(function()
 
     local profile = player.PlayerComponent.ProfileCode
     local function slotView(slot)
-        local snapshot = _SkillWireCodec:Decode(battle.SkillBarDefinition, battle.SkillBarDetails, battle:SkillStateForProfile(profile))
+        local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
+        local side = caster:InputSnapshot(battle:SkillSideForProfile(profile))
+        if side == nil then return {} end -- private snapshot may still be in flight
+        local snapshot = _SkillWireCodec:Decode(side.definition, side.details, side.state)
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
     local left, near, far
@@ -68,7 +71,7 @@ local ok, detail = pcall(function()
     if not USE_KEYS then _PlayerSkillInput:ConfirmWorldPoint(Vector2(point.x, point.y), false) end
     await('point spends a use', function() return slotView(4).count == '2' end)
     await('point hits and slows only the nearby right tank', function() return near.Hp == 370 and near.SlowActive end)
-    assert(not far.SlowActive and far.Hp == 380 and left.Hp == 120 and battle.AwaySkillState == '', 'point does not hit distant enemy or ally; no right-side casts')
+    assert(not far.SlowActive and far.Hp == 380 and left.Hp == 120 and battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot("ENEMY") == nil, 'point does not hit distant enemy or ally; no right-side casts')
     assert(not aim.EnabledInHierarchy and slotView(4).cooldownSource == 'SKILL', 'confirmed aim closes and begins the point cooldown')
     log('[VRF][TestBattleSkillsProbe] POINT_PASS left=120 right=370,380 uses=2 slow=true')
     await('field cooldown expires', function() return slotView(1).status == 'READY' end, 20)
@@ -77,7 +80,7 @@ local ok, detail = pcall(function()
     await('field slot reaches the use cap', function() return slotView(1).status == 'EXHAUSTED' end)
     log('[VRF][TestBattleSkillsProbe] EXHAUSTED_PASS count=0')
     await('battle resolves naturally', function() return battle.Phase == 'RESULT' and not bar.EnabledInHierarchy end, 150)
-    assert(battle.HomeSkillState == '' and battle.AwaySkillState == '' and battle.Result ~= '', 'result clears skill state')
+    assert(battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot("PLAYER").state == '' and battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot("ENEMY") == nil and battle.Result ~= '', 'result clears skill state')
     log('[VRF][TestBattleSkillsProbe] RESULT_PASS result=' .. battle.Result)
     click(_TestBattleUI.leaveButton.Entity)
 end)

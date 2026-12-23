@@ -104,6 +104,7 @@ script PlayerSkillCatalog extends Component
             if self.ErrorMessage == "" and self._T.bySlot[profile.Slot] ~= nil then self:SetError("duplicate Slot " .. tostring(profile.Slot) .. " for " .. skillId) end
         end
         profile.Damage = self:ReadInteger(row:GetItem("Damage"), "Damage", skillId, 0)
+        profile.DamagePerLevel = self:ReadInteger(row:GetItem("DamagePerLevel"), "DamagePerLevel", skillId, 0)
         profile.HitDelayFrames = self:ReadInteger(row:GetItem("HitDelayFrames"), "HitDelayFrames", skillId, 0)
         profile.CooldownSeconds = self:ReadNumber(row:GetItem("CooldownSeconds"), "CooldownSeconds", skillId, 0)
         profile.UsesPerMatch = self:ReadInteger(row:GetItem("UsesPerMatch"), "UsesPerMatch", skillId, 1)
@@ -218,7 +219,7 @@ script PlayerSkillCatalog extends Component
         if dataset == nil then return self:SetError("SkillData table unavailable") end
         local requiredColumns = {
             "SkillId", "Slot", "DisplayName", "IconRUID", "CastEffectRUID", "HitEffectRUID", "PreHitEffectRUID", "CastSoundRUID",
-            "TargetType", "Damage", "HitDelayFrames", "CooldownSeconds", "UsesPerMatch",
+            "TargetType", "Damage", "DamagePerLevel", "HitDelayFrames", "CooldownSeconds", "UsesPerMatch",
             "Radius", "ControlType", "StunSeconds", "KnockbackDistance", "SlowRatio", "SlowSeconds",
         }
         for _, columnName in ipairs(requiredColumns) do

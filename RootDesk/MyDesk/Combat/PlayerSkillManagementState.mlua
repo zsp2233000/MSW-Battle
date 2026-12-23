@@ -1,0 +1,229 @@
+@Logic
+script PlayerSkillManagementState extends Logic
+
+    @ExecSpace("ClientOnly")
+    method void Reset()
+        -- Start an idle editor with no pending server acknowledgements.
+        self._T.edit = { open = false, sequence = 0, predecessor = 0, rollback = false,
+            saves = {}, loading = false, reload = false, unconfirmed = false, server = "", message = "" }
+    end
+
+    @ExecSpace("ClientOnly")
+    method void EnsureState()
+        -- Initialize on first use without exposing the mutable editor to callers.
+        if self._T.edit == nil then self:Reset() end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Preserve any earlier server notification instead of resetting it.
+        self:EnsureState()
+        log("[VRF][SkillEditorState] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean IsOpen()
+        -- Report whether the editor currently owns its layer.
+        self:EnsureState()
+        return self._T.edit.open
+    end
+
+    @ExecSpace("ClientOnly")
+    method integer Open()
+        -- Reopening during a read or a save resumes the same pipeline.
+        self:EnsureState()
+        local s = self._T.edit
+        if s.open then return 0 end
+        s.open = true
+        return self:Load()
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Close(boolean abandonRead)
+        -- Close the editor without discarding outstanding writes.
+        self:EnsureState()
+        local s = self._T.edit
+        s.open, s.held = false, nil
+        -- Leaving all editable maps fences an outstanding read, never a submitted save.
+        if abandonRead and s.loading then
+            s.sequence = s.sequence + 1
+            s.loading = false
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method integer Load()
+        -- Issue one read sequence only when no earlier operation is pending.
+        self:EnsureState()
+        local s = self._T.edit
+        if not s.open or s.loading or #s.saves > 0 then return 0 end
+        s.sequence = s.sequence + 1
+        s.loading, s.reload, s.message = true, true, "載入技能配置中…"
+        return s.sequence
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean ReceiveOpen(integer sequence, boolean ok, table slots, string message)
+        -- Ignore obsolete reads and retain failures from a previous visit.
+        self:EnsureState()
+        local s = self._T.edit
+        if not s.loading or s.sequence ~= sequence then return false end
+        s.loading, s.predecessor, s.rollback = false, sequence, false
+        s.message = message
+        if s.open and s.deferred ~= nil then
+            s.message = s.deferred .. (message ~= "" and "\n" .. message or "")
+            s.deferred = nil
+        end
+        s.reload = not ok or type(slots) ~= "table" or #slots ~= 4
+        if not s.reload then
+            s.slots = { slots[1], slots[2], slots[3], slots[4] }
+            s.unconfirmed, s.server = false, ""
+        end
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method table View()
+        -- Project the optimistic slots without exposing the pending queue.
+        self:EnsureState()
+        local s = self._T.edit
+        local slots = s.preview or s.slots
+        return {
+            slots = slots and { slots[1], slots[2], slots[3], slots[4] } or nil,
+            held = s.held, message = s.message,
+            editable = s.open and not s.reload and slots ~= nil,
+            retry = s.reload and not s.loading and #s.saves == 0,
+        }
+    end
+
+    @ExecSpace("ClientOnly")
+    method any Held()
+        -- Return the current cursor skill, if any.
+        self:EnsureState()
+        return self._T.edit.held
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Pick(string skillId)
+        -- Take a skill only when the cursor is free and the bar is editable.
+        self:EnsureState()
+        local s = self._T.edit
+        if not s.open or s.reload or not s.slots or skillId == "" or s.held ~= nil then return false end
+        s.held = skillId
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method void CancelPlacement()
+        -- Clear the cursor without undoing completed edits.
+        self:EnsureState()
+        self._T.edit.held = nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean Escape(boolean dragging)
+        -- First escape drops the cursor item; only an empty cursor dismisses the page.
+        self:EnsureState()
+        local s = self._T.edit
+        if dragging or s.held ~= nil then self:CancelPlacement() return false end
+        return s.open
+    end
+
+    @ExecSpace("ClientOnly")
+    method any Place(string skillId, integer destination)
+        -- Chain displaced skills and enqueue one optimistic edit.
+        self:EnsureState()
+        local s = self._T.edit
+        if not s.open or s.reload or not s.slots or (s.held ~= nil and s.held ~= skillId) then return nil end
+        local slots = s.preview or s.slots
+        local preview = _PlayerSkillLoadout:PlanLoadoutDrop(slots, skillId, destination)
+        s.held = nil
+        if preview == nil then return nil end
+        local displaced = destination > 0 and slots[destination] or ""
+        if displaced ~= "" then s.held = displaced end
+        s.preview, s.message = preview, ""
+        s.sequence = s.sequence + 1
+        local command = { sequence = s.sequence, predecessor = s.predecessor, afterRollback = s.rollback,
+            skillId = skillId, destination = destination }
+        s.predecessor, s.rollback = s.sequence, false
+        table.insert(s.saves, { sequence = s.sequence })
+        return command
+    end
+
+    @ExecSpace("ClientOnly")
+    method string ReceiveDrop(integer sequence, boolean ok, table slots, string message, boolean needsReload, boolean unconfirmed)
+        -- Buffer out-of-order replies; only a contiguous acknowledged prefix changes the baseline.
+        self:EnsureState()
+        local s = self._T.edit
+        for _, edit in ipairs(s.saves) do
+            if edit.sequence == sequence and edit.reply == nil then
+                local valid = type(slots) == "table" and #slots == 4
+                edit.reply = { ok = ok and valid, message = message, reload = needsReload or (ok and not valid),
+                    unconfirmed = unconfirmed or (ok and not valid),
+                    slots = valid and { slots[1], slots[2], slots[3], slots[4] } or nil }
+                break
+            end
+        end
+        if not s.saves[1] or not s.saves[1].reply then return "" end
+        while s.saves[1] and s.saves[1].reply do
+            local edit = table.remove(s.saves, 1)
+            local reply = edit.reply
+            s.message, s.reload = reply.message, reply.reload
+            if not reply.ok then
+                -- All descendants were planned against an edit the server rejected.
+                s.unconfirmed = s.unconfirmed or reply.unconfirmed
+                s.predecessor, s.rollback = edit.sequence, true
+                s.saves, s.preview, s.held = {}, nil, nil
+                if not s.open then s.deferred = reply.message end
+                return "ROLLBACK"
+            end
+            s.slots, s.unconfirmed, s.server = reply.slots, false, ""
+        end
+        if #s.saves == 0 then
+            s.preview = nil
+            if s.message == "" then s.message = "已儲存" end
+        end
+        return "UPDATED"
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReceiveServerState(string state)
+        -- Merge authoritative save state without overriding outstanding edits.
+        self:EnsureState()
+        local s = self._T.edit
+        s.server = state
+        if state == "" and #s.saves == 0 then s.unconfirmed = false end
+    end
+
+    method string Message(string code)
+        -- Share entry failure messages across the lobby and war map.
+        if code == "SKILL_LOADOUT_PENDING" then return "技能配置尚未就緒，請稍後再試。" end
+        if code == "SKILL_LOADOUT_UNCONFIRMED" then return "技能配置尚未確認，請在技能管理重新載入後再配對。" end
+        if code == "SKILL_LOADOUT_READ_FAILED" then return "讀取技能配置失敗，請稍後重新配對。" end
+        if code == "SKILL_LEVELS_PENDING" then return "技能等級尚未確認，請稍後再配對。" end
+        if code == "SKILL_LEVELS_READ_FAILED" then return "讀取技能等級失敗，請稍後重新配對。" end
+        return ""
+    end
+
+    @ExecSpace("ClientOnly")
+    method table Readiness()
+        -- Distinguish pending work from a save that requires explicit confirmation.
+        self:EnsureState()
+        if _SkillUpgrade ~= nil and _SkillUpgrade:Unconfirmed() then
+            local message = "強化結果尚未確認，請至城鎮技能強化 NPC 重新讀取後再配對。"
+            return { blocked = true, code = "SKILL_LEVELS_PENDING", label = "需確認強化",
+                message = message, lobbyText = message }
+        end
+        local s = self._T.edit
+        if s.loading or #s.saves > 0 or s.server == "SAVING" then
+            return { blocked = true, code = "SKILL_LOADOUT_PENDING", label = "處理中…",
+                message = self:Message("SKILL_LOADOUT_PENDING"), lobbyText = "正在確認技能配置，請稍候。" }
+        end
+        if s.unconfirmed or s.server == "UNCONFIRMED" then
+            local message = self:Message("SKILL_LOADOUT_UNCONFIRMED")
+            return { blocked = true, code = "SKILL_LOADOUT_UNCONFIRMED", label = "需確認技能",
+                message = message, lobbyText = message }
+        end
+        return { blocked = false, code = "", label = "", message = "", lobbyText = "" }
+    end
+end

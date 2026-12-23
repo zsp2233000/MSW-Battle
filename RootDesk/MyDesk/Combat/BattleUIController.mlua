@@ -19,6 +19,7 @@ script BattleUIController extends Logic
 	property Entity warOrigin = "5acb0c76-62c4-4e6a-8f83-3befa94ac7a7"
 	property Entity warTarget = "b7277999-467d-4567-b6a4-a167cf50d659"
 	property Entity warConclusion = "0a3a81f8-f844-44e6-a7b2-51624902ee2f"
+	property Entity mesosResult = "fef26cac-7d6f-43a6-a40c-a200b4f1ea45"
 	property string OwnResult = ""
 	property number ResultDisplayDelaySeconds = 2
 	-- The war rows sit inside the result window; with a war receipt the window grows upward by this height (bottom edge fixed).
@@ -149,8 +150,10 @@ script BattleUIController extends Logic
 			self:ClearResultCards()
 			self:ClearExperienceCards()
 			self:SetEnabled(self.warResult, false)
+			self:SetEnabled(self.mesosResult, false)
 			self:SetWarLayout(false, true)
 			self._T.warReceipt = nil
+			self._T.mesosKey = ""
 			self._T.pendingResult = nil
 			self._T.resultDisplayAt = nil
 		else
@@ -429,6 +432,37 @@ script BattleUIController extends Logic
 	end
 
 	@ExecSpace("ClientOnly")
+	method void RenderMesosResult(any session, string mode)
+		-- Show per-match mesos settlement status and award only on formal matched result screens.
+		if mode ~= "MATCHED" or self.OwnResult == "" then
+			self:SetEnabled(self.mesosResult, false)
+			self._T.mesosKey = ""
+			return
+		end
+		local matched = session:GetMapEntity():GetFirstChildComponentByTypeName("script.MatchedBattle", true)
+		local receipt = isvalid(matched) and matched.MesosResult or {}
+		local player = _UserService.LocalPlayer
+		local profile = isvalid(player) and isvalid(player.PlayerComponent) and player.PlayerComponent.ProfileCode or ""
+		local status = receipt.matchId == session.MatchKey and receipt.profile == profile and receipt.status or "PENDING"
+		local gained = receipt.gained or 0
+		local text = "楓幣結算處理中…"
+		local color = self.ResultAccentColor
+		if status == "SAVED" then
+			text = "本場獲得楓幣 " .. self:SignedDelta(gained)
+			if gained > 0 then color = self.ResultLevelUpColor end
+		elseif status == "FAILED" then
+			text = "楓幣結算失敗"
+		end
+		self:SetLabel(self.mesosResult, text, color)
+		self:SetEnabled(self.mesosResult, true)
+		local key = session.MatchKey .. ":" .. status .. ":" .. tostring(gained)
+		if self._T.mesosKey ~= key then
+			self._T.mesosKey = key
+			log("[VRF][ResultMesos] displayed status=" .. status .. " gained=" .. tostring(gained))
+		end
+	end
+
+	@ExecSpace("ClientOnly")
 	method void RenderExperienceResult(any session, Entity map, string ownFaction, string mode)
 		-- One merged own list on the left (one row per monster kind); the right side is the opponent's only.
 		-- Reuse the result caption and row builder; never preview an unconfirmed upgrade.
@@ -579,6 +613,7 @@ script BattleUIController extends Logic
 		self:RenderWarResult(session, map, profile)
 		-- Experience first: once settled it absorbs the own survivor rows, so the order decides which list shows.
 		self:RenderExperienceResult(session, map, ownFaction, mode)
+		self:RenderMesosResult(session, mode)
 		self:RenderResultCards(map, ownFaction, self.OwnResult == "WIN" and playerAlive or enemyAlive)
 		local own = ready and tostring(playerAlive) or "—"
 		local opponent = ready and tostring(enemyAlive) or "—"

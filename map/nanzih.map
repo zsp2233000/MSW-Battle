@@ -16,7 +16,7 @@
       {
         "id": "0e880de5-252e-4aa3-9ae4-c32e02b4d00e",
         "path": "/maps/nanzih",
-        "componentNames": "MOD.Core.MapComponent,MOD.Core.FootholdComponent",
+        "componentNames": "MOD.Core.MapComponent,MOD.Core.FootholdComponent,script.NanzihScenery",
         "jsonString": {
           "name": "nanzih",
           "path": "/maps/nanzih",
@@ -31,23 +31,23 @@
           "@components": [
             {
               "@type": "MOD.Core.MapComponent",
-              "AirAccelerationXFactor": 1,
-              "AirDecelerationXFactor": 1,
-              "FallSpeedMaxXFactor": 1,
-              "FallSpeedMaxYFactor": 1,
-              "Gravity": 1,
+              "AirAccelerationXFactor": 1.0,
+              "AirDecelerationXFactor": 1.0,
+              "FallSpeedMaxXFactor": 1.0,
+              "FallSpeedMaxYFactor": 1.0,
+              "Gravity": 1.0,
               "IsInstanceMap": false,
               "TileMapMode": 0,
-              "WalkAccelerationFactor": 1,
-              "WalkDrag": 1,
+              "WalkAccelerationFactor": 1.0,
+              "WalkDrag": 1.0,
               "Enable": true,
               "UseCustomBound": true,
               "LeftBottom": {
-                "x": -8.65,
+                "x": -13.65,
                 "y": -3.25
               },
               "RightTop": {
-                "x": 8.65,
+                "x": 13.65,
                 "y": 4.65
               }
             },
@@ -56,16 +56,16 @@
               "FootholdsByLayer": {
                 "1": [
                   {
-                    "Length": 18,
+                    "Length": 28.0,
                     "NextFootholdId": 0,
                     "PreviousFootholdId": 0,
                     "groupID": 1,
                     "layer": 1,
                     "sortingLayerName": "MapLayer0",
                     "attribute": {
-                      "walk": 1,
-                      "force": 0,
-                      "drag": 1,
+                      "walk": 1.0,
+                      "force": 0.0,
+                      "drag": 1.0,
                       "isBlockVertical": false,
                       "isDynamic": false,
                       "isCustomFoothold": true,
@@ -74,11 +74,11 @@
                     "OwnerId": "e3333af0-3e45-4ccd-95a4-a5af46f25984",
                     "Id": 1,
                     "StartPoint": {
-                      "x": -9,
+                      "x": -14,
                       "y": -0.45
                     },
                     "EndPoint": {
-                      "x": 9,
+                      "x": 14,
                       "y": -0.45
                     },
                     "Variance": {
@@ -89,6 +89,10 @@
                 ]
               },
               "Enable": true
+            },
+            {
+              "Enable": true,
+              "@type": "script.NanzihScenery"
             }
           ],
           "@version": 1
@@ -123,28 +127,28 @@
               "WebUrl": "",
               "Enable": true,
               "TopColor": {
-                "r": 0.5137254901960784,
-                "g": 0.6823529411764706,
-                "b": 0.6980392156862745,
-                "a": 1
+                "r": 0.5137255,
+                "g": 0.68235296,
+                "b": 0.698039234,
+                "a": 1.0
               },
               "MiddleTopColor": {
-                "r": 0.7294117647058823,
-                "g": 0.8196078431372549,
-                "b": 0.6745098039215687,
-                "a": 1
+                "r": 0.7294118,
+                "g": 0.819607854,
+                "b": 0.6745098,
+                "a": 1.0
               },
               "MiddleBottomColor": {
-                "r": 0.8313725490196079,
-                "g": 0.8588235294117647,
-                "b": 0.6549019607843137,
-                "a": 1
+                "r": 0.831372559,
+                "g": 0.858823538,
+                "b": 0.654902,
+                "a": 1.0
               },
               "BottomColor": {
-                "r": 0.5372549019607843,
-                "g": 0.596078431372549,
-                "b": 0.44313725490196076,
-                "a": 1
+                "r": 0.5372549,
+                "g": 0.596078455,
+                "b": 0.443137258,
+                "a": 1.0
               },
               "MiddleTopRatio": 0.59,
               "MiddleBottomRatio": 0.31
@@ -215,40 +219,40 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Rotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
               },
               "Position": {
                 "x": -0.225,
                 "y": -0.15,
-                "z": 1000
+                "z": 1000.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
-              "ZRotation": 0,
+              "ZRotation": 0.0,
               "Enable": true
             },
             {
               "@type": "MOD.Core.TileMapComponent",
               "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
               },
-              "FootholdDrag": 1,
-              "FootholdForce": 0,
-              "FootholdWalkSpeedFactor": 1,
+              "FootholdDrag": 1.0,
+              "FootholdForce": 0.0,
+              "FootholdWalkSpeedFactor": 1.0,
               "IgnoreMapLayerCheck": false,
               "IsOddGridPosition": false,
               "OrderInLayer": 1,
@@ -283,27 +287,27 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Rotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
               },
               "Position": {
-                "x": 0,
+                "x": 0.0,
                 "y": -0.35,
-                "z": 0
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
-              "ZRotation": 0,
+              "ZRotation": 0.0,
               "Enable": true
             },
             {
@@ -315,20 +319,20 @@
               "FlipY": false,
               "IgnoreMapLayerCheck": false,
               "OrderInLayer": 0,
-              "PlayRate": 1,
+              "PlayRate": 1.0,
               "RenderSetting": 0,
               "SortingLayer": "Default",
               "SpriteRUID": "8ef238e0d0ca4bb783aca526cff35d11",
               "StartFrameIndex": 0,
               "TiledSize": {
-                "x": 1,
-                "y": 1
+                "x": 1.0,
+                "y": 1.0
               },
               "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
               },
               "Enable": true
             },
@@ -359,20 +363,20 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 0,
+                "x": 0.0,
                 "y": -0.35,
-                "z": 0
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
               "Enable": true
             }
@@ -406,20 +410,20 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 4,
+                "x": 6.32,
                 "y": -0.41,
-                "z": 0
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
               "Enable": true
             },
@@ -427,15 +431,15 @@
               "@type": "MOD.Core.SpriteRendererComponent",
               "SpriteRUID": "aba58d2139ca4736bab39f6b4c39aa37",
               "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
               },
               "DrawMode": 0,
               "FlipX": false,
               "FlipY": false,
-              "PlayRate": 1,
+              "PlayRate": 1.0,
               "OrderInLayer": 2,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
@@ -489,18 +493,18 @@
               "Position": {
                 "x": -7.27,
                 "y": -1.57,
-                "z": 0
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
               "Enable": true
             },
@@ -508,22 +512,22 @@
               "@type": "MOD.Core.SpriteRendererComponent",
               "SpriteRUID": "5095616250da4a20877721f835df0dc6",
               "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
               },
               "DrawMode": 2,
               "FlipX": false,
               "FlipY": false,
-              "PlayRate": 1,
+              "PlayRate": 1.0,
               "OrderInLayer": 1,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
-              "Enable": true,
+              "Enable": false,
               "SortingLayer": "MapLayer0",
               "TiledSize": {
-                "x": 18,
+                "x": 18.0,
                 "y": 1.34
               }
             },
@@ -533,18 +537,18 @@
               "edgeLists": [
                 [
                   {
-                    "x": -1.73,
+                    "x": -6.73,
                     "y": 1.12
                   },
                   {
-                    "x": 16.27,
+                    "x": 21.27,
                     "y": 1.12
                   }
                 ]
               ],
-              "FootholdDrag": 1,
-              "FootholdForce": 0,
-              "FootholdWalkSpeedFactor": 1
+              "FootholdDrag": 1.0,
+              "FootholdForce": 0.0,
+              "FootholdWalkSpeedFactor": 1.0
             }
           ],
           "@version": 1,
@@ -576,20 +580,20 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": 1.8,
+                "x": 2.17,
                 "y": -0.41,
-                "z": 0
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
               "Enable": true
             },
@@ -597,15 +601,15 @@
               "@type": "MOD.Core.SpriteRendererComponent",
               "SpriteRUID": "6df1a436b0d447e8a45783b7356f9521",
               "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
               },
               "DrawMode": 0,
               "FlipX": false,
               "FlipY": false,
-              "PlayRate": 1,
+              "PlayRate": 1.0,
               "OrderInLayer": 2,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
@@ -657,20 +661,20 @@
             {
               "@type": "MOD.Core.TransformComponent",
               "Position": {
-                "x": -1.8,
+                "x": -2.17,
                 "y": -0.41,
-                "z": 0
+                "z": 0.0
               },
               "QuaternionRotation": {
-                "x": 0,
-                "y": 0,
-                "z": 0,
-                "w": 1
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
               },
               "Scale": {
-                "x": 1,
-                "y": 1,
-                "z": 1
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
               },
               "Enable": true
             },
@@ -678,15 +682,15 @@
               "@type": "MOD.Core.SpriteRendererComponent",
               "SpriteRUID": "97a13088ff2144968ead0620ef6863f9",
               "Color": {
-                "r": 1,
-                "g": 1,
-                "b": 1,
-                "a": 1
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
               },
               "DrawMode": 0,
               "FlipX": false,
               "FlipY": false,
-              "PlayRate": 1,
+              "PlayRate": 1.0,
               "OrderInLayer": 2,
               "StartFrameIndex": 0,
               "EndFrameIndex": 2147483647,
@@ -715,6 +719,5403 @@
             "entry_id": "factionwarlobbynpc",
             "sub_entity_id": null,
             "root_entity_id": "68c7adba-2968-4bb0-8366-65087a9cbc0b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "adf34ba4-1aa3-415c-a9fe-d1ccf3cb73ae",
+        "path": "/maps/nanzih/Sky",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Sky",
+          "path": "/maps/nanzih/Sky",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 43,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "adf34ba4-1aa3-415c-a9fe-d1ccf3cb73ae",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "ac045498-d4c8-41e1-8020-9dff3264aba8",
+        "path": "/maps/nanzih/Sky/Daybreak",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Daybreak",
+          "path": "/maps/nanzih/Sky/Daybreak",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 44,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.75,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.51,
+                "y": 1.01176,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5a0c7de753184259842148a09f50c43a",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -90,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "ac045498-d4c8-41e1-8020-9dff3264aba8",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "579bf4b7-c603-4c05-9e89-d153a666908d",
+        "path": "/maps/nanzih/Sky/Cirrus",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Cirrus",
+          "path": "/maps/nanzih/Sky/Cirrus",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 45,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 3.36874,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.21145,
+                "y": 0.87963,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "1ed9164bb8fb440998a5ebeeca1587c8",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.48
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -89,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "579bf4b7-c603-4c05-9e89-d153a666908d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "0c518298-06a1-4816-bc5f-42b3d21fb8d3",
+        "path": "/maps/nanzih/Sky/CloudWest",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "CloudWest",
+          "path": "/maps/nanzih/Sky/CloudWest",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 46,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihcloud",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.51865,
+                "y": 3.41991,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.92928,
+                "y": 0.92928,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a617a4e2944a4addad84b84720187b89",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.92
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -88,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihcloud",
+            "sub_entity_id": null,
+            "root_entity_id": "0c518298-06a1-4816-bc5f-42b3d21fb8d3",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f3ac72e5-417a-44e4-8176-4cb9e879ff92",
+        "path": "/maps/nanzih/Sky/CloudEast",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "CloudEast",
+          "path": "/maps/nanzih/Sky/CloudEast",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 47,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihcloud",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.41815,
+                "y": 3.11894,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.90461,
+                "y": 0.90461,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a617a4e2944a4addad84b84720187b89",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.94
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -88,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihcloud",
+            "sub_entity_id": null,
+            "root_entity_id": "f3ac72e5-417a-44e4-8176-4cb9e879ff92",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "6907373d-7a10-4f76-8ec4-e65105aad129",
+        "path": "/maps/nanzih/Sky/CloudMiddle",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "CloudMiddle",
+          "path": "/maps/nanzih/Sky/CloudMiddle",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 48,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.48538,
+                "y": 3.67383,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.37651,
+                "y": 0.37651,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "5fe7c44e21e44851a37ee73f0c305842",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -88,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "6907373d-7a10-4f76-8ec4-e65105aad129",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "56238a09-f70a-43ff-8ecf-f3c14f6f0587",
+        "path": "/maps/nanzih/Horizon",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Horizon",
+          "path": "/maps/nanzih/Horizon",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 49,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "56238a09-f70a-43ff-8ecf-f3c14f6f0587",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5a6dd243-aa20-4e9d-bfd5-13acb32ce551",
+        "path": "/maps/nanzih/Horizon/HazyHills",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "HazyHills",
+          "path": "/maps/nanzih/Horizon/HazyHills",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 50,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.585,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 2.29,
+                "y": 1.22632,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f5228981296440a2983ce1ee9b5436a2",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -80,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5a6dd243-aa20-4e9d-bfd5-13acb32ce551",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2feb98fb-dabd-4d8a-bda9-9c13a7b1d0bf",
+        "path": "/maps/nanzih/Horizon/Foothills",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Foothills",
+          "path": "/maps/nanzih/Horizon/Foothills",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 51,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.73,
+                "y": 1.49,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.82508,
+                "y": 0.72727,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "9ce4ba4edb574f58982ce36a837a7a11",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.9
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -78,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "2feb98fb-dabd-4d8a-bda9-9c13a7b1d0bf",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9853fe63-b17f-4647-bc21-78eb7fc51b04",
+        "path": "/maps/nanzih/Horizon/Forest",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Forest",
+          "path": "/maps/nanzih/Horizon/Forest",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 52,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.07,
+                "y": 1.055,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.51996,
+                "y": 0.50743,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "9a4efd60693d46a988a3fd28b61a0e9c",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.87
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -77,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "9853fe63-b17f-4647-bc21-78eb7fc51b04",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "3e94f715-d6ce-49ac-90c7-4142c05ab82b",
+        "path": "/maps/nanzih/Horizon/Foundry",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Foundry",
+          "path": "/maps/nanzih/Horizon/Foundry",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 53,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.96,
+                "y": 0.65253,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.70686,
+                "y": 0.70686,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "17457c635ea344d88271cd83d04c6163",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.93
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -76,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "3e94f715-d6ce-49ac-90c7-4142c05ab82b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "cccec1c1-149d-4b64-b6dd-4db68d61043e",
+        "path": "/maps/nanzih/Transit",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Transit",
+          "path": "/maps/nanzih/Transit",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 54,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "cccec1c1-149d-4b64-b6dd-4db68d61043e",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d61497ba-103f-46db-9a63-bbb6a3c5699d",
+        "path": "/maps/nanzih/Transit/Railway",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Railway",
+          "path": "/maps/nanzih/Transit/Railway",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 55,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.62,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.26,
+                "y": 0.7971,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "b8f29f3f8a8a4920915291964833f4fb",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -69,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d61497ba-103f-46db-9a63-bbb6a3c5699d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5724cde4-9a4b-4fd2-8cdb-dbc34d571210",
+        "path": "/maps/nanzih/Transit/RedLine",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "RedLine",
+          "path": "/maps/nanzih/Transit/RedLine",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 56,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.85,
+                "y": 1.92,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.41722,
+                "y": 0.36464,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "9017288cf1fe4904a1dc14d528e04a6c",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -70,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5724cde4-9a4b-4fd2-8cdb-dbc34d571210",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "05dd6251-e3ac-49bf-b51b-eb45f6b08194",
+        "path": "/maps/nanzih/Campus",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Campus",
+          "path": "/maps/nanzih/Campus",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 58,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "05dd6251-e3ac-49bf-b51b-eb45f6b08194",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "587281ef-9937-465f-abfa-2f9997593e13",
+        "path": "/maps/nanzih/Campus/SolarWing",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "SolarWing",
+          "path": "/maps/nanzih/Campus/SolarWing",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 59,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.82,
+                "y": 0.345,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.48593,
+                "y": 0.51515,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "f08253a95aef4ae9bbb63e9c8e16b77a",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -58,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "587281ef-9937-465f-abfa-2f9997593e13",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5ddc0e2b-d835-4a20-a797-2f1a74afd3ec",
+        "path": "/maps/nanzih/Campus/WaferFab",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WaferFab",
+          "path": "/maps/nanzih/Campus/WaferFab",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 60,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 1.17,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.71023,
+                "y": 0.83838,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "4e906b15d3884ea79cbef9ed93bd3135",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -57,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5ddc0e2b-d835-4a20-a797-2f1a74afd3ec",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "a08ff373-51b3-405f-b53c-f1007e834cb2",
+        "path": "/maps/nanzih/Campus/Trees",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Trees",
+          "path": "/maps/nanzih/Campus/Trees",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 61,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.43,
+                "y": 0.40532,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.74054,
+                "y": 0.74054,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "ab5f4218d64b408d81e7bed36147393e",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -55,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "a08ff373-51b3-405f-b53c-f1007e834cb2",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "45aa621c-29cb-45cf-b9e8-5c55090d5a8b",
+        "path": "/maps/nanzih/Campus/Orchard",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Orchard",
+          "path": "/maps/nanzih/Campus/Orchard",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 62,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.52,
+                "y": 0.02155,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.44796,
+                "y": 0.44796,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "ea1928203bb3438eb835fcaa933c2898",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -54,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "45aa621c-29cb-45cf-b9e8-5c55090d5a8b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "6245c36d-45a9-48ef-9372-55e79797773f",
+        "path": "/maps/nanzih/Hillside",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Hillside",
+          "path": "/maps/nanzih/Hillside",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 63,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "6245c36d-45a9-48ef-9372-55e79797773f",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "fff09825-fa88-4ba4-a389-23648bd92d2f",
+        "path": "/maps/nanzih/Hillside/TeaPavilion",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "TeaPavilion",
+          "path": "/maps/nanzih/Hillside/TeaPavilion",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 64,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -9.93,
+                "y": 0.50132,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.46886,
+                "y": 0.46886,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "57f6cf0cc62f45cf967d143a36615df4",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -45,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "fff09825-fa88-4ba4-a389-23648bd92d2f",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5aecfc4c-c567-410e-a587-12902c1e6773",
+        "path": "/maps/nanzih/Hillside/Banyan",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Banyan",
+          "path": "/maps/nanzih/Hillside/Banyan",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 65,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -12.8,
+                "y": 1.17019,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.71247,
+                "y": 0.71247,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "82d4f847ea9b4fbf9ac2ce04a8456ab7",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -42,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5aecfc4c-c567-410e-a587-12902c1e6773",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e7343be8-e6af-45e0-b294-c7b3d9642bd7",
+        "path": "/maps/nanzih/Hillside/Meadow",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Meadow",
+          "path": "/maps/nanzih/Hillside/Meadow",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 66,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.71,
+                "y": 0.12601,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.44304,
+                "y": 0.44304,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a2ec6eabf3d94c35b7bf0ec293856197",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -40,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e7343be8-e6af-45e0-b294-c7b3d9642bd7",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "22f1c27c-6066-4018-82d5-30e41d2b6efa",
+        "path": "/maps/nanzih/Hillside/Hedge",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Hedge",
+          "path": "/maps/nanzih/Hillside/Hedge",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 67,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.38,
+                "y": -0.109,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.28653,
+                "y": 0.28653,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "7d5b862e83604832b7337eee4386b32c",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -38,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "22f1c27c-6066-4018-82d5-30e41d2b6efa",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7d755f8d-b4b1-471f-a523-59a24dca8ea5",
+        "path": "/maps/nanzih/Park",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Park",
+          "path": "/maps/nanzih/Park",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 68,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "7d755f8d-b4b1-471f-a523-59a24dca8ea5",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "08c697d4-c0ac-4375-907d-ee72af28cde8",
+        "path": "/maps/nanzih/Park/Pavilion",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Pavilion",
+          "path": "/maps/nanzih/Park/Pavilion",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 69,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 12.9,
+                "y": 0.5652,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.45611,
+                "y": 0.45611,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "6d2814d8c57640c185756445a307eec7",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -46,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "08c697d4-c0ac-4375-907d-ee72af28cde8",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c501e365-85ca-4cf8-aabf-3e3769b9a2ef",
+        "path": "/maps/nanzih/Park/Banyan",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Banyan",
+          "path": "/maps/nanzih/Park/Banyan",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 70,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 10.06,
+                "y": 0.87473,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.55268,
+                "y": 0.55268,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "2be7b93cec7d4f54bf25eedaec4a13c1",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -43,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "c501e365-85ca-4cf8-aabf-3e3769b9a2ef",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5d33dc5c-42d2-49e8-a8ff-19bb90ac42e3",
+        "path": "/maps/nanzih/Park/RoosterSundial",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "RoosterSundial",
+          "path": "/maps/nanzih/Park/RoosterSundial",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 71,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 8.32,
+                "y": 0.44623,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.33766,
+                "y": 0.33766,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "972eef9aba72476091d09488a69fa5c6",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -33,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "5d33dc5c-42d2-49e8-a8ff-19bb90ac42e3",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f1e5dd5b-20d3-4b48-af38-cb45c50683eb",
+        "path": "/maps/nanzih/Park/Bench",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Bench",
+          "path": "/maps/nanzih/Park/Bench",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 72,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbench",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 10.48,
+                "y": -0.09355,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.34819,
+                "y": 0.34819,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "05fe1c2836bd4941aefcaf10cdbc229e",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -32,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbench",
+            "sub_entity_id": null,
+            "root_entity_id": "f1e5dd5b-20d3-4b48-af38-cb45c50683eb",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d23a88d0-862b-4f23-b14a-612756a75db8",
+        "path": "/maps/nanzih/Park/Lantern",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Lantern",
+          "path": "/maps/nanzih/Park/Lantern",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 73,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 11.55,
+                "y": 0.52846,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.85455,
+                "y": 0.85455,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "dbdb4faa36f24fef9b30d6d12cd2e89e",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -30,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "d23a88d0-862b-4f23-b14a-612756a75db8",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "78ecba10-e3a0-4d8d-b06e-eb45e36ecdb5",
+        "path": "/maps/nanzih/Park/Wildflowers",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Wildflowers",
+          "path": "/maps/nanzih/Park/Wildflowers",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 74,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihflowerbed",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.66,
+                "y": -0.29684,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.26237,
+                "y": 0.26237,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a91a2a885cd04c17bbc65f9a943f9607",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -29,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihflowerbed",
+            "sub_entity_id": null,
+            "root_entity_id": "78ecba10-e3a0-4d8d-b06e-eb45e36ecdb5",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "614c5878-aa48-4886-8e1c-f489727b8cba",
+        "path": "/maps/nanzih/Plaza",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Plaza",
+          "path": "/maps/nanzih/Plaza",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 75,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "614c5878-aa48-4886-8e1c-f489727b8cba",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "eb9e609a-380a-4c1e-b6bb-c3820c2a721c",
+        "path": "/maps/nanzih/Plaza/Entrance",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Entrance",
+          "path": "/maps/nanzih/Plaza/Entrance",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 76,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.33181,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.54672,
+                "y": 0.54672,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "7c69deaa8e7341188cb22eb4b11fc165",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -28,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "eb9e609a-380a-4c1e-b6bb-c3820c2a721c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "99a001dc-c688-4de7-81ab-c57c4804f7b7",
+        "path": "/maps/nanzih/Plaza/WestLamp",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "WestLamp",
+          "path": "/maps/nanzih/Plaza/WestLamp",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 77,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihstreetlight",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -3.17,
+                "y": 0.32896,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.35683,
+                "y": 0.35683,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "12705ca408c040ffba85ba423d5e2f03",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -27,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihstreetlight",
+            "sub_entity_id": null,
+            "root_entity_id": "99a001dc-c688-4de7-81ab-c57c4804f7b7",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b179584d-bf20-4d7d-85d9-5fece2cc9671",
+        "path": "/maps/nanzih/Plaza/EastLamp",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "EastLamp",
+          "path": "/maps/nanzih/Plaza/EastLamp",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 78,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihstreetlight",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 3.17,
+                "y": 0.32896,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.35683,
+                "y": 0.35683,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "12705ca408c040ffba85ba423d5e2f03",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -27,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihstreetlight",
+            "sub_entity_id": null,
+            "root_entity_id": "b179584d-bf20-4d7d-85d9-5fece2cc9671",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "94a708e3-5206-4ced-822f-41382b0f0881",
+        "path": "/maps/nanzih/Hillside/Boulders",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Boulders",
+          "path": "/maps/nanzih/Hillside/Boulders",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 79,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihflowerrocks",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -11.47,
+                "y": -0.13198,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.33663,
+                "y": 0.33663,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "2e1b5eac99f043f2987513b754b773ce",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -25,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihflowerrocks",
+            "sub_entity_id": null,
+            "root_entity_id": "94a708e3-5206-4ced-822f-41382b0f0881",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "3447f32c-1ff3-45c4-9d12-6e725da49b57",
+        "path": "/maps/nanzih/Hillside/Flowers",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Flowers",
+          "path": "/maps/nanzih/Hillside/Flowers",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 80,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihflowerbed",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -8.66,
+                "y": -0.2471,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.32258,
+                "y": 0.32258,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a91a2a885cd04c17bbc65f9a943f9607",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -24,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihflowerbed",
+            "sub_entity_id": null,
+            "root_entity_id": "3447f32c-1ff3-45c4-9d12-6e725da49b57",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "bf63360a-5ade-4c48-ab37-29ab261f89f6",
+        "path": "/maps/nanzih/Hillside/Bench",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Bench",
+          "path": "/maps/nanzih/Hillside/Bench",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 81,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbench",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.38,
+                "y": -0.06795,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.32869,
+                "y": 0.32869,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "05fe1c2836bd4941aefcaf10cdbc229e",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -23,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbench",
+            "sub_entity_id": null,
+            "root_entity_id": "bf63360a-5ade-4c48-ab37-29ab261f89f6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "60bee1d0-3bad-438a-a7a6-d71febf13800",
+        "path": "/maps/nanzih/Park/Rocks",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Rocks",
+          "path": "/maps/nanzih/Park/Rocks",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 82,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihflowerrocks",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 13.38,
+                "y": -0.17369,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.30198,
+                "y": 0.30198,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "2e1b5eac99f043f2987513b754b773ce",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -24,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihflowerrocks",
+            "sub_entity_id": null,
+            "root_entity_id": "60bee1d0-3bad-438a-a7a6-d71febf13800",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9569e214-72f8-4343-9ee6-c0aa32828479",
+        "path": "/maps/nanzih/Bank",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Bank",
+          "path": "/maps/nanzih/Bank",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 83,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "9569e214-72f8-4343-9ee6-c0aa32828479",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "1ae4be29-775d-45d2-a5c1-dc1d67cc1a75",
+        "path": "/maps/nanzih/Bank/Turf0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf0",
+          "path": "/maps/nanzih/Bank/Turf0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 84,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.7366,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "1ae4be29-775d-45d2-a5c1-dc1d67cc1a75",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2868b813-a0c0-4e83-8784-2ef7dc11fdc0",
+        "path": "/maps/nanzih/Bank/Turf1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf1",
+          "path": "/maps/nanzih/Bank/Turf1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 85,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.7434,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "2868b813-a0c0-4e83-8784-2ef7dc11fdc0",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b8d65c4b-082e-44f4-81e0-859ab4ee7ea9",
+        "path": "/maps/nanzih/Bank/Turf2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf2",
+          "path": "/maps/nanzih/Bank/Turf2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 86,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -1.4966,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "b8d65c4b-082e-44f4-81e0-859ab4ee7ea9",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c3eb2beb-bfdb-4c10-aef6-fae13573db60",
+        "path": "/maps/nanzih/Bank/Turf3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf3",
+          "path": "/maps/nanzih/Bank/Turf3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 87,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 1.4966,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "c3eb2beb-bfdb-4c10-aef6-fae13573db60",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e4adfd77-55cf-4d72-8815-e8e365487e8c",
+        "path": "/maps/nanzih/Bank/Turf4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf4",
+          "path": "/maps/nanzih/Bank/Turf4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 88,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.7434,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "e4adfd77-55cf-4d72-8815-e8e365487e8c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "0b17ffb4-5b10-479c-b99e-bd5d3c3349f4",
+        "path": "/maps/nanzih/Bank/Turf5",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf5",
+          "path": "/maps/nanzih/Bank/Turf5",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 89,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 7.7366,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "0b17ffb4-5b10-479c-b99e-bd5d3c3349f4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "22e31bb1-edbe-4b2a-8649-63b73eaf6b7e",
+        "path": "/maps/nanzih/Bank/Shade1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Shade1",
+          "path": "/maps/nanzih/Bank/Shade1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 90,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihshade",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -9.93,
+                "y": -0.415,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 4.6,
+                "y": 0.29,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.15,
+                "g": 0.095,
+                "b": 0.045,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -20,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihshade",
+            "sub_entity_id": null,
+            "root_entity_id": "22e31bb1-edbe-4b2a-8649-63b73eaf6b7e",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d351a653-83c9-4c7e-a3b4-2794a00f7577",
+        "path": "/maps/nanzih/Bank/Shade2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Shade2",
+          "path": "/maps/nanzih/Bank/Shade2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 91,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihshade",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": -0.415,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 6.5,
+                "y": 0.29,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.15,
+                "g": 0.095,
+                "b": 0.045,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -20,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihshade",
+            "sub_entity_id": null,
+            "root_entity_id": "d351a653-83c9-4c7e-a3b4-2794a00f7577",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "3450c0d6-3d89-43eb-b998-746e87233730",
+        "path": "/maps/nanzih/Bank/Shade3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Shade3",
+          "path": "/maps/nanzih/Bank/Shade3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 92,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihshade",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 8.32,
+                "y": -0.415,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 3.5,
+                "y": 0.29,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.15,
+                "g": 0.095,
+                "b": 0.045,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -20,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihshade",
+            "sub_entity_id": null,
+            "root_entity_id": "3450c0d6-3d89-43eb-b998-746e87233730",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "772b3788-68ca-4bcb-81d9-6ed61cc7ef83",
+        "path": "/maps/nanzih/Bank/Shade4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Shade4",
+          "path": "/maps/nanzih/Bank/Shade4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 93,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihshade",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 10.48,
+                "y": -0.415,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 3.1,
+                "y": 0.29,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.15,
+                "g": 0.095,
+                "b": 0.045,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -20,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihshade",
+            "sub_entity_id": null,
+            "root_entity_id": "772b3788-68ca-4bcb-81d9-6ed61cc7ef83",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "8a2ec366-2bd6-4ae1-a281-cfec97d6fe6d",
+        "path": "/maps/nanzih/Bank/Shade5",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Shade5",
+          "path": "/maps/nanzih/Bank/Shade5",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 94,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihshade",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.38,
+                "y": -0.415,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 2.6,
+                "y": 0.29,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "e2bba0dfa3784d00ab7b02dc5cd2c92d",
+              "Color": {
+                "r": 0.15,
+                "g": 0.095,
+                "b": 0.045,
+                "a": 0.78
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -20,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihshade",
+            "sub_entity_id": null,
+            "root_entity_id": "8a2ec366-2bd6-4ae1-a281-cfec97d6fe6d",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7f5a8fec-3768-46bc-a7e4-3161322f954a",
+        "path": "/maps/nanzih/Bank/Daisies",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Daisies",
+          "path": "/maps/nanzih/Bank/Daisies",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 95,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -2.72,
+                "y": -0.28118,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.55882,
+                "y": 0.55882,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "db42dd9412b24b1882fcc39d206903be",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -17,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "7f5a8fec-3768-46bc-a7e4-3161322f954a",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f19f5c72-943c-49bb-ad40-ff903dd85bdb",
+        "path": "/maps/nanzih/Bank/GrassWest",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "GrassWest",
+          "path": "/maps/nanzih/Bank/GrassWest",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 96,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihgrass",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -9.56,
+                "y": -0.37227,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.5119,
+                "y": 0.5119,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "650d0d60cf854a3c97179ebfe2a569ed",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -16,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihgrass",
+            "sub_entity_id": null,
+            "root_entity_id": "f19f5c72-943c-49bb-ad40-ff903dd85bdb",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "62f8f5ef-cace-4da8-a674-721e372b105c",
+        "path": "/maps/nanzih/Bank/GrassEast",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "GrassEast",
+          "path": "/maps/nanzih/Bank/GrassEast",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 97,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihgrass",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 9.08,
+                "y": -0.35405,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.54762,
+                "y": 0.54762,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "650d0d60cf854a3c97179ebfe2a569ed",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -16,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihgrass",
+            "sub_entity_id": null,
+            "root_entity_id": "62f8f5ef-cace-4da8-a674-721e372b105c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "e0afdd2f-f0a2-43b6-a1fc-9656998321e6",
+        "path": "/maps/nanzih/Bank/Butterfly",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Butterfly",
+          "path": "/maps/nanzih/Bank/Butterfly",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 98,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -7.93,
+                "y": 0.40022,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.52222,
+                "y": 0.52222,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "c09104b74f3b48d79abe1b158808a966",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -15,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "e0afdd2f-f0a2-43b6-a1fc-9656998321e6",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7303be18-fc67-4e6d-9ad4-fffede416224",
+        "path": "/maps/nanzih/Bank/Morpho",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Morpho",
+          "path": "/maps/nanzih/Bank/Morpho",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 99,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 9.38,
+                "y": 0.58908,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.59211,
+                "y": 0.59211,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "fbdd6accc4da427aade0cfde171caed8",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -15,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "7303be18-fc67-4e6d-9ad4-fffede416224",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "ddb074de-42a9-4457-a4ee-344219a5d8cd",
+        "path": "/maps/nanzih/Creek",
+        "componentNames": "MOD.Core.TransformComponent",
+        "jsonString": {
+          "name": "Creek",
+          "path": "/maps/nanzih/Creek",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 100,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.32,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "ddb074de-42a9-4457-a4ee-344219a5d8cd",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "3a7e6fd9-7457-4cf3-8970-a551c37b2a25",
+        "path": "/maps/nanzih/Creek/Houjin",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Houjin",
+          "path": "/maps/nanzih/Creek/Houjin",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 101,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": -2.285,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.413,
+                "y": 1.172,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "7c8cc3a037834a3d8480d410e4cc6807",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -12,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "3a7e6fd9-7457-4cf3-8970-a551c37b2a25",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "afa139ed-5854-47cf-aabc-329bd3f0126f",
+        "path": "/maps/nanzih/Creek/Footbridge",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Footbridge",
+          "path": "/maps/nanzih/Creek/Footbridge",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 102,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -5.18,
+                "y": -1.96294,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.71,
+                "y": 0.71,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "50615d4437d04e908a3f846302a46dbe",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -11,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "afa139ed-5854-47cf-aabc-329bd3f0126f",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "1e40b855-01fc-4a0d-a8e3-7ed335d87c42",
+        "path": "/maps/nanzih/Creek/LotusWest",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "LotusWest",
+          "path": "/maps/nanzih/Creek/LotusWest",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 103,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -9.71,
+                "y": -2.45339,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.39141,
+                "y": 0.39141,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "7406a3a8cf594afda7a274136483ef7e",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -10,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "1e40b855-01fc-4a0d-a8e3-7ed335d87c42",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "3100018f-f732-47c0-8914-86187023549b",
+        "path": "/maps/nanzih/Creek/LotusEast",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "LotusEast",
+          "path": "/maps/nanzih/Creek/LotusEast",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 104,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 8.72,
+                "y": -2.54545,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.32955,
+                "y": 0.32955,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "c9d4f82b1d414c9f843cdce693561bc7",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -10,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "3100018f-f732-47c0-8914-86187023549b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9cd51fb6-4c36-407f-bb4e-116d116f0745",
+        "path": "/maps/nanzih/Creek/Glint0",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint0",
+          "path": "/maps/nanzih/Creek/Glint0",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 105,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.8,
+                "y": -2.684,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.17857,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "9cd51fb6-4c36-407f-bb4e-116d116f0745",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "5e849b16-049b-4a2d-b116-0c7cda9579a0",
+        "path": "/maps/nanzih/Creek/Glint1",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint1",
+          "path": "/maps/nanzih/Creek/Glint1",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 106,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.55,
+                "y": -2.514,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.25265,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "5e849b16-049b-4a2d-b116-0c7cda9579a0",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7069eb14-3af7-4d55-92cc-293f6bd475c4",
+        "path": "/maps/nanzih/Creek/Glint2",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint2",
+          "path": "/maps/nanzih/Creek/Glint2",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 107,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -2.3,
+                "y": -2.344,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.17857,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "7069eb14-3af7-4d55-92cc-293f6bd475c4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "2e1f2563-5ad6-4913-a034-70d832fd30f8",
+        "path": "/maps/nanzih/Creek/Glint3",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint3",
+          "path": "/maps/nanzih/Creek/Glint3",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 108,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -0.05,
+                "y": -2.684,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.25265,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "2e1f2563-5ad6-4913-a034-70d832fd30f8",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "aa3374ae-efcc-408a-9361-cc930afc91a7",
+        "path": "/maps/nanzih/Creek/Glint4",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint4",
+          "path": "/maps/nanzih/Creek/Glint4",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 109,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 2.2,
+                "y": -2.514,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.17857,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "aa3374ae-efcc-408a-9361-cc930afc91a7",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "478fe830-e839-497c-9ea0-6f6bee889466",
+        "path": "/maps/nanzih/Creek/Glint5",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint5",
+          "path": "/maps/nanzih/Creek/Glint5",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 110,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.45,
+                "y": -2.344,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.25265,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "478fe830-e839-497c-9ea0-6f6bee889466",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "0ed09aad-87aa-46fc-ae48-148cd885e527",
+        "path": "/maps/nanzih/Creek/Glint6",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint6",
+          "path": "/maps/nanzih/Creek/Glint6",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 111,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.7,
+                "y": -2.684,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.17857,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "0ed09aad-87aa-46fc-ae48-148cd885e527",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "a406f4ed-9789-4051-976c-1b244d4a27fc",
+        "path": "/maps/nanzih/ZuoyingArrow",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "ZuoyingArrow",
+          "path": "/maps/nanzih/ZuoyingArrow",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 112,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapobject",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.32,
+                "y": 1.2,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.56,
+                "y": 1.26,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "b7f3ed2162ed41519fe6a076b279b456",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": 3,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapobject",
+            "sub_entity_id": null,
+            "root_entity_id": "a406f4ed-9789-4051-976c-1b244d4a27fc",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "dacbe3ee-2cf2-4f92-9dee-002320691565",
+        "path": "/maps/nanzih/ZuoyingDirection",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.TextRendererComponent",
+        "jsonString": {
+          "name": "ZuoyingDirection",
+          "path": "/maps/nanzih/ZuoyingDirection",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 113,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 6.2,
+                "y": 1.22,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.108,
+                "y": 0.108,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "Text": "左營",
+              "FontSize": 18.0,
+              "FontColor": {
+                "r": 1.0,
+                "g": 0.97,
+                "b": 0.8,
+                "a": 1.0
+              },
+              "OutlineWidth": 0.16,
+              "OutlineColor": {
+                "r": 0.16,
+                "g": 0.07,
+                "b": 0.03,
+                "a": 1.0
+              },
+              "SortingLayer": "MapLayer0",
+              "OrderInLayer": 4,
+              "Enable": true,
+              "Wrapping": false,
+              "@type": "MOD.Core.TextRendererComponent"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "dacbe3ee-2cf2-4f92-9dee-002320691565",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "6fcdd8e7-55bd-4825-bcea-496f0cfc0d7c",
+        "path": "/maps/nanzih/Plaza/Entrance/SignText",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.TextRendererComponent",
+        "jsonString": {
+          "name": "SignText",
+          "path": "/maps/nanzih/Plaza/Entrance/SignText",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 114,
+          "pathConstraints": "/////",
+          "revision": 1,
+          "modelId": "mapempty",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 0.0,
+                "y": 0.885,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.18,
+                "y": 0.18,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "Text": "楠梓科技產業園區",
+              "FontSize": 18.0,
+              "FontColor": {
+                "r": 1.0,
+                "g": 0.96,
+                "b": 0.75,
+                "a": 1.0
+              },
+              "OutlineWidth": 0.16,
+              "OutlineColor": {
+                "r": 0.06,
+                "g": 0.21,
+                "b": 0.26,
+                "a": 1.0
+              },
+              "SortingLayer": "MapLayer0",
+              "OrderInLayer": -27,
+              "Enable": true,
+              "Wrapping": false,
+              "@type": "MOD.Core.TextRendererComponent",
+              "FaceDilate": 0.11
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "mapempty",
+            "sub_entity_id": null,
+            "root_entity_id": "6fcdd8e7-55bd-4825-bcea-496f0cfc0d7c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "0767721f-1ace-4a4c-8bf2-0c2bd5b82c31",
+        "path": "/maps/nanzih/Bank/Turf6",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf6",
+          "path": "/maps/nanzih/Bank/Turf6",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 115,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -10.9834,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "0767721f-1ace-4a4c-8bf2-0c2bd5b82c31",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "43eda769-302a-46ec-a04e-8f04a09c154b",
+        "path": "/maps/nanzih/Bank/Turf7",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf7",
+          "path": "/maps/nanzih/Bank/Turf7",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 116,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -13.9766,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "43eda769-302a-46ec-a04e-8f04a09c154b",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "7bd75919-74f0-4882-a355-d44ae54981c0",
+        "path": "/maps/nanzih/Bank/Turf8",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf8",
+          "path": "/maps/nanzih/Bank/Turf8",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 117,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 10.9834,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "7bd75919-74f0-4882-a355-d44ae54981c0",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "20a519e9-2483-4ba3-8d59-dab9f2c045bb",
+        "path": "/maps/nanzih/Bank/Turf9",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Turf9",
+          "path": "/maps/nanzih/Bank/Turf9",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 118,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihbank",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 13.9766,
+                "y": -1.32905,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.7925,
+                "y": 0.90086,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "8646f14e08c345d388c17a3ccfb1c539",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -21,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihbank",
+            "sub_entity_id": null,
+            "root_entity_id": "20a519e9-2483-4ba3-8d59-dab9f2c045bb",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "b443f40b-af2f-4434-9e50-adad9e05926a",
+        "path": "/maps/nanzih/Hillside/TrailFlowers",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "TrailFlowers",
+          "path": "/maps/nanzih/Hillside/TrailFlowers",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 119,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihflowerbed",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.76,
+                "y": -0.2471,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.32258,
+                "y": 0.32258,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "a91a2a885cd04c17bbc65f9a943f9607",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -24,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihflowerbed",
+            "sub_entity_id": null,
+            "root_entity_id": "b443f40b-af2f-4434-9e50-adad9e05926a",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "f2b0bf5e-ac45-4e4e-9afe-af08a10fff2c",
+        "path": "/maps/nanzih/Park/GardenRocks",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "GardenRocks",
+          "path": "/maps/nanzih/Park/GardenRocks",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 120,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihflowerrocks",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 4.56,
+                "y": -0.13198,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.33663,
+                "y": 0.33663,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "2e1b5eac99f043f2987513b754b773ce",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -25,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihflowerrocks",
+            "sub_entity_id": null,
+            "root_entity_id": "f2b0bf5e-ac45-4e4e-9afe-af08a10fff2c",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "c478b9c1-fcb1-41a6-b4c3-e50e039133b4",
+        "path": "/maps/nanzih/Bank/TrailGrass",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "TrailGrass",
+          "path": "/maps/nanzih/Bank/TrailGrass",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 121,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihgrass",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -11.85,
+                "y": -0.37227,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.5119,
+                "y": 0.5119,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "650d0d60cf854a3c97179ebfe2a569ed",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -16,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihgrass",
+            "sub_entity_id": null,
+            "root_entity_id": "c478b9c1-fcb1-41a6-b4c3-e50e039133b4",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "3578360e-83bc-4caf-9531-95eedc16df8e",
+        "path": "/maps/nanzih/Bank/GardenGrass",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "GardenGrass",
+          "path": "/maps/nanzih/Bank/GardenGrass",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 122,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihgrass",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 5.39,
+                "y": -0.35405,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.54762,
+                "y": 0.54762,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "650d0d60cf854a3c97179ebfe2a569ed",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": false,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -16,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihgrass",
+            "sub_entity_id": null,
+            "root_entity_id": "3578360e-83bc-4caf-9531-95eedc16df8e",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "54eede44-5453-46d0-9916-d56fdefdb191",
+        "path": "/maps/nanzih/Creek/Glint7",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint7",
+          "path": "/maps/nanzih/Creek/Glint7",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 123,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -11.57,
+                "y": -2.684,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.17857,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "54eede44-5453-46d0-9916-d56fdefdb191",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "d9010d30-9089-43f5-bbdb-46cb56f898df",
+        "path": "/maps/nanzih/Creek/Glint8",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint8",
+          "path": "/maps/nanzih/Creek/Glint8",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 124,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -9.13,
+                "y": -2.514,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.25265,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "d9010d30-9089-43f5-bbdb-46cb56f898df",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "9f45b499-8386-4ab7-a3ef-df7c9e082111",
+        "path": "/maps/nanzih/Creek/Glint9",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint9",
+          "path": "/maps/nanzih/Creek/Glint9",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 125,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 9.12,
+                "y": -2.344,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.17857,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "9f45b499-8386-4ab7-a3ef-df7c9e082111",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "494a56e5-830f-4a6e-8c6d-49329110bfda",
+        "path": "/maps/nanzih/Creek/Glint10",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent",
+        "jsonString": {
+          "name": "Glint10",
+          "path": "/maps/nanzih/Creek/Glint10",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 126,
+          "pathConstraints": "////",
+          "revision": 1,
+          "modelId": "nanzihripples",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": 11.5,
+                "y": -2.684,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 0.25265,
+                "y": 0.14375,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "0c459ca325234d3798a8ca57ef75c5bc",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 0.83
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": -8,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "nanzihripples",
+            "sub_entity_id": null,
+            "root_entity_id": "494a56e5-830f-4a6e-8c6d-49329110bfda",
+            "replaced_model_id": null
+          }
+        }
+      },
+      {
+        "id": "ad3e96f0-657d-4b0d-a28d-89c5d3fee7a0",
+        "path": "/maps/nanzih/SkillUpgradeNpc",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent,MOD.Core.InteractionComponent,MOD.Core.NameTagComponent",
+        "jsonString": {
+          "name": "SkillUpgradeNpc",
+          "path": "/maps/nanzih/SkillUpgradeNpc",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 127,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "skillupgradenpc",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -4.4,
+                "y": -0.41,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "97a13088ff2144968ead0620ef6863f9",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            },
+            {
+              "@type": "MOD.Core.InteractionComponent",
+              "Enable": true,
+              "BoxSize": {
+                "$type": "MOD.Core.MODVector2, MOD.Core",
+                "x": 1.4,
+                "y": 1.65
+              },
+              "ActionName": "技能強化",
+              "ShowActionInfo": true,
+              "IsLegacy": false
+            },
+            {
+              "Enable": true,
+              "Name": "技能強化",
+              "@type": "MOD.Core.NameTagComponent"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "skillupgradenpc",
+            "sub_entity_id": null,
+            "root_entity_id": "ad3e96f0-657d-4b0d-a28d-89c5d3fee7a0",
             "replaced_model_id": null
           }
         }

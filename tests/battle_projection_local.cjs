@@ -14,6 +14,7 @@ function Color(r, g, b, a) return { r = r, g = g, b = b, a = a } end
 function isvalid(value) return value ~= nil and not value.destroyed end
 function log() end
 `;
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write([
   prelude,
   ...scripts.map(script => lowerMlua(`RootDesk/MyDesk/${script}.mlua`)),

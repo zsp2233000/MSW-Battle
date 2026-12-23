@@ -43,7 +43,7 @@ local function find(profile)
 end
 local function put(profile, key, expected, value)
     local saved = false
-    _FormationStorage:Write(profile, key, expected, value, function(code) saved = code == 0 end)
+    _FormationStorage:Write(profile, key, expected, value, function(code) saved = code == "OK" end)
     assert(await(function() return saved end), "wrote " .. key .. " for " .. profile)
 end
 local function wipe(profile)

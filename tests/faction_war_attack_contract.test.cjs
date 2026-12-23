@@ -55,7 +55,7 @@ test('FactionWarAttack owns the target selection, queueing, settlement and answe
 test('queue tickets carry the origin and target town through every layer', () => {
   assert.match(source('RootDesk/MyDesk/Formations/FormationHandoff.mlua'), /"origin", "target"/, 'the handoff metadata keeps the towns');
   const flow = source('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
-  assert.match(body(flow, 'Belongs'), /Origin/, 'a notification must match the ticket towns');
+  assert.match(body(source('RootDesk/MyDesk/Formations/FormationHandoff.mlua'), 'Belongs'), /homeOrigin[^]*awayOrigin/, 'a notification must match the ticket towns');
   assert.match(body(flow, 'RoomBattleAdmission'), /homeTown/, 'the match room learns both towns');
   assert.match(source('RootDesk/MyDesk/Matchmaking/MatchQueueLocal.mlua'), /Pairs/, 'the local queue pairs only mutual targets');
   const native = source('RootDesk/MyDesk/Matchmaking/MatchQueueNative.mlua');
@@ -64,7 +64,8 @@ test('queue tickets carry the origin and target town through every layer', () =>
 });
 
 test('leaving the town is blocked while engaged and the result settles the towns once', () => {
-  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWar.mlua'), 'RequestGate'), /IsEngaged/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWar.mlua'), 'RequestGate'), /_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.GateAction/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_MatchFlow:IsBusyForUser[^]*_FormationHandoff:IsLockedForUser/);
   assert.match(source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), /_FactionWarAttack:Settle\(/);
   for (const adapter of ['MatchTransfer', 'MatchFaults']) {
     const text = source(`RootDesk/MyDesk/Matchmaking/${adapter}.mlua`);

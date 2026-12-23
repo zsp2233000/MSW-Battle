@@ -8,8 +8,8 @@ const flow = () => source('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
 const battle = () => source('RootDesk/MyDesk/Combat/BattleSession.mlua');
 
 test('#121: a side that arrives after the fight began is let in, unless it stopped the entry or the room is gone', () => {
-  const recover = body(flow(), 'Recover');
-  assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), self:Runtime\(\):Now\(\)\) and not self:LateEntryOpen\(userId, phase\)/,
+  const recover = body(flow(), 'RecoverAdmission');
+  assert.match(recover, /EntryFailed\(self:StateSnapshot\(userId, ""\), _MatchRuntime:Now\(\)\) and not self:LateEntryOpen\(userId, phase\)/,
     'an expired entry time or a failed move must not stop the walk-in while the room lives');
   const open = body(flow(), 'LateEntryOpen');
   assert.match(open, /phase\.entryFailed == true then return false/, 'Stop Entry is final');
@@ -29,7 +29,7 @@ test('#121: a move that failed is tried again a few times by itself, until Stop 
   assert.match(retry, /tries\.count >= self\.LateEntryRetries then return end/, 'a bounded number of times');
   assert.match(retry, /self\.LateEntryRetrySeconds/, 'spaced by a configured time');
   assert.match(retry, /current == nil or current\.handoff\.data == nil or current\.handoff\.data\.attempt ~= attempt or current\.entryFailed == true then return end/, 'a retry that fires after the ticket ended does nothing');
-  assert.match(body(flow(), 'Recover'), /self:RetryLateEntry\(userId, phase\)/);
+  assert.match(body(flow(), 'Recover'), /self:RetryLateEntry\(userId, nextStep\.phase\)/);
   assert.match(body(flow(), 'Depart'), /self:CancelPlayerTimers\(userId\)/, 'a departed player\'s retry is cleared');
   assert.match(body(flow(), 'OnEndPlay'), /for userId in pairs\(self\._T\.players or \{\}\) do self:CancelPlayerTimers\(userId\) end/, 'and so is every retry of a closing room');
 });
@@ -42,7 +42,8 @@ test('#121: standing in a match comes from its sealed profiles, never from the t
   assert.match(body(battle(), 'ResultForProfile'), /self:ParticipantSide\(profile\) == ""/);
   assert.match(body(battle(), 'ResultForProfile'), /self:ParticipantSide\(profile\) == "PLAYER"/, 'the settled result is read from the same side');
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
-  assert.match(body(battle(), 'ViewerSide'), /self:ParticipantSide\(/, 'viewing does not redefine a sealed match side');
+  assert.match(body(battle(), 'ViewerSide'), /self:ModePolicy\(\).viewer\(self, player\)/);
+  assert.match(body(battle(), 'ModePolicy'), /local function matchSide[^]*session:ParticipantSide\(player.PlayerComponent.ProfileCode\)[^]*MATCHED = \{[^]*viewer = matchSide, skillPlayer = matchSide/, 'viewing does not redefine a sealed match side');
   assert.match(body(view, 'GetLocalFaction'), /session:ViewerSide\(/, 'the view delegates who can see each side to the session');
   assert.doesNotMatch(view + source('RootDesk/MyDesk/Combat/BattleUIController.mlua'), /\bprofile (?:==|~=) session\.(?:Home|Away)Profile|session\.(?:Home|Away)Profile (?:==|~=) profile\b/, 'no display compares a player with the two profiles by itself any more');
   assert.match(body(source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua'), 'SettleExperience'), /\[battle.HomeProfile\] = "PLAYER", \[battle.AwayProfile\] = "ENEMY"/);

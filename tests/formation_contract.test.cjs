@@ -135,8 +135,8 @@ test('#50 saving submits one group with identity from the RPC sender and a versi
   assert.match(save, /doc\.slots\[key\]\.units = clean/, 'only the submitted group changes');
   assert.doesNotMatch(save, /activeSlot/, 'saving never changes the active group');
   const write = method(service, 'Write');
-  assert.match(write, /status = timedOut and "UNCONFIRMED" or "FAILED"/, 'timeouts are reported as unconfirmed, not failed');
-  assert.match(write, /status = "OK"/);
+  assert.match(write, /status = timedOut and "UNCONFIRMED" or _DocumentCodes\.FailedStatus/, 'timeouts are reported as unconfirmed, not failed');
+  assert.match(write, /status = _DocumentCodes\.OkStatus/);
 });
 
 test('#50 client states: dirty by content comparison, three-way confirmation, no stale actions', () => {
@@ -382,7 +382,8 @@ test('private formation RPCs accept no player identity or combat statistics', ()
   }
   const storage = fs.readFileSync('RootDesk/MyDesk/Formations/FormationStorage.mlua', 'utf8');
   assert.match(storage, /UpdateAsync/);
-  assert.match(storage, /GetUserDataStorage/);
+  assert.match(storage, /self:Backend\(\):Storage/);
+  assert.match(fs.readFileSync('RootDesk/MyDesk/Formations/NativeDocumentStorage.mlua', 'utf8'), /GetUserDataStorage\(owner\)/);
   assert.doesNotMatch(source, /@Sync/);
 });
 
@@ -416,10 +417,9 @@ test('catalog options use named fields and one rule decides a confirmed read', (
 
 test('only FormationHandoff owns the profile edit lock', () => {
   const match = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
-  const locked = match.match(/method boolean IsFormationLocked\(string userId\)[\s\S]*?\n    end/);
-  assert.ok(locked, 'IsFormationLocked exists');
-  assert.match(locked[0], /return _FormationHandoff:IsLockedForUser\(userId\)/);
-  assert.doesNotMatch(locked[0], /_T\.|PlayerFlow/);
+  assert.doesNotMatch(match, /IsFormationLocked/);
+  const owner = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
+  assert.match(owner, /method boolean IsLockedForUser\(string forUserId\)[^]*self\._T\.profileOf\[forUserId\][^]*self:IsLocked\(profile\)/);
   assert.match(match, /_FormationHandoff:OpenForUser\(/);
   assert.doesNotMatch(match, /_FormationHandoff:Reconcile\(|method boolean Finish\(/);
   assert.match(match, /_FormationHandoff:Read\(otherProfile\)/);
@@ -437,10 +437,11 @@ test('#156 queue locks confirmed skills in existing ticket without altering adap
 
   assert.match(flow, /_PlayerSkillLoadout:IsBusyForUser\(/, 'match flow rejects queue while skill loadout is busy/unconfirmed');
   assert.doesNotMatch(flow, /PlayerSkillLoadoutV1/, 'match flow does not inspect skill storage keys directly');
-  assert.match(handoff, /_PlayerSkillLoadout:ReadConfirmed\(/, 'reserve captures confirmed skill loadout');
+  assert.match(loadout, /method table SealEntry[^]*self:ReadConfirmed\(/);
+  assert.match(handoff, /_PlayerSkillLoadout:SealEntry\([^]*transfer.skillLoadout = snapshot.bytes/, 'reserve captures confirmed skill loadout');
   assert.match(handoff, /latest\.skillLoadout = record\.transfer\.skillLoadout/, 'seal retains ticket skill loadout');
   assert.match(handoff, /method any SkillLoadout\(string ticketId\)/, 'handoff exposes decoded SkillLoadout lookup');
   assert.match(loadout, /method void RequestDrop\([^]*_MatchFlow:IsBusyForUser[^]*_FormationHandoff:IsLockedForUser/, 'server refuses RequestDrop during active queue/match');
-  assert.match(management, /method string MatchBlockState\(/, 'client reports unconfirmed skill save blocking state');
+  assert.match(read('RootDesk/MyDesk/Combat/PlayerSkillManagementState.mlua'), /method table Readiness\([^]*SKILL_LOADOUT_UNCONFIRMED/, 'client reports unconfirmed skill save blocking state');
   assert.match(management, /AllowsFormationActions\(/, 'skill management gates editing on matchmaking lock');
 });

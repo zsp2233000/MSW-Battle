@@ -20,7 +20,7 @@ _HttpService = {
     JSONDecode = function(_, raw) return valueOf(raw) end,
 }
 local failReads = false
-_FormationStorage = {
+_FormationStorage = documentFixture {
     GlobalPrefix = "global:",
     Read = function(_, owner, key, complete)
         if failReads then complete(1000004, key, nil) return end

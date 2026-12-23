@@ -26,8 +26,9 @@ test('the table keeps stable id, key, presentation columns apart from the number
   assert.deepEqual(header, [
     'SkillId', 'Slot', 'DisplayName', 'IconRUID', 'CastEffectRUID', 'HitEffectRUID', 'PreHitEffectRUID', 'CastSoundRUID',
     'TargetType', 'Damage', 'HitDelayFrames', 'PreHitStartFrames', 'CooldownSeconds', 'UsesPerMatch',
-    'Radius', 'ControlType', 'StunSeconds', 'KnockbackDistance', 'SlowRatio', 'SlowSeconds',
+    'Radius', 'ControlType', 'StunSeconds', 'KnockbackDistance', 'SlowRatio', 'SlowSeconds', 'DamagePerLevel',
   ]);
+  assert.deepEqual(csvRows('RootDesk/MyDesk/Data/SkillData.csv').rows.map(r => r.DamagePerLevel), ['2', '1', '2', '1']);
 });
 
 test('the first skill carries the #134 test values: field damage 20, hits after 0.25 s, 14 s cooldown, 2 uses', () => {

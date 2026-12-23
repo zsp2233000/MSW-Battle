@@ -9,6 +9,14 @@
 // (player_skill_runtime_probe.lua) plays real matches.
 const { chunk } = require('./player_skill_lowering.cjs');
 
-process.stdout.write(chunk([
-  ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['SkillWireCodec'], ['PlayerSkillBarState'], ['PlayerSkillInput'], ['PlayerSkillLoadout'], ['MonsterProgression'], ['MonsterLevelStorage'], ['BattleSession'], ['TestBattleRoom', 'TestBattle'], ['MatchedBattle', 'Matchmaking'], ['BattleUnit'], ['BattleUnitMotion'], ['BattleAttackComposition'], ['BattleView'], ['FormationMapLayout', 'Formations'], ['FormationSchema', 'Formations'], ['FormationHandoff', 'Formations'],
-], 'player_skill_session_rules.lua'));
+const modules = [
+  ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['SkillWireCodec'], ['PlayerSkillBarState'], ['PlayerSkillInput'], ['PlayerSkillLoadout'], ['MonsterProgression'], ['MonsterLevelStorage'], ['PlayerEconomyRules'], ['PlayerEconomyStorage'], ['BattleSession'], ['TestBattleRoom', 'TestBattle'], ['MatchedBattle', 'Matchmaking'], ['BattleUnit'], ['BattleUnitMotion'], ['BattleAttackComposition'], ['BattleView'], ['FormationMapLayout', 'Formations'], ['FormationSchema', 'Formations'], ['FormationHandoff', 'Formations'],
+];
+
+function run(rules, selectedModules = modules) {
+  process.stdout.write(require('./refactor_fixture.cjs').fixture());
+  process.stdout.write(chunk(selectedModules, ['player_skill_session_fixture.lua', rules]));
+}
+
+if (require.main === module) run('player_skill_session_rules.lua');
+module.exports = { run, modules };

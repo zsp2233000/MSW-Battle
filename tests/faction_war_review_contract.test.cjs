@@ -84,9 +84,19 @@ test('S7: shared rules are written once', () => {
   assert.doesNotMatch(text, /method boolean StillHere\(/, 'the attack module had its own copy');
   // One Maker fault-injection block for the two compare-and-swap writers; the storage boundary's keys are owners, not profiles.
   const guard = storage();
-  assert.ok(methods(guard).includes('MakerWriteFault'));
+  const faults = source('RootDesk/MyDesk/Formations/StorageFaults.mlua');
+  assert.doesNotMatch(guard, /ConfigureMaker|WriteMakerGlobalFixture|_FormationService/, 'storage must not expose Maker controls or depend on its callers');
+  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarTownDocument.mlua'), 'WriteTowns'), /if not Environment:IsMakerPlay\(\) then complete\(false\) return end[^]*_FormationStorage:Mutate/, 'Maker fixtures still write through the selected adapter');
+  assert.match(body(guard, 'Backend'), /if self\._T\.backend ~= nil then return self\._T\.backend end[^]*_StorageFaults:Wrap/, 'a substitute does not require fault decoration');
+  assert.match(body(guard, 'UseBackend'), /if Environment:IsPublishedPlay\(\) then return end[^]*self\._T\.backend = backend/);
+  const audit = source('RootDesk/MyDesk/GM/GMOperationLog.mlua');
+  assert.doesNotMatch(audit, /_StorageFaults|_NativeDocumentStorage|_DocumentCodes|_DataStorageService|:(?:GetAndWait|BatchGetAndWait|TransactSetAndWait|UpdateAsync)\(/);
+  assert.match(body(audit, 'AppendAudit'), /_FormationStorage:CommitBatch[^]*if uncertain then[^]*uncertainAudit/);
+  assert.match(body(faults, 'Wrap'), /operation == "ATOMIC" and self:Consume\("auditFailures"\) then[^]*complete\(_DocumentCodes.Timeout, false\)/);
+  assert.match(body(faults, 'DispatchWrite'), /self:MakerWriteFault\(\)/);
+  assert.match(body(faults, 'Wrap'), /operation == "WRITE"[^]*self:DispatchWrite/);
   for (const name of ['Write', 'Swap']) {
-    assert.match(body(guard, name), /self:MakerWriteFault\(\)/, `${name} takes its fault from the shared helper`);
+    assert.match(body(guard, name), /self:Backend\(\):Dispatch\("WRITE"/, `${name} takes its fault from the shared helper`);
     assert.doesNotMatch(body(guard, name), /_T\.writeDelay|_T\.writeFailures/, `${name} no longer copies the injection block`);
   }
   assert.match(guard, /method void Read\(string owner, string key, any complete\)/);
@@ -103,7 +113,7 @@ test('C3: Vacate tries again a bounded number of times for the passing ticket st
   assert.match(text, /property number VacateRetrySeconds = /);
   const vacate = body(text, 'Vacate');
   assert.match(vacate, /for attempt = 1, self\.VacateAttempts do/, 'the number of tries is bounded');
-  assert.match(vacate, /self:Runtime\(\):Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
+  assert.match(vacate, /_MatchRuntime:Pause\(self\.VacateRetrySeconds\)/, 'with a pause between them');
   assert.match(vacate, /phase\.handoff\.data ~= nil and not phase\.cancelling and not playerFlow\.busy/, 'a cancellation is only started when nothing else owns the ticket');
   assert.doesNotMatch(vacate, /phase\.handoff\.data == nil or not/, 'a ticket without data is no longer a permanent refusal');
   assert.match(vacate, /vacate gave up/, 'giving up is logged');
@@ -121,23 +131,25 @@ test('C4: Vacate cancels only a ticket still waiting for an opponent; a matched 
   assert.match(vacate, /not self:IsWaiting\(phase\)[^]*vacate held[^]*return false/, 'a matched ticket is refused without a cancellation');
   assert.doesNotMatch(vacate, /CanCancel/, 'storage transition eligibility does not decide if a matchup exists');
   const cancel = body(text, 'CancelForUser');
-  assert.match(cancel, /self:OpponentFound\(phase\)[^]*CANCEL_MATCH_FOUND[^]*return end[^]*self:CancelMatching/, 'player cancellation uses the same recognized pairing boundary');
+  assert.match(cancel, /self:OpponentFound\(phase\)[^]*CANCEL_MATCH_FOUND[^]*return end[^]*self:WithdrawQueue/, 'player cancellation uses the same recognized pairing boundary');
   assert.match(body(text, 'OpponentFound'), /phase\.guardPairing[^]*_MatchFlowState:IsEntering/, 'covers a guard claim and SAVING onward');
 });
 
 test('C5: the war board is read as soon as the pairing is known, before any wait that precedes the seal', () => {
-  const matched = body(flow(), 'Matched');
+  const matched = body(flow(), 'ResolvePairing');
   const lookup = matched.indexOf('QueueAdapter():Lookup(phase.handoff.data.profile)');
   const stamp = matched.indexOf('_FactionWarAttack:Snapshot(matched)');
   const deferred = matched.indexOf('matched response deferred until cancellation settles');
   const published = matched.indexOf('PublishState(userId, "MATCHED")');
   const stamped = matched.indexOf('_FactionWarAttack:Stamped(');
-  const sealed = matched.indexOf('_FormationHandoff:Seal(');
+  const sealed = matched.lastIndexOf('return matched');
+  assert.match(body(flow(), 'Matched'), /:FinalizeMatch[^]*self:ResolvePairing/);
+  assert.match(body(source('RootDesk/MyDesk/Formations/FormationHandoff.mlua'), 'FinalizeMatch'), /intent.resolve\(\)[^]*self:Seal\(/);
   assert.ok(lookup > -1 && stamp > lookup, 'the pairing is looked up, then stamped');
   assert.ok(stamp < deferred && stamp < published && stamp < sealed, 'a cancellation that is still answering or the save can no longer delay the reading');
   assert.ok(stamped > deferred && stamped < sealed, 'the sealed pairing is still the stamped copy');
   assert.match(matched, /phase\.snapshot == nil then phase\.snapshot = /, 'a match that resumes keeps its first reading');
-  assert.match(matched, /phase\.handoff\.data == nil or phase\.handoff\.data\.state ~= "SAVING" then return end[^]*matched response deferred/, 'the ticket is re-checked after the reading yields, before the cancellation check');
+  assert.match(matched, /phase\.handoff\.data == nil or phase\.handoff\.data\.state ~= "SAVING" then return nil end[^]*matched response deferred/, 'the ticket is re-checked after the reading yields, before the cancellation check');
 });
 
 test('ADR 0016: glossary, supersession notes and shared battle landing agree on origin ownership', () => {

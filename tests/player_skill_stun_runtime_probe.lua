@@ -5,6 +5,9 @@
 local STEP = "SERVER_REFRESH"
 local tag = "[VRF][Stun139] "
 local map = _EntityService:GetEntityByPath("/maps/template")
+if STEP:sub(1, 6) == "SERVER" and isvalid(map) and not isvalid(map:GetComponent("script.PlayerSkillCaster")) then
+    map:AddComponent("script.PlayerSkillCaster")
+end
 local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
 
 if STEP == "CLIENT_SETUP" or STEP == "CLIENT_CLEANUP" then
@@ -12,6 +15,7 @@ if STEP == "CLIENT_SETUP" or STEP == "CLIENT_CLEANUP" then
         and _UserService.LocalPlayer.CurrentMap == map, "run in the template client")
     -- This authored mode flag does not sync; only the fixture uses template as a matched battlefield.
     session.RequireMatchedFormations = STEP == "CLIENT_SETUP"
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
     log(tag .. STEP .. " PASS")
     return
 end
@@ -46,14 +50,17 @@ local function prepare(players, enemies, datasetName, key)
     end
     assert(profile ~= "", "put the local player in template before running")
     assert(_DataService:GetTable(datasetName) ~= nil, "dataset " .. datasetName .. " is not loaded")
-    saved = { dataset = session.PlayerSkillDataSetName, key = session.MatchKey, home = session.HomeProfile, away = session.AwayProfile }
+    saved = { dataset = session.Entity:GetComponent("script.PlayerSkillCaster").PlayerSkillDataSetName, key = session.MatchKey, home = session.HomeProfile, away = session.AwayProfile }
     assert(session:BeginManualSimulation(), "cannot acquire the clock for setup")
     ownsClock, ownsScene = true, true
     assert(session:PrepareBattleForTest(players, enemies), "cannot prepare the scene")
     session.RequireMatchedFormations = true
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
     session.MatchKey, session.HomeProfile, session.AwayProfile = key, profile, key .. "-away"
-    session.PlayerSkillDataSetName = datasetName
-    assert(session:LoadPlayerSkills() and session:TryStartBattle(), "cannot start the fixture battle")
+    session.Entity:GetComponent("script.PlayerSkillCaster").PlayerSkillDataSetName = datasetName
+    assert(session:LoadPlayerSkills()
+        and session._T.skillCaster:BindSide("PLAYER", session.HomeProfile, nil)
+        and session._T.skillCaster:BindSide("ENEMY", session.AwayProfile, nil) and session:TryStartBattle(), "cannot start the fixture battle")
     session:EndManualSimulation()
     ownsClock = false
     return profile
@@ -174,7 +181,7 @@ local ok, detail = pcall(function()
         wait(12)
         local _, idle = entityOf("StunIdle")
         assert(idle.Hp == idle.MaxHp, "nothing was cast")
-        assert(session:SkillStateForProfile(profile) == "", "no accepted cast was published: " .. session:SkillStateForProfile(profile))
+        assert(session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(session:SkillSideForProfile(profile)).state == "", "no accepted cast was published: " .. session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot(session:SkillSideForProfile(profile)).state)
         local caster = map:GetComponent("script.PlayerSkillCaster")
         for _, slot in ipairs({ 2, 4 }) do
             local status = caster:GetStatus(profile, slot)
@@ -240,7 +247,8 @@ if ownsClock then session:EndManualSimulation() end
 if ownsScene then
     session.Phase = "DEPLOYMENT" -- Leave BATTLE before removing both sides, so no draw can settle.
     session.RequireMatchedFormations = false
-    session.PlayerSkillDataSetName = saved.dataset
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
+    session.Entity:GetComponent("script.PlayerSkillCaster").PlayerSkillDataSetName = saved.dataset
     session.MatchKey, session.HomeProfile, session.AwayProfile = saved.key, saved.home, saved.away
     session:ResetRosterState()
 end

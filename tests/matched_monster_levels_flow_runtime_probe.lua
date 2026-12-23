@@ -18,7 +18,7 @@ local ok, detail = pcall(function()
         local participants = {}
         for _, user in ipairs(users) do
             local id, profile = user.PlayerComponent.UserId, user.PlayerComponent.ProfileCode
-            assert(user.CurrentMapName == 'formationlobby' and not _MatchFlow:IsFormationLocked(id), 'idle lobby required')
+            assert(user.CurrentMapName == 'formationlobby' and not _FormationHandoff:IsLockedForUser(id), 'idle lobby required')
             local storage = _DataStorageService:GetUserDataStorage(profile)
             for _, key in ipairs({LEVEL_KEY,FORMATION_KEY}) do
                 local code, raw = storage:GetAndWait(key)
@@ -58,8 +58,8 @@ local ok, detail = pcall(function()
                 return true
             end, 2400), 'both returned after battle and client checks')
             for _, p in ipairs(participants) do
-                if _MatchFlow:IsFormationLocked(p.id) then _MatchFlow:ReturnForUser(p.id) end
-                assert(await(function() return not _MatchFlow:IsFormationLocked(p.id) end), 'return releases lock')
+                if _FormationHandoff:IsLockedForUser(p.id) then _MatchFlow:ReturnForUser(p.id) end
+                assert(await(function() return not _FormationHandoff:IsLockedForUser(p.id) end), 'return releases lock')
             end
         end)
         _FormationService.StorageKey, _MonsterLevelStorage.StorageKey = originalFormation, originalLevels

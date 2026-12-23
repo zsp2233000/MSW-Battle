@@ -23,7 +23,7 @@ local function deleteKeys(profile, keys)
     if code ~= 0 then
         -- Some Maker versions report a partial delete for keys the fixture did not write.
         local readCode, pages = storage:BatchGetAndWait(keys)
-        assert(war:IsMissing(readCode, pages) or
+        assert(_DocumentCodes:ReadStatus(readCode, pages) == "MISSING" or
             (readCode == 0 and pages.IsLastPage and #(pages:GetCurrentPageDatas() or {}) == 0),
             "delete isolated keys, batch code=" .. tostring(code))
     end
@@ -116,7 +116,7 @@ elseif STEP == "SELECT_OPEN" or STEP == "VIEW" or STEP == "QUEUE" then
             and ui:Ui("Overlay/Window/Side/Rows/gushan/Pick").EnabledInHierarchy == selecting
     end, "M opens view mode or E opens selection, and the server has answered with faction A")
     checkLinks()
-    assert(ui:BlocksInteraction(), "an open map blocks repeated NPC interactions")
+    assert(not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer), "an open map blocks repeated NPC interactions")
     if STEP == "QUEUE" then
         ui:Pick("gushan")
         ui:ConfirmAttack()

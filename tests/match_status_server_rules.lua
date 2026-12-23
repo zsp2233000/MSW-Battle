@@ -21,11 +21,20 @@ isvalid = function(value) return value ~= nil end
 _RoomService = { RoomKey = "room", IsInstanceRoom = function() return instance end }
 _UserService = { UserEntities = { Values = {} } }
 _HttpService = { JSONEncode = function() return "{}" end }
+_MatchRuntime:UseRuntime(nil)
 _FormationHandoff = {
+    Belongs = _FormationHandoff.Belongs,
+    ResumeTransfer = _FormationHandoff.ResumeTransfer,
     Ready = function() return true end,
     CanCancel = function() return true end,
-    Close = function() closes = closes + 1; return true end,
-    BeginReturn = function(_, _, current) returns = returns + 1; current.data.state = "RETURNING"; return true end,
+    CancelEntry = function() closes = closes + 1; return true end,
+    ReturnToLobby = _FormationHandoff.ReturnToLobby,
+    Transition = function(_, _, current, target)
+        assert(target == "RETURNING")
+        returns = returns + 1
+        current.data.state = target
+        return true
+    end,
 }
 function flow:Player(user) assert(user == id); return player end
 function flow:Battle() return battle end
@@ -96,11 +105,11 @@ flow:RequestReturn(attempt)
 assert(returns == 1, "a known closed room is a definite failure")
 reset("TRANSFER")
 flow:Report(id, { code = "ROOM_MOVE_FAILED" })
-local beginReturn = _FormationHandoff.BeginReturn
-_FormationHandoff.BeginReturn = function() return false end
+local transition = _FormationHandoff.Transition
+_FormationHandoff.Transition = function() return false end
 flow:RequestReturn(attempt)
 assert(returns == 0 and notices[#notices] == "RETURN_SAVE_FAILED")
-_FormationHandoff.BeginReturn = beginReturn
+_FormationHandoff.Transition = transition
 flow:RequestReturn(attempt)
 assert(returns == 1, "a failed return write does not re-lock the entry exit")
 reset("SAVING")

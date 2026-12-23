@@ -93,7 +93,7 @@ test('RequestEntry, RequestGate and RequestSelect read senderUserId, so the jour
   assert.match(body(attack(), 'RequestAttack'), /AttackFor\(senderUserId, target\)/, 'and the attack request is AttackFor, which a script calls as it is');
   // The production order, then the same order in the probe's helper.
   inOrder(entry, [/CanEnterFromLobby\(player, userId\)/, /self\._T\.pending\[userId\] = player/, /self:ReadFaction\(profile/, /_FormationStorage:Write\(profile, self\.FactionKey, "", choice/, /self:EnterFrontline\(userId, player, choice\)/], 'RequestEntry');
-  inOrder(gate, [/self:FindGate\(origin, destination\)/, /self:NearGate\(player, gate\)/, /_FactionWarAttack:IsEngaged\(userId\)/, /self:ReadFaction\(/, /_FactionWarTownDocument:Read\(/, /_FactionWarTownDocument:CanPass\(faction, origin, destination, towns\)/, /_FactionWarLanding:Judge\(userId, \{ kind = "CHECK", town = origin, board = towns \}\)/, /self:Move\(player, destination\)/], 'RequestGate');
+  inOrder(gate, [/self:FindGate\(origin, destination\)/, /self:NearGate\(player, gate\)/, /_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.GateAction/, /self:ReadFaction\(/, /_FactionWarTownDocument:Read\(/, /_FactionWarTownDocument:CanPass\(faction, origin, destination, towns\)/, /_FactionWarLanding:Judge\(userId, \{ kind = "CHECK", town = origin, board = towns \}\)/, /self:MoveFrom\(player, destination, origin\)/], 'RequestGate');
   inOrder(options, [/self:Resolve\(/, /towns\[town\]\.owner ~= faction/, /"NOT_OWNED"/, /self:IsEngaged\(userId\)/, /"ENGAGED"/, /local targets = self:Targets\(town, faction, towns\)/, /"NO_TARGETS"/, /"READY", self:Header\(town, faction, towns\), targets/], 'SelectFor');
   const text = journey();
   inOrder(luaFunction(text, 'entry'), [/CanEnterFromLobby\(user, userId\)/, /_T\.pending\[userId\] = user/, /readFaction\(profile\)/, /_FormationStorage:Write\(profile, _FactionWar\.FactionKey, "", choice/, /_FactionWar:EnterFrontline\(userId, user, faction\)/], 'the journey entry()');
@@ -180,7 +180,7 @@ test('the race probe queues the opposite ticket around the ten-second clock and 
 
 test('the race probe stands on production rules that exist: one guard clock per ticket, a claimed ticket is not live, a pairing clears the clock, and the claim logs', () => {
   const flowText = flow();
-  assert.match(body(flowText, 'StartGuardClock'), /phase\.guardStarted ~= nil then return end[^]*phase\.guardStarted = self:Runtime\(\):Now\(\)/, 'the clock starts once per ticket and stamps guardStarted (the probe reads it as t0)');
+  assert.match(body(flowText, 'StartGuardClock'), /phase\.guardStarted ~= nil then return end[^]*phase\.guardStarted = _MatchRuntime:Now\(\)/, 'the clock starts once per ticket and stamps guardStarted (the probe reads it as t0)');
   assert.match(body(flowText, 'SubmitQueue'), /phase\.handoff\.data\.state == "QUEUED" and not phase\.guarding and not phase\.cancelConfirmed and self:Player\(userId\) ~= nil/, 'a ticket being claimed is not live in the queue');
   assert.match(body(flowText, 'SubmitQueue'), /StartGuardClock\(userId, phase\)[^]*Poll\(\)/, 'the clock starts when the queue accepted the ticket, before the pairing poll');
   assert.match(body(flowText, 'Matched'), /self:ClearGuardClock\(userId\)/, 'a pairing clears the guard clock');
@@ -261,9 +261,12 @@ test('the runbook steps say what two accounts can really do and what the code re
   // S12: the native code is mapped by FormationStorage; SwapTowns reads 2000000 or 1000007 as a conflict.
   assert.match(row(12), /1000002[^]*轉成 `2000000`[^]*`2000000` 或 `1000007`/, 'S12: native 1000002 becomes 2000000, a conflict is 2000000 or 1000007');
   assert.doesNotMatch(text, /程式以 `2000000` 與 `1000002` 判讀/, 'the old reading of the codes is gone');
-  assert.match(source('RootDesk/MyDesk/Formations/FormationStorage.mlua'), /complete\(code == 1000002 and 2000000 or code\)/, 'FormationStorage does map the native code');
-  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarTownDocument.mlua'), 'SwapTowns'), /code == 2000000 or code == 1000007/, 'and SwapTowns does read both codes as a conflict');
+  assert.match(source('RootDesk/MyDesk/Formations/FormationStorage.mlua'), /code == _DocumentCodes.NotFound and _DocumentCodes.Conflict or code/, 'FormationStorage does map the native code');
+  assert.match(body(source('RootDesk/MyDesk/Formations/FactionWarTownDocument.mlua'), 'SwapResult'), /status == _DocumentCodes\.ConflictStatus or status == _DocumentCodes\.BusyStatus/, 'and SwapTowns does read both codes as a conflict');
   // S17 / S19: a login in another WorldInstance does not see the departFailed mark that only lives in the first instance\'s memory.
+  const codes = source('RootDesk/MyDesk/Formations/DocumentCodes.mlua');
+  assert.match(codes, /NotFound = 1000002[^]*Busy = 1000007[^]*Conflict = 2000000/);
+  assert.match(codes, /self\.Conflict then return self\.ConflictStatus[^]*self\.Busy then return self\.BusyStatus/);
   assert.match(row(19), /另一個 WorldInstance[^]*QUEUED[^]*`departFailed`[^]*記憶體/, 'S19: a cross-instance re-login finds a durable QUEUED ticket');
   assert.match(row(19), /`\[VRF\]\[MatchFlow\] world instance=`/, 'S19: the instance is read from the world instance line');
   // S2: no ambiguous phrases.

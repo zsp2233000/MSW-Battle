@@ -19,6 +19,9 @@ local function check(condition, message)
 end
 
 local map = _EntityService:GetEntityByPath("/maps/template")
+if STEP == "SETUP" and isvalid(map) and not isvalid(map:GetComponent("script.PlayerSkillCaster")) then
+    map:AddComponent("script.PlayerSkillCaster")
+end
 local session = isvalid(map) and map:GetComponent("script.BattleSession") or nil
 check(isvalid(session), "the template map carries a BattleSession")
 if not isvalid(session) then return end
@@ -32,13 +35,14 @@ if STEP == "STATE" then
     log("[VRF][E2E137] STATE phase=" .. session.Phase .. " units " .. table.concat(parts, " "))
     local caster = session._T.skillCaster
     if caster ~= nil then
-        log("[VRF][E2E137] STATE home=" .. session.HomeSkillState:gsub("\n", ";") .. " away=" .. session.AwaySkillState:gsub("\n", ";") .. " pending=" .. tostring(caster:GetPendingCount()))
+        log("[VRF][E2E137] STATE home=" .. session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("PLAYER").state:gsub("\n", ";") .. " away=" .. session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("ENEMY").state:gsub("\n", ";") .. " pending=" .. tostring(caster:GetPendingCount()))
     end
     return
 end
 
 if STEP == "TEARDOWN" then
     session.RequireMatchedFormations = false
+    session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
     session:EndManualSimulation()
     session:ResetRosterState()
     log("[VRF][E2E137] TEARDOWN done phase=" .. session.Phase)
@@ -69,14 +73,17 @@ local prepared = session:PrepareBattleForTest(
 check(prepared == true, "the controlled scene is prepared")
 -- The matched mode comes after the scene: the controlled scene refuses to replace a matched battle.
 session.RequireMatchedFormations = true
+session._T.policy = nil -- Template fixture changes the otherwise immutable map mode.
 session.MatchKey = "probe-137"
 if SIDE == "HOME" then
     session.HomeProfile, session.AwayProfile = profile, "probe-away"
 else
     session.HomeProfile, session.AwayProfile = "probe-home", profile
 end
-check(session:LoadPlayerSkills() == true, "the skills load: " .. tostring(session.ConfigurationError))
+check(session:LoadPlayerSkills()
+        and session._T.skillCaster:BindSide("PLAYER", session.HomeProfile, nil)
+        and session._T.skillCaster:BindSide("ENEMY", session.AwayProfile, nil) == true, "the skills load: " .. tostring(session.ConfigurationError))
 check(session:TryStartBattle() == true, "the battle starts")
 session:EndManualSimulation()
-log("[VRF][E2E137] SETUP side=" .. SIDE .. " profile=" .. profile .. " phase=" .. session.Phase .. " bar=" .. string.gsub(session.SkillBarDefinition, "\n", ";"))
+log("[VRF][E2E137] SETUP side=" .. SIDE .. " profile=" .. profile .. " phase=" .. session.Phase .. " bar=" .. string.gsub(session.Entity:GetComponent("script.PlayerSkillCaster"):Snapshot("PLAYER").definition, "\n", ";"))
 if failures == 0 then log("[VRF][E2E137] SETUP PASS") else log_error("[VRF][E2E137] SETUP FAIL failures=" .. tostring(failures)) end

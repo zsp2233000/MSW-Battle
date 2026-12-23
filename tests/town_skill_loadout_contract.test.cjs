@@ -8,6 +8,20 @@ const { UIBuilder } = require('../.agents/skills/msw-ui-system/scripts/msw_ui_bu
 const read = (path) => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const body = (text, name) => text.match(new RegExp(`method \\w+ ${name}\\([^]*?(?=\\n    @|\\n    method|\\nend)`))?.[0] || '';
 
+test('#165 skill management keeps a single current-stat line per row, no upgrade controls, and a retry action', () => {
+  const ui = UIBuilder.read('ui/SkillManagementGroup.ui');
+  const window = 'Overlay/Window';
+  assert.ok(ui.getComponent(window + '/Retry', 'MOD.Core.ButtonComponent'));
+  for (let i = 1; i <= 4; i++) {
+    const row = window + '/Library/Row' + i;
+    const children = ui.entities.filter(e => e.path.startsWith('/ui/SkillManagementGroup/' + row + '/'));
+    assert.deepEqual(children.map(e => e.path.split('/').pop()).sort(), ['Badge', 'Detail', 'Icon', 'Name']);
+    for (const label of ['Name', 'Detail']) {
+      assert.ok(ui.getComponent(row + '/' + label, 'MOD.Core.TextGUIRendererComponent'));
+    }
+  }
+});
+
 function worldRect(builder, path) {
   const parts = path.split('/').filter(Boolean);
   let cur = '';
@@ -149,15 +163,19 @@ test('#157 lobby and town share PlayerSkillLoadout storage, catalog, UI, and mut
   assert.match(body(mgmt, 'OnBeginPlay'), /self:BindButton\(townBtn,\s*function\(\)\s*self:Open\(\)\s*end\)/);
   assert.match(body(mgmt, 'OnUpdate'), /SupportsMap/);
   assert.match(body(mgmt, 'Open'), /SupportsMap/);
-  assert.match(mgmt, /method boolean IsOpen\(\)/);
+  assert.match(mgmt, /_PlayerSkillManagementState:IsOpen\(\)/);
+  assert.doesNotMatch(mgmt, /method boolean IsOpen\(\)/);
+  const probe = read('tests/town_skill_loadout_runtime_probe.lua');
+  assert.match(probe, /local editor = _PlayerSkillManagementState[^]*editor:ReceiveServerState\(state\)[^]*editor:ReceiveServerState\(""\)/);
+  assert.doesNotMatch(probe, /_T\.serverState/);
 
   // Town HUD overlays & WorldMap/Team preview mutually hide/block when SkillManagement is open.
   const warUi = read('RootDesk/MyDesk/Formations/FactionWarUI.mlua');
   const warTeam = read('RootDesk/MyDesk/Formations/FactionWarTeam.mlua');
   const warMap = read('RootDesk/MyDesk/Formations/FactionWarMapUI.mlua');
-  assert.match(warUi, /_PlayerSkillManagement:IsOpen\(\)/, 'FactionWarUI hides HUD/Siege while SkillManagement is open');
-  assert.match(warTeam, /_PlayerSkillManagement:IsOpen\(\)/, 'FactionWarTeam hides TeamButton while SkillManagement is open');
-  assert.match(warMap, /_PlayerSkillManagement:IsOpen\(\)/, 'FactionWarMapUI blocks Open while SkillManagement is open');
+  assert.match(warUi, /self:SiegeActive\(map, snapshot\) and _OverlayCoordinator:HudVisible\(\)/, 'FactionWarUI hides HUD/Siege while SkillManagement is open');
+  assert.match(warTeam, /_OverlayCoordinator:CanOpen\(_OverlayCoordinator\.TeamLayer\)/, 'FactionWarTeam hides TeamButton while SkillManagement is open');
+  assert.match(warMap, /_OverlayCoordinator:CanOpen\(_OverlayCoordinator\.MapLayer\)/, 'FactionWarMapUI blocks Open while SkillManagement is open');
 });
 
 test('#157 faction war confirmation and attack queue enforce the same skill readiness gate without adding unrelated war rules', () => {
@@ -167,14 +185,15 @@ test('#157 faction war confirmation and attack queue enforce the same skill read
   const flow = read('RootDesk/MyDesk/Matchmaking/MatchFlow.mlua');
   const handoff = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
 
-  assert.match(body(attack, 'AttackFor'), /_PlayerSkillLoadout:IsBusyForUser\(userId\)/, 'AttackFor blocks busy/unconfirmed skill loadout before queueing');
+  assert.match(body(attack, 'AttackFor'), /_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.AttackAction[^]*_StandbyGuard:BlockedBy\(userId, _StandbyGuard\.AttackAction/);
+  assert.match(body(read('RootDesk/MyDesk/Formations/StandbyGuard.mlua'), 'BlockedBy'), /_PlayerSkillLoadout:IsBusyForUser\(userId\)/, 'AttackFor blocks busy/unconfirmed skill loadout before queueing');
   assert.match(body(attack, 'AttackFor'), /"SKILL_LOADOUT_PENDING"/);
-  assert.match(body(mapSession, 'AttackReply'), /SKILL_LOADOUT_PENDING/);
-  assert.match(body(mapSession, 'Selection'), /SKILL_LOADOUT_PENDING/);
-  assert.match(body(mapUi, 'ConfirmAttack'), /SkillBlockState\(\)/);
+  assert.match(body(mapSession, 'AttackReply'), /_PlayerSkillManagementState:Message\(result\)/);
+  assert.match(body(mapSession, 'Selection'), /_PlayerSkillManagementState:Message\(note\)/);
+  assert.match(body(mapUi, 'ConfirmAttack'), /_PlayerSkillManagementState:Readiness\(\)[^]*if skills.blocked then/);
   assert.match(body(mapUi, 'RenderConfirm'), /confirm\.blocked/);
   assert.match(body(flow, 'QueueForWar'), /self:QueueTicket\(userId, \{ origin = origin, target = target \}\)/);
-  assert.match(body(handoff, 'Reserve'), /_PlayerSkillLoadout:ReadConfirmed\(/);
+  assert.match(body(handoff, 'Reserve'), /_PlayerSkillLoadout:SealEntry\(/);
 });
 
 test('#157 guard battles disallow player skills for guards and preserve absent humans sealed ticket loadouts for late arrival', () => {
@@ -182,9 +201,9 @@ test('#157 guard battles disallow player skills for guards and preserve absent h
   const handoff = read('RootDesk/MyDesk/Formations/FormationHandoff.mlua');
   const session = read('RootDesk/MyDesk/Combat/BattleSession.mlua');
 
-  assert.match(body(matched, 'StartMatch'), /if admission\.guard then awayLoadout = \{ "", "", "", "" \}/, 'guard away side binds empty 4-slot loadout');
+  assert.match(body(matched, 'StartMatch'), /if admission\.guard then awaySkills = \{ loadout = \{ "", "", "", "" \} \}/, 'guard away side binds empty 4-slot loadout');
   assert.doesNotMatch(session, /_FactionWarGuard/, 'guard-specific policy stays in the matched battle coordinator');
-  assert.match(body(handoff, 'LoadAbsentRoster'), /decoded\.skillLoadout/, 'absent human copy extracts sealed skillLoadout');
-  assert.match(body(matched, 'HoldForAbsent'), /slot\.skillLoadout = skillLoadout/, 'HoldForAbsent keeps absent human skillLoadout for StartMatch');
-  assert.match(body(matched, 'StartMatch'), /absentLoadout/, 'StartMatch binds absent humans locked loadout');
+  assert.match(body(handoff, 'LoadAbsentRoster'), /decoded\.skillLoadout[^]*decoded\.skillLevels/, 'absent human copy extracts the sealed configuration and levels');
+  assert.match(body(matched, 'HoldForAbsent'), /slot\.skills = \{ loadout = skillLoadout, levels = skillLevels \}/, 'HoldForAbsent keeps both for StartMatch');
+  assert.match(body(matched, 'StartMatch'), /absentSkills/, 'StartMatch binds absent humans locked loadout and levels');
 });

@@ -1,0 +1,84 @@
+@Logic
+script PlayerControlLeases extends Logic
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Keep claims from owners that initialized first.
+        self._T.claims = self._T.claims or {}
+        self._T.players = self._T.players or {}
+        log("[VRF][ControlLeases] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Hold(any owner, Entity player, boolean control, boolean hide)
+        -- Each owner contributes at most one claim. Visibility and input have independent baselines.
+        self._T.claims = self._T.claims or {}
+        self._T.players = self._T.players or {}
+        local previous = self._T.claims[owner]
+        if previous ~= nil and previous.player == player and previous.control == control and previous.hide == hide and isvalid(player) then return end
+        self:Release(owner)
+        if not isvalid(player) then return end
+        local state = self._T.players[player]
+        if state == nil then
+            state = { control = 0, hide = 0 }
+            self._T.players[player] = state
+        end
+        self._T.claims[owner] = { player = player, control = control, hide = hide }
+        if control then
+            state.control = state.control + 1
+            if state.control == 1 and isvalid(player.MovementComponent) then player.MovementComponent:Stop() end
+        end
+        if hide then state.hide = state.hide + 1 end
+        self:Apply(player, state)
+        log("[VRF][ControlLeases] hold owner=" .. tostring(owner) .. " control=" .. state.control .. " hide=" .. state.hide)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Release(any owner)
+        -- Release one owner's contribution while retaining overlapping claims.
+        local claim = self._T.claims and self._T.claims[owner] or nil
+        if claim == nil then return end
+        self._T.claims[owner] = nil
+        local player = claim.player
+        local state = self._T.players[player]
+        if claim.control then state.control = state.control - 1 end
+        if claim.hide then state.hide = state.hide - 1 end
+        self:Apply(player, state)
+        log("[VRF][ControlLeases] release owner=" .. tostring(owner) .. " control=" .. state.control .. " hide=" .. state.hide)
+        if state.control == 0 and state.hide == 0 then self._T.players[player] = nil end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void Apply(Entity player, table state)
+        -- Restore each property only after its last owner lets go.
+        if not isvalid(player) then return end
+        local controller = player.PlayerControllerComponent
+        if state.control > 0 and isvalid(controller) then
+            if state.enabled == nil then state.enabled = controller.Enable end
+            if controller.Enable then controller.Enable = false end
+        elseif state.enabled ~= nil and isvalid(controller) then
+            controller.Enable = state.enabled
+            state.enabled = nil
+        end
+        if state.hide > 0 then
+            if state.visible == nil then state.visible = player.Visible end
+            if player.Visible then player:SetVisible(false, false, false) end
+        elseif state.visible ~= nil then
+            player:SetVisible(state.visible, false, false)
+            state.visible = nil
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Reapply live claims if the engine changes controller or visibility during a transition.
+        for entity, state in pairs(self._T.players or {}) do self:Apply(entity, state) end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Restore every surviving player before discarding this room's claims.
+        for owner, _ in pairs(self._T.claims or {}) do self:Release(owner) end
+        self._T.players = {}
+    end
+end

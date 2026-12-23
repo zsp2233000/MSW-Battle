@@ -175,6 +175,11 @@ local function makeHarness(options)
     }
     local mapEntity = makeEntity("testbattle", { enable = true })
     local roomComp = {
+        CheckDeploymentPoint = function(_, _, faction, x, y)
+            if math.abs(x) > 15 or math.abs(y) > 8 then return "OUT_OF_BOUNDS" end
+            if (faction == "PLAYER") ~= (x < 0) then return "WRONG_SIDE" end
+            return ""
+        end,
         SessionState = "READY",
         OwnerUserId = "gm1",
         OwnerProfile = "6Y9NGB",
@@ -272,7 +277,20 @@ local function makeHarness(options)
         end
     end
 
+    local caster = setmetatable({ _T = {}, Entity = mapEntity }, { __index = _PlayerSkillCaster })
+    function caster:InputSnapshot(side)
+        -- These UI probe tests drive the mock round from authored input; network delivery
+        -- is tested separately through the real caster in player_skill_rules.lua.
+        if side == "PLAYER" then
+            return { definition = self.HomeSkillBarDefinition, details = self.HomeSkillBarDetails, state = self.HomeSkillState }
+        end
+    end
+    battleSession.Entity = mapEntity
+    function battleSession:SkillSideForProfile(profile)
+        return profile == roomComp.OwnerProfile and "PLAYER" or ""
+    end
     function mapEntity:GetComponent(typeName)
+        if typeName == "script.PlayerSkillCaster" then return caster end
         if typeName == "script.BattleSession" then return battleSession end
         if typeName == "script.TestBattleRoom" then return roomComp end
         return nil
@@ -311,6 +329,8 @@ local function makeHarness(options)
     }
 
     _TestBattleUI._T = {}
+    local toggle = uiRoot:AddChild(makeEntity("Toggle", { enable = true, button = { Enable = true }, text = { Text = "" } }))
+    _TestBattleUI.toggleCatalogButton = { Entity = toggle }
     _TestBattleUI.hud = hud
     _TestBattleUI.leaveButton = { Entity = leaveEnt, Enable = true }
     _TestBattleUI.statusText = statusEnt.TextGUIRendererComponent
@@ -330,6 +350,7 @@ local function makeHarness(options)
     return {
         map = mapEntity,
         battle = battleSession,
+        caster = caster,
         room = roomComp,
         deployment = deployment,
         cards = cards,
@@ -558,11 +579,10 @@ do
     _PlayerSkillBarState = {
         SlotView = function(_, _, slot) return slotStates[slot] end,
     }
-    h.battle.SkillBarDefinition = "DEF"
-    h.battle.SkillBarDetails = "DET"
-    h.battle.HomeSkillState = "H"
-    h.battle.AwaySkillState = ""
-    function h.battle:SkillStateForProfile() return self.HomeSkillState end
+    h.caster.HomeSkillBarDefinition = "DEF"
+    h.caster.HomeSkillBarDetails = "DET"
+    h.caster.HomeSkillState = "H"
+    h.caster.AwaySkillState = ""
     function h.battle:ParticipantSide() return "" end
 
     h.leaveCalled = false
@@ -616,7 +636,7 @@ do
             elseif startFrame == 6 then
                 h.battle.Phase = "RESULT"
                 h.battle.Result = "WIN"
-                h.battle.HomeSkillState = ""
+                h.caster.HomeSkillState = ""
                 bar:SetEnable(false)
             end
         end
@@ -660,13 +680,12 @@ do
             ConfirmWorldPoint = function()
                 bar:GetChildByName("Aim2"):SetEnable(false)
                 slotStates[2].count = "1"
-                h.battle.HomeSkillState = "PENDING"
+                h.caster.HomeSkillState = "PENDING"
             end,
         }
-        h.battle.SkillBarDefinition = "DEF"
-        h.battle.SkillBarDetails = "DET"
-        h.battle.HomeSkillState = ""
-        function h.battle:SkillStateForProfile() return self.HomeSkillState end
+        h.caster.HomeSkillBarDefinition = "DEF"
+        h.caster.HomeSkillBarDetails = "DET"
+        h.caster.HomeSkillState = ""
 
         local roundTick = 0
         local battleRound = 0
@@ -702,7 +721,7 @@ do
             end
             slotStates[1] = { status = "READY", count = "2" }
             slotStates[2] = { status = "READY", count = "2" }
-            h.battle.HomeSkillState = ""
+            h.caster.HomeSkillState = ""
             h.battle.Result = ""
             _BattleUIController.OwnResult = ""
             h.battle.SessionGeneration = h.battle.SessionGeneration + 1

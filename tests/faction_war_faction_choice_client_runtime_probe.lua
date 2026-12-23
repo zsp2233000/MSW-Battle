@@ -64,7 +64,7 @@ local ok, reason = pcall(function()
         assert(PROFILE ~= "", "PROFILE is the code the client run printed")
         local function readRaw(key)
             local raw, done = "", false
-            _FormationStorage:Read(PROFILE, key, function(code, _, value) raw, done = code == 0 and value or "", true end)
+            _FormationStorage:Read(PROFILE, key, function(code, _, value) raw, done = code == "OK" and value or "", true end)
             assert(await(function() return done end, 100), "raw read " .. key)
             return raw
         end

@@ -50,12 +50,11 @@ script FactionWarUI extends Logic
         self._T.siegeAsked = 0
         self._T.shownText = {}
         log("[VRF][WarUI] siege panel ready")
-        self._T.panelOpen = false
-        self._T.skillOpen = false
     end
 
     @ExecSpace("ClientOnly")
     method void OnUpdate(number delta)
+        -- Refresh town controls when location or overlay ownership changes.
         local player = _UserService.LocalPlayer
         local entry = self:Ui("LobbyEntry")
         local choice = self:Ui("FactionChoice")
@@ -65,61 +64,46 @@ script FactionWarUI extends Logic
             self:Bind("LobbyEntry", function() self:Open() end)
             self:Bind("FactionChoice/Window/A", function() self:Request("A") end)
             self:Bind("FactionChoice/Window/B", function() self:Request("B") end)
-            self:Bind("FactionChoice/Window/Close", function() if not self._T.pending then choice:SetEnable(false) end end)
+            self:Bind("FactionChoice/Window/Close", function() if not self._T.pending then self:CloseChoice() end end)
             self:Bind("SiegePanel/Cancel", function() self:PressSiege() end)
             self:Bind("TeamButton", function() _FactionWarTeam:Open() end)
             self:Bind("TeamPreview/Window/Close", function() _FactionWarTeam:Close() end)
             self:Bind("LobbyClose", function() _FormationLobby:CloseTownPanel() end)
         end
         local name = player.CurrentMapName
-        self:KeepAvatarVisible(player, name)
-        if name ~= self._T.mapName then self:EnterMap(name, entry, choice, hud) end
-        local skillOpen = _PlayerSkillManagement ~= nil and _PlayerSkillManagement.IsOpen ~= nil and _PlayerSkillManagement:IsOpen()
-        if isvalid(entry) then
-            local showEntry = name == "formationlobby" and not skillOpen
-            if entry.Enable ~= showEntry then entry:SetEnable(showEntry) end
-        end
-        self:SyncTownPanel(name, hud, skillOpen)
+        if name ~= self._T.mapName then self:EnterMap(name) end
+        local showEntry = name == "formationlobby" and _OverlayCoordinator:HudVisible()
+        if entry.Enable ~= showEntry then entry:SetEnable(showEntry) end
+        self:SyncTownPanel(name, hud)
         self:RenderSiege(name)
         _FactionWarTeam:Sync(name)
     end
 
     @ExecSpace("ClientOnly")
-    method boolean KeepAvatarVisible(Entity player, string map)
-        -- A town never hides the player's avatar (only the lobby screen and a battle room do). A hidden one was seen after a gate
-        -- teleport, cause unknown: show it again and say so, so the log tells when it happens.
-        if not _FactionWar:IsTown(map) or player.Visible then return false end
-        player:SetVisible(true, false, false)
-        log("[VRF][FactionWarUI] avatar was hidden in town=" .. map .. "; shown again")
-        return true
-    end
-
-    @ExecSpace("ClientOnly")
-    method void SyncTownPanel(string map, Entity hud, boolean skillOpen)
-        -- While the lobby screen or skill management overlay covers the town, hide the town HUD; keep LobbyClose only for the lobby panel.
-        local open = _FormationLobby:IsTownPanelOpen()
-        if open == self._T.panelOpen and skillOpen == self._T.skillOpen then return end
-        self._T.panelOpen = open
-        self._T.skillOpen = skillOpen
+    method void SyncTownPanel(string map, Entity hud)
+        -- Hide the town panel and mesos HUD while another layer owns the HUD.
+        local visible = _FactionWar:IsTown(map) and _OverlayCoordinator:HudVisible()
+        if hud.Enable ~= visible then hud:SetEnable(visible) end
+        local mesos = self:Ui("MesosHUD")
+        if isvalid(mesos) and mesos.Enable ~= visible then mesos:SetEnable(visible) end
         local close = self:Ui("LobbyClose")
-        if isvalid(close) then close:SetEnable(open) end
-        hud:SetEnable(_FactionWar:IsTown(map) and not open and not skillOpen)
+        local showClose = _OverlayCoordinator:IsOpen(_OverlayCoordinator.TownLobbyLayer) and _OverlayCoordinator:CanOpen(_OverlayCoordinator.TownLobbyLayer)
+        if isvalid(close) and close.Enable ~= showClose then close:SetEnable(showClose) end
     end
 
     @ExecSpace("ClientOnly")
-    method void EnterMap(string name, Entity entry, Entity choice, Entity hud)
+    method void EnterMap(string name)
         -- Show the HUD and entry button that belong to the map the local player just entered.
         self._T.mapName = name
         local inLobby = name == "formationlobby"
-        entry:SetEnable(inLobby)
         if not inLobby then
             self._T.pending = false
-            choice:SetEnable(false)
+            self:CloseChoice()
         end
         local inTown = _FactionWar:IsTown(name)
-        hud:SetEnable(inTown)
         if inTown then
             self:ShowTownStatus(name, "讀取中")
+            self:ShowTownMesos(name, "讀取中")
             self:ShowTownNotice(name, "")
             -- A notice that arrived before this map change belongs to this town; anything else is stale.
             local arrival = self._T.arrivalNotice
@@ -138,16 +122,29 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
+        -- Release faction input and detach UI subscriptions at shutdown.
+        _OverlayCoordinator:Close(_OverlayCoordinator.FactionLayer)
+        _OverlayCoordinator:Close(_OverlayCoordinator.TeamLayer)
         for _, binding in ipairs(self._T.bindings or {}) do
             if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.key) end
         end
     end
 
     @ExecSpace("ClientOnly")
+    method void CloseChoice()
+        -- Dismiss the faction picker without retaining its input claim.
+        _OverlayCoordinator:Close(_OverlayCoordinator.FactionLayer)
+        local choice = self:Ui("FactionChoice")
+        if isvalid(choice) then choice:SetEnable(false) end
+    end
+
+    @ExecSpace("ClientOnly")
     method void Open()
+        -- Reserve the faction layer before presenting choices.
         local player = _UserService.LocalPlayer
         local choice = self:Ui("FactionChoice")
         if not isvalid(player) or player.CurrentMapName ~= "formationlobby" or not isvalid(choice) or self._T.pending then return end
+        if not _OverlayCoordinator:Open(_OverlayCoordinator.FactionLayer) then return end
         choice:SetEnable(true)
         self._T.canChoose = false
         self:Request("")
@@ -155,7 +152,8 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void Request(string faction)
-        if self._T.pending or (faction ~= "" and not self._T.canChoose) then return end
+        -- Submit one entry request for the selected faction.
+        if self._T.pending or (faction ~= "" and not self._T.canChoose) or not _OverlayCoordinator:CanOpen(_OverlayCoordinator.FactionLayer) then return end
         self._T.pending = true
         self:ShowEntryControls(faction == "" and "正在讀取國戰資料…" or "正在加入陣營…", self._T.canChoose)
         _FactionWar:RequestEntry(faction)
@@ -163,12 +161,13 @@ script FactionWarUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ShowEntryResult(string result)
+        -- Resolve the choice layer according to the server response.
         local player = _UserService.LocalPlayer
         if not isvalid(player) or player.CurrentMapName ~= "formationlobby" then return end
         self._T.pending = false
         self._T.canChoose = result == "CHOOSE" or result == "SAVE_FAILED"
         if result == "ENTERED" then
-            self:Ui("FactionChoice"):SetEnable(false)
+            self:CloseChoice()
         elseif result == "CHOOSE" then
             self:ShowEntryControls("", true)
         elseif result == "SAVE_FAILED" then
@@ -214,6 +213,16 @@ script FactionWarUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void ShowTownMesos(string town, string mesos)
+        -- Display the player's own mesos balance in the bottom-right MesosHUD while standing in that town.
+        if not self:IsCurrentTown(town) then return end
+        local label = self:Ui("MesosHUD/Value")
+        if not isvalid(label) then return end
+        label.TextGUIRendererComponent.Text = "楓幣 " .. mesos
+        log("[VRF][FactionWar] hud mesos town=" .. town .. " mesos=" .. mesos)
+    end
+
+    @ExecSpace("ClientOnly")
     method void ShowTownNotice(string town, string message)
         -- Wait for both map sync and EnterMap; the latter clears the old town's notice before replaying a pending one.
         if self._T.mapName ~= town or not self:IsCurrentTown(town) then
@@ -237,7 +246,7 @@ script FactionWarUI extends Logic
         -- countdown or an accepted new snapshot cannot send a stale action.
         local player = _UserService.LocalPlayer
         local snapshot = _MatchFlowInput.Snapshot
-        if not isvalid(player) or self._T.panelOpen or self._T.skillOpen or not self:SiegeActive(player.CurrentMapName, snapshot) then return end
+        if not isvalid(player) or not _OverlayCoordinator:HudVisible() or not self:SiegeActive(player.CurrentMapName, snapshot) then return end
         local view = self:SiegeSnapshotView(snapshot, player.CurrentMapName)
         if not view.enabled or view.action == "" then return end
         self._T.siegeSequenceKey = snapshot.sequenceKey
@@ -369,7 +378,7 @@ script FactionWarUI extends Logic
             if snapshot.state == "IDLE" and _FactionWar:IsTown(map) then _FactionWar:RequestTownStatus() end
             self._T.siegeState = snapshot.state
         end
-        local shown = self:SiegeActive(map, snapshot) and not self._T.panelOpen and not self._T.skillOpen
+        local shown = self:SiegeActive(map, snapshot) and _OverlayCoordinator:HudVisible()
         card:SetEnable(shown)
         self:FollowSiege(shown)
         if not shown then

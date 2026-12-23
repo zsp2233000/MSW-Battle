@@ -12,9 +12,10 @@ const load = (name, folder = 'Formations') => read(`../RootDesk/MyDesk/${folder}
   .replace(/^    (?:method \w+ |handler )(\w+)\(([^)]*)\)$/gm, (_, method, params) =>
     `function _${name}:${method}(${params.replace(/\b\w+ (\w+)/g, '$1')})`)
   .replace(/\nend\s*$/, '\n');
+process.stdout.write(require('./refactor_fixture.cjs').fixture());
 process.stdout.write(`local ok, failure = xpcall(function()
 Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
-${['FactionWarTownDocument', 'FactionWarAttack', 'FactionWarMap', 'FactionWarMapUI', 'FactionWarMapSession'].map(name => load(name)).join('\n')}
+${['FactionWarTownDocument', 'FactionWarAttack', 'FactionWarMap', 'FactionWarMapUI', 'FactionWarMapSession', 'FactionWarNpc', 'FactionWarLobbyNpc', 'FactionWarGate'].map(name => load(name)).join('\n')}
 do\n${read('target_select_rules.lua')}\nend
 end, debug.traceback)
 if not ok then io.stderr:write(failure, "\\n"); os.exit(1) end\n`);

@@ -23,7 +23,7 @@ local ok, detail = pcall(function()
     if MODE == 'SUCCESS' then
         _MatchFaults:ConfigureCancel(0, 1)
         _MatchFlow:CancelForUser(firstId)
-        assert(_MatchFlow:StateForUser(firstId) == 'IDLE' and not _MatchFlow:IsFormationLocked(firstId), 'confirmed pre-pair cancel closes the ticket')
+        assert(_MatchFlow:StateForUser(firstId) == 'IDLE' and not _FormationHandoff:IsLockedForUser(firstId), 'confirmed pre-pair cancel closes the ticket')
         log('[VRF][Cancel52Race] PASS pre-pair cancellation confirmed and unlocked')
         return
     end
@@ -47,10 +47,10 @@ local ok, detail = pcall(function()
         local rejected = false
         _TimerService:SetTimerOnce(function()
             if not await(function() return _MatchFlow:StateForUser(firstId) == 'SAVING' end) then return end
-            _FormationStorage:ConfigureMakerFaults(0, 0, 1)
+            _StorageFaults:ConfigureMakerFaults(0, 0, 1)
             local ticket = _MatchFlow:PlayerFlow(firstId).phase
             _MatchFlow:CancelForUser(firstId)
-            rejected = _MatchFlow:PlayerFlow(firstId).phase == ticket and _MatchFlow:IsFormationLocked(firstId)
+            rejected = _MatchFlow:PlayerFlow(firstId).phase == ticket and _FormationHandoff:IsLockedForUser(firstId)
         end, 0.2)
         _MatchFlow:QueueForUser(peerId)
         assert(await(function() return rejected end), 'post-pair cancellation cannot displace the matching ticket')
@@ -67,16 +67,16 @@ local ok, detail = pcall(function()
     assert(await(function() return failed(peerId) end, 300), 'peer failed to move after keeping the match')
     local ticket = _FormationHandoff:Read(profile)
     assert(ticket ~= nil and ticket.data ~= nil and ticket.data.state == 'TRANSFER' and ticket.data.matchKey ~= '', 'failed movement kept the same paired handoff')
-    assert(_MatchFlow:IsFormationLocked(firstId) and first.CurrentMapName == 'formationlobby' and peer.CurrentMapName == 'formationlobby', 'failed movement retains the lock in the lobby')
+    assert(_FormationHandoff:IsLockedForUser(firstId) and first.CurrentMapName == 'formationlobby' and peer.CurrentMapName == 'formationlobby', 'failed movement retains the lock in the lobby')
     if MODE ~= 'ENTRY' then _MatchFlow:ReturnForUser(firstId) end
     _MatchFlow:ReturnForUser(peerId)
-    assert(await(function() return not _MatchFlow:IsFormationLocked(peerId) end, 100), 'peer can leave after its own definite failure')
+    assert(await(function() return not _FormationHandoff:IsLockedForUser(peerId) end, 100), 'peer can leave after its own definite failure')
     log('[VRF][Cancel52Race] ' .. MODE .. ' PASS pairing retained; movement failed; allowed failure exit')
 end)
 _MatchFlow.SaveDelaySeconds = previousDelay
 _MatchFaults:ConfigureCancel(0, 0)
 _MatchFaults:ConfigureWithdraw(false)
-_FormationStorage:ConfigureMakerFaults(0, 0, 0)
+_StorageFaults:ConfigureMakerFaults(0, 0, 0)
 -- ENTRY keeps movement faults armed until the client exercises the visible Stop Entry control.
 if MODE ~= 'ENTRY' then _MatchFaults:ConfigureTransfer(0, 0) end
 if not ok then log('[VRF][Cancel52Race] FAIL ' .. MODE .. ' ' .. tostring(detail)) end

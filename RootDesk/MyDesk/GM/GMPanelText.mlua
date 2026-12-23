@@ -2,6 +2,15 @@
 script GMPanelText extends Logic
 
     @ExecSpace("ClientOnly")
+    method string Title(any state)
+        -- Keep the heading in sync even while switching players or waiting for the RPC.
+        if state.online then return "GM 面板 · 在線玩家" end
+        if state.history then return "GM 面板 · 操作紀錄" end
+        local labels = { LEVELS = "怪物等級", FORMATIONS = "預存編隊", HANDOFF = "配對交接資料", ECONOMY = "楓幣與技能等級" }
+        return "GM 面板 · " .. labels[state.item]
+    end
+
+    @ExecSpace("ClientOnly")
     method table Describe(any state)
         -- Build the banner message and the effective status; saved and ready both collapse to READY.
         local status = state.status
@@ -10,7 +19,7 @@ script GMPanelText extends Logic
         end
         local message = self:Base(state)
         if status == "STORAGE_ERROR" or status == "AUDIT_FAILED" or status == "AUDIT_INCOMPLETE" or status == "BUSY" then
-            message = message .. "（" .. self:Reason(state.errorCode) .. "）"
+            message = message .. "（" .. self:Reason(state) .. "）"
         end
         return { message = message, status = status }
     end
@@ -18,6 +27,7 @@ script GMPanelText extends Logic
     @ExecSpace("ClientOnly")
     method string Damaged(string item)
         -- A damaged handoff can only be deleted; other items can also be repaired.
+        if item == "ECONOMY" then return "楓幣與技能等級存檔損壞：可刪除或從操作紀錄還原" end
         if item == "HANDOFF" then return "存檔損壞：可刪除交接資料" end
         return "存檔損壞：可修復合法內容或刪除"
     end
@@ -25,7 +35,11 @@ script GMPanelText extends Logic
     @ExecSpace("ClientOnly")
     method string Base(any state)
         local status = state.status
-        local messages = { IDLE = "請輸入玩家代碼或選擇我自己", LOADING = "讀取中…", SAVING = "寫入中…",
+        if status == "LOADING" or status == "HISTORY_LOADING" or status == "SAVING" then
+            return "玩家代碼：" .. state.target
+        end
+        if status == "PLAYERS_LOADING" or status == "PLAYERS_READY" then return "請選擇在線玩家" end
+        local messages = { IDLE = "請輸入玩家代碼或選擇我自己",
             CONFLICT = "存檔在你開啟後已變動",
             STORAGE_ERROR = "讀取失敗，請重試", AUDIT_FAILED = "操作紀錄失敗，存檔未改",
             AUDIT_INCOMPLETE = "操作紀錄未完成，請重新讀取", INVALID_PROGRESS = "等級或經驗無效，存檔未改",
@@ -33,8 +47,7 @@ script GMPanelText extends Logic
             NOT_CORRUPT = "存檔可讀，不能刪除", BUSY = "存檔正在寫入，請重試",
             INVALID_PROFILE = "玩家代碼格式無效", UNAVAILABLE = "怪物資料尚未就緒，請重試",
             TIMEOUT = "操作逾時，請重新讀取", INVALID_COMMAND = "不支援的指令",
-            HISTORY_LOADING = "讀取操作紀錄中…", RECORD_UNAVAILABLE = "這筆紀錄已無法還原，請重新查看操作紀錄",
-            PLAYERS_LOADING = "讀取同一個世界實例的在線玩家…", PLAYERS_READY = "請選擇在線玩家",
+            RECORD_UNAVAILABLE = "這筆紀錄已無法還原，請重新查看操作紀錄",
             TEST_BATTLE_ENTERING = "正在進入測試戰場…",
             TEST_BATTLE_BUSY = "正在處理測試戰場進場，請稍候",
             TEST_BATTLE_IN_EDITOR = "請先離開隊伍編輯，待命後再進入測試戰場",
@@ -48,6 +61,8 @@ script GMPanelText extends Logic
             TEST_BATTLE_UNAVAILABLE = "測試戰場服務暫時無法使用，請稍後再試",
             TEST_BATTLE_ROOM_FAILED = "建立測試戰場失敗，請稍後再試",
             TEST_BATTLE_MOVE_FAILED = "進入測試戰場失敗，請稍後再試" }
+        if state.item == "ECONOMY" and status == "INVALID_PROGRESS" then return "楓幣或技能等級無效，存檔未改" end
+        if state.item == "ECONOMY" and status == "UNAVAILABLE" and not state.online then return "技能庫尚未就緒，請重試" end
         if status == "CORRUPT" then return self:Damaged(state.item) end
         if status == "UNAVAILABLE" and state.online then return "在線名單讀取失敗，請重新整理" end
         if status == "STORAGE_ERROR" then
@@ -72,10 +87,12 @@ script GMPanelText extends Logic
             label = state.restored and " · 已還原" or " · 已儲存"
             if state.deleted then label = formations and " · 已清空預存編隊" or " · 已刪除" end
         else
-            local itemLabel = levels and "怪物等級" or (formations and "預存編隊" or "配對交接資料（唯讀）")
-            label = " · " .. itemLabel
+            label = state.item == "HANDOFF" and " · 配對交接資料（唯讀）" or ""
             if not state.exists then
-                label = levels and " · 尚無存檔，顯示 Lv1／經驗 0" or " · 尚無" .. itemLabel
+                if levels then label = " · 尚無存檔，顯示 Lv1／經驗 0"
+                elseif formations then label = " · 尚無預存編隊"
+                elseif state.item == "ECONOMY" then label = " · 尚無存檔，顯示 0 楓幣／全技能 Lv1"
+                else label = " · 尚無配對交接資料（唯讀）" end
             end
         end
         if state.corrupt then label = label .. " · " .. self:Damaged(state.item) end
@@ -83,12 +100,10 @@ script GMPanelText extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string Reason(any code)
+    method string Reason(table state)
         -- Name the two storage failures a GM can act on; show any other code verbatim.
-        local timeoutCode = 1000004
-        local creditCode = 1000005
-        if code == timeoutCode then return "逾時" end
-        if code == creditCode then return "Credit 不足" end
-        return tostring(code)
+        if state.errorReason == _DocumentCodes.TimeoutStatus then return "逾時" end
+        if state.errorReason == _DocumentCodes.CreditStatus then return "Credit 不足" end
+        return tostring(state.diagnosticCode)
     end
 end

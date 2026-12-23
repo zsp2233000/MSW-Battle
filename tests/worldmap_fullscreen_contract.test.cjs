@@ -264,10 +264,10 @@ test('a full rebuild gives the committed file, so the delta script and build_ui.
     let built, committed;
     try { built = UIBuilder.read(out).build().ContentProto.Entities; committed = ui().build().ContentProto.Entities; } finally { console.log = quiet; }
     // Entity ids differ by design (a rebuild mints new ones) and so does the numbering of siblings after delta builds; everything else is the same.
-    const plain = entity => JSON.stringify(entity.jsonString, (key, value) => (['id', 'Id', 'origin', 'revision', 'displayOrder'].includes(key) ? undefined : value));
+    const plain = entity => JSON.parse(JSON.stringify(entity.jsonString, (key, value) => (['id', 'Id', 'origin', 'revision', 'displayOrder'].includes(key) ? undefined : value)));
     assert.deepEqual(built.map(entity => entity.path).sort(), committed.map(entity => entity.path).sort(), 'the same entities');
     const byPath = new Map(built.map(entity => [entity.path, entity]));
-    for (const entity of committed) assert.equal(plain(entity), plain(byPath.get(entity.path)), `${entity.path} is the same in a full rebuild`);
+    for (const entity of committed) assert.deepEqual(plain(entity), plain(byPath.get(entity.path)), `${entity.path} is the same in a full rebuild`);
     const siblings = list => list.map(entity => entity.path.replace('/ui/WorldMapGroup/', '')).filter(name => /^Overlay\/Window\/[^/]+$/.test(name));
     assert.deepEqual(siblings(committed), siblings(built), 'and the children of the window are in the same order');
   } finally {

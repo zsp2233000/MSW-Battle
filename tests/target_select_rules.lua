@@ -25,16 +25,20 @@ local players = {}
 local function player(id, profile, town) players[id] = { CurrentMapName = town, PlayerComponent = { UserId = id, ProfileCode = profile } } return players[id] end
 _UserService = { GetUserEntityByUserId = function(_, id) return players[id] end }
 _FactionWar = {
+    TravelPending = function() return false end,
     IsTown = function(_, name) return doc:IsTown(name) end,
     FindGate = function(_, origin, destination) return gates[origin .. ">" .. destination] and { gate = destination } or nil end,
     StillIn = function(_, user, id, town) return players[id] == user and user.CurrentMapName == town end,
     ReadFaction = function(_, profile, complete) complete(factions[profile]) end,
 }
 local engaged, queued = false, {}
-_MatchFlow = { StateForUser = function() return engaged and "QUEUED" or "IDLE" end, TargetForUser = function() return engaged and "gushan" or "" end, QueueForWar = function(_, userId, origin, target) table.insert(queued, userId .. ":" .. origin .. ">" .. target) end }
+_RoomService = { IsInstanceRoom = function() return false end }
+_FormationService = { StandbyBusy = function() return false end }
+_PlayerSkillLoadout = { IsBusyForUser = function() return false end }
+_MatchFlow = { IsOffline = function() return false end, IsBusyForUser = function() return engaged end, StateForUser = function() return engaged and "QUEUED" or "IDLE" end, TargetForUser = function() return engaged and "gushan" or "" end, QueueForWar = function(_, userId, origin, target) table.insert(queued, userId .. ":" .. origin .. ">" .. target); return "RESERVED" end }
 _FormationHandoff = { IsLockedForUser = function() return false end }
 local judged = {}
-_FactionWarLanding = { Judge = function(_, userId, request) table.insert(judged, userId .. ":" .. request.kind .. ":" .. request.town) return false end }
+_FactionWarLanding = { IsJudging = function() return false end, Judge = function(_, userId, request) table.insert(judged, userId .. ":" .. request.kind .. ":" .. request.town) return false end }
 
 -- The retired attack panel is gone from the server side: no options request, no panel viewers, no panel push.
 local realReceiveSelect, realReceiveAttackResult = attack.ReceiveSelect, attack.ReceiveAttackResult
@@ -194,8 +198,25 @@ local function observe(owner, strength, pushed)
     return session:ObserveBoard({ {id = origin, owner = "A", strength = 100}, {id = target, owner = owner, strength = strength} },
         {{a = origin, b = target}}, pushed, 1000)
 end
-local function allowed(kind, now)
-    return session:Interact(kind, true, now or 0, 5000)
+local ui = _FactionWarMapUI
+_UserService.LocalPlayer = { CurrentMapName = origin }
+DateTime = { UtcNow = { Elapsed = 0 } }
+session.AskTimeout = 5
+_FactionWar.IsTown = function(_, town) return town == origin end
+local command
+_FactionWarAttack.RequestSelect = function() command = "SELECT" end
+_FactionWar.RequestGate = function() command = "GATE" end
+_FormationLobby = { OpenTownPanel = function() command = "LOBBY" end }
+local function allowed(kind, now, remote)
+    local state = session:View()
+    _OverlayCoordinator:SetLayer("MAP", state.open)
+    _OverlayCoordinator:SetLayer("MESSAGE", state.message)
+    DateTime.UtcNow.Elapsed = now or 0
+    command = ""
+    local npc = ({ SELECT = _FactionWarNpc, LOBBY = _FactionWarLobbyNpc, GATE = _FactionWarGate })[kind]
+    npc.Entity = { Name = "Gate_" .. target }
+    npc:HandleInteractionEvent({ InteractionEntity = remote and {} or _UserService.LocalPlayer })
+    return command
 end
 local function blocked(label, now)
     for _, kind in ipairs({"SELECT", "LOBBY", "GATE"}) do
@@ -204,18 +225,22 @@ local function blocked(label, now)
 end
 
 session:Reset()
-check(session:Interact("SELECT", false, 0, 5000) == "", "not the local player's press")
+check(allowed("SELECT", 0, true) == "", "not the local player's press")
 check(allowed("GATE") == "GATE" and allowed("LOBBY") == "LOBBY", "town interactions available")
-check(allowed("SELECT") == "SELECT", "one press returns one select command")
+check(allowed("SELECT") == "SELECT" and _OverlayCoordinator:IsOpen(_OverlayCoordinator.MapRequestLayer), "one press issues one command and claims the request layer")
 blocked("unanswered press")
+command = ""
+session:RequestSelection()
+check(command == "" and session:View().awaitingSelection and _OverlayCoordinator:IsOpen(_OverlayCoordinator.MapRequestLayer),
+    "a duplicate request cannot release or replace the pending request")
 check(not session:Tick(5000), "exact deadline is still waiting")
-check(session:Tick(5001) and allowed("GATE", 5001) == "GATE", "timeout releases gate too")
+check(session:Tick(5001) and not _OverlayCoordinator:IsOpen(_OverlayCoordinator.MapRequestLayer) and allowed("GATE", 5001) == "GATE", "timeout releases the actual request layer without the UI")
 check(allowed("SELECT", 5001) == "SELECT", "may ask again")
-check(rejected("UNAVAILABLE").message == "暫時無法讀取國戰資料，請再試一次", "unavailable NPC answer requests a message")
+check(session:ReceiveSelection(origin, "UNAVAILABLE", {}, {}, {}).message == "暫時無法讀取國戰資料，請再試一次", "unavailable NPC answer requests a message")
 session:Message(true)
 blocked("message", 5001)
 check(not session:Open(), "map button cannot open behind the message")
-check(session:Message(false) and not session:BlocksInteraction(), "dismissing does not require a map")
+check(session:Message(false) and allowed("GATE") == "GATE", "dismissing does not require a map")
 for _, status in ipairs({"ENGAGED", "NOT_OWNED", "NO_TARGETS"}) do
     check(rejected(status).message ~= "" and not session:View().open, status .. " shows a message instead of a map")
 end
@@ -293,15 +318,15 @@ ready()
 observe("B", 75, false)
 check(session:SetTown(origin), "first local town update")
 check(session:Pick(target), "pick a listed target")
-local rows, selection = session:TownRows(), session:Selection()
+local rows, selection = session:TownRows(), session:Selection(_PlayerSkillManagementState:Readiness())
 check(rows[2].here and rows[3].strengthText == "75/100" and rows[3].strengthRatio == 0.75, "rows show town and board strength")
 check(math.abs(session:LinkRows()[1].split - 100 / 175) < 0.0001, "frontage uses the same strengths")
 check(selection.confirm.target == "目標城 <color=#D64A3D>鼓山</color>　兵力 75 / 100", "confirmation uses the same strength and faction")
 check(not session:ReceiveViewFaction("B") and session:View().faction == "A", "late view faction cannot recolor a selection")
-check(not observe("B", 55, true) and session:Selection().confirm.target:find("55 / 100", 1, true) ~= nil, "strength push updates an open confirmation without relisting")
+check(not observe("B", 55, true) and session:Selection(_PlayerSkillManagementState:Readiness()).confirm.target:find("55 / 100", 1, true) ~= nil, "strength push updates an open confirmation without relisting")
 check(observe("A", 100, true), "ownership push triggers a relist")
 ready(origin, {})
-selection = session:Selection()
+selection = session:Selection(_PlayerSkillManagementState:Readiness())
 check(selection.confirm == nil and selection.notice == "<color=#4580E0>鼓山</color> 已不能進攻" and session:LinkRows()[1].split == 1,
     "the dropped pick and the map use the same post-capture owners")
 ready()

@@ -150,16 +150,12 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method any ReadBattle(any session)
-        -- Adapt the local participant's replicated properties to the skill-bar rules.
-        if session == nil then return nil end
-        local profile = _UserService.LocalPlayer.PlayerComponent.ProfileCode
-        local view = session:GetMapEntity():GetComponent("script.BattleView")
-        local sign = isvalid(view) and view:GetViewerSign() or 1
-        return { session = session, matchKey = session:SkillRequestKey(),
-            toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end,
-            definition = session:SkillBarDefinitionForProfile(profile),
-            details = session:SkillBarDetailsForProfile(profile) or "",
-            state = session:SkillStateForProfile(profile) }
+        -- Resolve the battlefield's caster and ask it for one local input frame.
+        if not isvalid(session) or not isvalid(session.Entity) then return nil end
+        ---@type PlayerSkillCaster
+        local caster = session.Entity:GetComponent("script.PlayerSkillCaster")
+        if not isvalid(caster) then return nil end
+        return caster:InputSnapshot(session:SkillSideForPlayer(_UserService.LocalPlayer))
     end
 
     @ExecSpace("ClientOnly")
@@ -430,7 +426,8 @@ script PlayerSkillInput extends Logic
         end
         local detail = view.detail
         if isvalid(ui.tooltipTitle) then
-            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name
+            local level = detail ~= nil and ("　Lv." .. tostring(detail.level)) or ""
+            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name .. level
         end
         if isvalid(ui.tooltipMeta) then
             local scope = view.aims and ("指定範圍 (半徑 " .. string.format("%g", view.radius) .. ")") or "全場即時施放"
@@ -562,11 +559,14 @@ script PlayerSkillInput extends Logic
         local rejection = result.rejection
         if rejection ~= nil then self:TriggerRejectFeedback(rejection.slot, rejection.reason) end
         local request = result.request
-        if request == nil then return end
+        if request == nil or not isvalid(session) then return end
+        ---@type PlayerSkillCaster
+        local caster = session.Entity:GetComponent("script.PlayerSkillCaster")
+        if not isvalid(caster) then return end
         if request.serial ~= nil then
-            session:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
+            caster:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
         else
-            session:RequestCastPlayerSkill(request.slot, session.SessionGeneration)
+            caster:RequestCastPlayerSkill(request.slot, session.SessionGeneration)
         end
     end
 

@@ -4,6 +4,8 @@ script FactionWarLobbyNpc extends Component
     @ExecSpace("ClientOnly")
     @EventSender("Self")
     handler HandleInteractionEvent(InteractionEvent event)
-        _FactionWarMapUI:Interact(event.InteractionEntity, "LOBBY", "")
+        -- Only the unobstructed local player may interact.
+        if not _OverlayCoordinator:AllowsWorldInput(event.InteractionEntity) then return end
+        _FormationLobby:OpenTownPanel()
     end
 end

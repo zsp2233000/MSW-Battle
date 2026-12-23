@@ -1,8 +1,72 @@
 @Logic
 script FactionWarMapSession extends Logic
 
+    -- Let an unanswered NPC request expire without holding town input indefinitely.
+    property number AskTimeout = 5
+
+    @ExecSpace("ClientOnly")
+    method void RequestSelection()
+        -- Reserve town input until a reply or timeout; the server validates the request.
+        local player = _UserService.LocalPlayer
+        if not isvalid(player) or not _FactionWar:IsTown(player.CurrentMapName) then return end
+        if self._T.state == nil then self:Reset() end
+        local now = DateTime.UtcNow.Elapsed
+        self:Tick(now)
+        if self._T.state.deadline ~= nil then return end
+        if not _OverlayCoordinator:Open(_OverlayCoordinator.MapRequestLayer) then return end
+        if not self:BeginSelection(now, self.AskTimeout * 1000) then
+            self:ReleaseSelection()
+            return
+        end
+        _FactionWarAttack:RequestSelect()
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean CanOpenMap()
+        -- Only active town residents without a conflicting modal can open the map.
+        local player = _UserService.LocalPlayer
+        return isvalid(player) and _FactionWar:IsTown(player.CurrentMapName) and _OverlayCoordinator:CanOpen(_OverlayCoordinator.MapLayer)
+    end
+
+    @ExecSpace("ClientOnly")
+    method table ReceiveSelection(string town, string status, table header, table targets, table board)
+        -- Release the pending request before deciding whether the reply may open the map.
+        self:ReleaseSelection()
+        local player = _UserService.LocalPlayer
+        local sameTown = isvalid(player) and player.CurrentMapName == town
+        return self:SelectReply(status, header, targets, board, sameTown, sameTown and self:CanOpenMap(), DateTime.UtcNow.Elapsed)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ReleaseSelection()
+        -- Drop the deadline and input claim together, regardless of why the request ended.
+        if self._T.state ~= nil then self._T.state.deadline = nil end
+        _OverlayCoordinator:Close(_OverlayCoordinator.MapRequestLayer)
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Preserve any selection routed before this lifecycle callback.
+        if self._T.state == nil then self:Reset() end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnUpdate(number delta)
+        -- Expire a request even if no viewport exists to render its answer.
+        if self:Tick(DateTime.UtcNow.Elapsed) then log("[VRF][FactionWarMap] ui select answer timed out") end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- A room exit must not keep the request's world-input claim.
+        self:ReleaseSelection()
+        self._T.state = nil
+    end
+
     @ExecSpace("ClientOnly")
     method void Reset()
+        -- Clear view state and any pending request before a fresh session.
+        self:ReleaseSelection()
         self._T.state = { open = false, mode = "view", origin = "", targets = {}, pending = false,
             noticeKind = "", noticeTown = "", relists = 0, zoom = 0, x = 0, y = 0, hover = "",
             town = "", faction = "", factionStatus = "", age = -1 }
@@ -20,30 +84,22 @@ script FactionWarMapSession extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method string Interact(string kind, boolean localPlayer, number now, number timeout)
-        if not localPlayer then return "" end
+    method boolean BeginSelection(number now, number timeout)
+        -- Expire stale requests before reserving a new selection window.
+        local s = self._T.state
         self:Tick(now)
-        local s = self._T.state
-        if self:BlocksInteraction() then return "" end
-        if kind == "SELECT" then
-            -- An explicit press supersedes the old map's relist bookkeeping.
-            s.relists = 0
-            s.deadline = now + timeout
-        end
-        return kind
-    end
-
-    @ExecSpace("ClientOnly")
-    method boolean BlocksInteraction()
-        local s = self._T.state
-        return s.open or s.message == true or s.deadline ~= nil
+        if s.open or s.message or s.deadline ~= nil then return false end
+        s.relists = 0
+        s.deadline = now + timeout
+        return true
     end
 
     @ExecSpace("ClientOnly")
     method boolean Tick(number now)
+        -- Expire only beyond the deadline; at the exact deadline the request still owns input.
         local s = self._T.state
-        if s.deadline == nil or now <= s.deadline then return false end
-        s.deadline = nil
+        if s == nil or s.deadline == nil or now <= s.deadline then return false end
+        self:ReleaseSelection()
         return true
     end
 
@@ -196,7 +252,7 @@ script FactionWarMapSession extends Logic
             if dropped ~= nil then self:SetNotice("REFUSED", dropped) end
             s.relists = s.relists + 1
             return "RELIST"
-        elseif result == "SKILL_LOADOUT_PENDING" or result == "SKILL_LOADOUT_READ_FAILED" then
+        elseif _PlayerSkillManagementState:Message(result) ~= "" then
             s.note = result
             return "RENDER"
         end
@@ -345,7 +401,7 @@ script FactionWarMapSession extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method table Selection(any skillBlock)
+    method table Selection(table skills)
         -- Present the selected target and explain why an unconfirmed skill save blocks attack.
         local s = self._T.state
         local notice = self:MessageFor(s.noticeKind, {})
@@ -355,19 +411,17 @@ script FactionWarMapSession extends Logic
         local view = { heading = s.mode == "select" and "選擇進攻目標" or "城鎮兵力", notice = notice }
         local target = s.selected
         if target == nil then return view end
-        local block = type(skillBlock) == "string" and skillBlock or ""
         local note = s.note
-        local blocked = not s.pending and block ~= ""
+        local blocked = not s.pending and skills.blocked
         local status = ""
         if s.pending then
             status = "正在加入配對…"
         elseif note == "ENGAGED" then
             status = "已在配對中，請先取消目前的配對"
-        elseif note == "SKILL_LOADOUT_PENDING" or block == "SAVING" or block == "LOADING" or block == "UNCONFIRMED" then
-            local code = block == "UNCONFIRMED" and "SKILL_LOADOUT_UNCONFIRMED" or "SKILL_LOADOUT_PENDING"
-            status = _MatchFlowState ~= nil and _MatchFlowState:SkillLoadoutMessage(code) or ""
-        elseif note == "SKILL_LOADOUT_READ_FAILED" then
-            status = _MatchFlowState ~= nil and _MatchFlowState:SkillLoadoutMessage("SKILL_LOADOUT_READ_FAILED") or ""
+        elseif skills.blocked then
+            status = skills.message
+        elseif note ~= nil and _PlayerSkillManagementState:Message(note) ~= "" then
+            status = _PlayerSkillManagementState:Message(note)
         elseif note == "UNAVAILABLE" then
             status = "暫時無法配對，請再試一次"
         end

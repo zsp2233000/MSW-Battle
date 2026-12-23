@@ -89,7 +89,7 @@ script PlayerSkillBarState extends Logic
     method table Reply(any battle, table reply, number now)
         -- Reject replies from a different session, match, or confirmation; field requests still use serial zero.
         self:Advance(battle, now)
-        if battle == nil or reply.origin ~= battle.session or reply.matchKey ~= battle.matchKey then return {} end
+        if battle == nil or reply.origin ~= battle.caster or reply.matchKey ~= battle.matchKey then return {} end
         local selection = self._T.selection
         if selection ~= nil and selection.serial ~= nil then
             if reply.serial ~= selection.serial then return {} end
@@ -108,7 +108,7 @@ script PlayerSkillBarState extends Logic
         -- Retire state on a change of session or match key, but keep serials unique across matches.
         local previous = self._T.battle
         if (battle == nil) ~= (previous == nil) or (battle ~= nil and previous ~= nil
-            and (battle.session ~= previous.session or battle.matchKey ~= previous.matchKey)) then
+            and (battle.caster ~= previous.caster or battle.matchKey ~= previous.matchKey)) then
             if self._T.selection ~= nil then log("[VRF][PlayerSkillBarState] selection cleared on battle change") end
             self._T.selection = nil
             self._T.lastFieldSlot = nil
@@ -161,7 +161,7 @@ script PlayerSkillBarState extends Logic
         local shownX, shownY = pointer.x, pointer.y
         if pointer.overUi then return { shown = false, valid = false } end
         local x = battle.toFieldX(shownX)
-        local reason = battle.session:CheckSkillPoint(x, shownY)
+        local reason = battle.caster:CheckSkillPoint(x, shownY)
         return { shown = true, valid = reason == "", reason = reason, x = x, y = shownY, shownX = shownX, shownY = shownY }
     end
 
@@ -180,7 +180,7 @@ script PlayerSkillBarState extends Logic
         view.aims, view.radius = skill.aims, skill.radius
         if skill.detail ~= nil then
             local detail = skill.detail
-            view.detail = { damage = detail.damage, cooldown = detail.cooldown, controlType = detail.controlType,
+            view.detail = { level = detail.level, damage = detail.damage, cooldown = detail.cooldown, controlType = detail.controlType,
                 primary = detail.primary, secondary = detail.secondary }
         end
         view.count = string.format("%d", usesLeft)

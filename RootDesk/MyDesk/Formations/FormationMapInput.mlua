@@ -32,7 +32,6 @@ script FormationMapInput extends Component
         local inMap = self:IsEditing()
         if not inMap then
             if self._T.inMap then
-                self:RestoreSpectatorControl()
                 self:ClearPreviews()
             end
             self._T.inMap = false
@@ -93,26 +92,8 @@ script FormationMapInput extends Component
     end
 
     @ExecSpace("ClientOnly")
-    method void RestoreSpectatorControl()
-        -- Restore local input after leaving the formation simulation map.
-        local player = _UserService.LocalPlayer
-        if not isvalid(player) then return end
-        local controller = player:GetComponent("PlayerControllerComponent")
-        if isvalid(controller) then controller.Enable = true end
-        local movement = player:GetComponent("MovementComponent")
-        if isvalid(movement) then movement:Stop() end
-        log("[VRF][FormationMap] spectator control restored")
-    end
-
-    @ExecSpace("ClientOnly")
     method void LockSpectator()
-        -- Disable local input immediately and ask the server to set the authoritative position.
-        local player = _UserService.LocalPlayer
-        if not isvalid(player) or player.CurrentMap ~= self.Entity then return end
-        local controller = player:GetComponent("PlayerControllerComponent")
-        if isvalid(controller) then controller.Enable = false end
-        local movement = player:GetComponent("MovementComponent")
-        if isvalid(movement) then movement:Stop() end
+        -- The overlay coordinator owns local control; the server still positions the spectator.
         if self._T.spectatorRequested ~= true then
             self._T.spectatorRequested = true
             _FormationService:RequestSimulationSpectator()
@@ -214,7 +195,7 @@ script FormationMapInput extends Component
     @ExecSpace("ClientOnly")
     method void HandleWorldClick(Vector3 position)
         -- An armed preview owns the click; only without one may a click select a unit on the field.
-        if not self:IsEditing() or position == nil then return end
+        if not self:IsEditing() or position == nil or not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer) then return end
         local lobby = _FormationLobby
         if not _FormationEditSession:CanEdit() then return end
         if _FormationEditSession:PreviewMode() ~= "" then
@@ -231,7 +212,7 @@ script FormationMapInput extends Component
     @ExecSpace("ClientOnly")
     method void HandleWorldRemoval(Vector3 position)
         -- Right-click removal applies only when no preview is armed.
-        if not self:IsEditing() or position == nil then return end
+        if not self:IsEditing() or position == nil or not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer) then return end
         local lobby = _FormationLobby
         if not _FormationEditSession:CanEdit() or _FormationEditSession:PreviewMode() ~= "" then return end
         local index = self:UnitAt(position)
@@ -261,6 +242,7 @@ script FormationMapInput extends Component
     @ExecSpace("ClientOnly")
     method void RightClick(number x, number y)
         -- The right-click rule at a world position, shared by the real handler and the verification probes.
+        if not _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer) then return end
         local lobby = _FormationLobby
         local mode = _FormationEditSession:PreviewMode()
         if mode == "MOVE" then

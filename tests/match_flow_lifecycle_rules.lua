@@ -32,8 +32,11 @@ local function fixture()
         ActiveFormation = function(_, userId) return { profile = userId, units = {{ monsterId = "tank" }}, slotId = 1, count = 1, revision = 1 } end,
         ExportConfirmed = function() return { coordinateSchema = 2, confirmedRaw = "", saved = "{}", editSlot = 1 } end,
         ImportConfirmed = function() return true end }
-    _MonsterLevelStorage = { Read = function(_, _, complete) complete(0, { monsters = { tank = { level = 3 } } }) end }
-    _FormationStorage = { Read = function(_, profile, key, complete) complete(0, key, h.raw[profile]) end,
+    _PlayerSkillLoadout = { IsBusyForUser = function() return false end, SealEntry = function() return { bytes = ",,,", current = function() return true end } end }
+    function _PlayerSkillLoadout:DecodeSeal() return { valid = true, slots = { "", "", "", "" } } end
+    _PlayerEconomyStorage = { ReadForMatch = function() return { levels = {} } end }
+    _MonsterLevelStorage = { Read = function(_, _, complete) complete("OK", { monsters = { tank = { level = 3 } } }) end }
+    _FormationStorage = documentFixture { Read = function(_, profile, key, complete) complete(0, key, h.raw[profile]) end,
         Write = function(_, profile, _, expected, nextRaw, complete)
             assert(expected == (h.raw[profile] or ""), "CAS based on the observed bytes")
             table.insert(h.writes, copy(documents[tonumber(nextRaw)]))
@@ -43,11 +46,11 @@ local function fixture()
             complete(code)
         end }
     _FactionWarGuard = { WaitSeconds = 10, RetrySeconds = 1, Rosters = { gushan = {} }, Profile = function() return "guard:gushan" end }
-    _FactionWarAttack = { Snapshot = function() return {} end, Stamped = function(_, m) return m end }
-    _FactionWarLanding = { LoginReadySeconds = 1,
+    _FactionWarAttack = { IsResolving = function() return false end, Snapshot = function() return {} end, Stamped = function(_, m) return m end }
+    _FactionWarLanding = { IsJudging = function() return false end, LoginReadySeconds = 1,
         WaitWhile = function(_, blocked) return not blocked() end,
         Judge = function(_, userId, plan) h.land = { userId, plan } end }
-    _FactionWar = { IsTown = function() return true end }
+    _FactionWar = { TravelPending = function() return false end, IsTown = function() return true end }
     _AbsentResult = { Standing = function() return "" end }
     _TestBattleService = { ConsumeLobbyReturn = function() return false end }
     local flow = setmetatable({ _T = {} }, { __index = _MatchFlow })
@@ -57,7 +60,7 @@ local function fixture()
     root:OnBeginPlay()
     flow:OnBeginPlay()
     function flow:ReceiveState(snapshot, userId) table.insert(h.events, { snapshot, userId }) end
-    flow:UseRuntime({
+    _MatchRuntime:UseRuntime({
         RoomKey = function() return "__main__" end, IsInstanceRoom = function() return false end,
         WorldId = function() return "source" end, User = function(_, id) return users[id] end,
         Users = function() return { users.a, users.b } end,
@@ -108,7 +111,7 @@ do
     local expiration = h.timers[1]
     assert(expiration.at == 11000 and old.req.live())
     flow:CancelForUser("a")
-    assert(expiration.cancelled and not old.req.live() and not flow:IsFormationLocked("a"))
+    assert(expiration.cancelled and not old.req.live() and not _FormationHandoff:IsLockedForUser("a"))
     local fresh = h:enqueue()
     assert(flow:TicketIdForUser("a") ~= oldId and fresh.req.live())
     old.deliver("MATCHED", "")
@@ -159,7 +162,7 @@ do
         return true
     end
     flow:CancelForUser("a")
-    assert(guardJob.cancelled and flow:StateForUser("a") == "TRANSFER" and flow:IsFormationLocked("a"))
+    assert(guardJob.cancelled and flow:StateForUser("a") == "TRANSFER" and _FormationHandoff:IsLockedForUser("a"))
     assert(h.writes[#h.writes].matchKey == "match" and h.writes[#h.writes].state == "TRANSFER")
     assert(h.readyCalls == 1 and h.timers[2].at == h.now + 1000)
     h:fire(h.timers[2])
@@ -181,7 +184,7 @@ do
     assert(h.moves == 2)
     local later = h.timers[3]
     flow:ReturnForUser("a")
-    assert(later.cancelled and flow:StateForUser("a") == "IDLE" and not flow:IsFormationLocked("a"))
+    assert(later.cancelled and flow:StateForUser("a") == "IDLE" and not _FormationHandoff:IsLockedForUser("a"))
     h:fire(later)
     assert(h.moves == 2 and h.land[2].kind == "RESTORE" and h.land[2].origin == "zuoying")
     print("[VRF][MatchFlowLocal] guard admission, failed move and Stop Entry PASS")
@@ -192,24 +195,33 @@ do
     local flow, h = fixture()
     h:enqueue()
     local ticket = root:OpenForUser("a")
-    local matching = { key = "commit", home = "a", away = "b" }
-    assert(root:BeginSave("a", ticket, nil) and root:Seal("a", ticket, nil))
+    local matching = { key = "commit", home = "a", away = "b", homeAttempt = ticket.data.requestId, homeOrigin = "zuoying", awayOrigin = "gushan" }
+    local function eligible() return true end
     h.fault = function() return 1000004, true end
-    assert(not root:Commit("a", ticket, matching, 900) and not root:CanCancel(ticket))
-    assert(root:Commit("a", ticket, matching, 900) and ticket.data.state == "TRANSFER")
+    local final = root:FinalizeMatch("a", ticket, {
+        resolve = function() return matching end, lifetime = 900,
+    })
+    assert(final == "HANDOFF_SAVE_FAILED" and not root:CanCancel(ticket))
+    assert(root:ResumeTransfer("a", ticket, matching, 900) and ticket.data.state == "TRANSFER")
     h.fault = function() return 1000004, false end
-    assert(not root:MarkWarp("a", ticket))
+    local function duplicateWarp() error("an uncertain or recovered marker must not dispatch") end
+    assert(not root:DispatchWarp("a", ticket, duplicateWarp).issued)
     local pending = h.writes[#h.writes]
-    assert(not root:MarkWarp("a", ticket) and ticket.data.warpIssued)
+    local repeated = root:DispatchWarp("a", ticket, duplicateWarp)
+    assert(not repeated.issued and repeated.previous and ticket.data.warpIssued)
     assert(h.writes[#h.writes].state == pending.state and h.writes[#h.writes].warpIssued)
-    assert(root:Admit("a", ticket))
+    assert(root:EnterMatch("a", ticket, eligible, function() return true end) == "ROOM_MOVE_OK")
     h.fault = function() return 1000004, true end
-    assert(not root:BeginReturn("a", ticket))
+    assert(not root:ReturnToLobby("a", ticket, function() error("unconfirmed return must not move") end).stored)
     local written = #h.writes
-    assert(root:BeginReturn("a", ticket) and #h.writes == written, "already-confirmed return does not write again")
+    assert(root:ReturnToLobby("a", ticket, nil).stored and #h.writes == written, "already-confirmed return does not write again")
     h.fault = function() return 1000004, true end
-    assert(not root:Close("a", ticket, "RETURNED") and root:IsLocked("a"))
-    assert(root:Close("a", ticket, "RETURNED") and not root:IsLocked("a"))
+    local imports = 0
+    _FormationService.ImportConfirmed = function() imports = imports + 1; return true end
+    assert(root:FinishReturn("a", ticket) == nil and root:IsLocked("a") and imports == 1)
+    local landing = root:FinishReturn("a", ticket)
+    assert(landing and landing.origin == "zuoying" and landing.matchKey == "commit" and not root:IsLocked("a") and imports == 1,
+        "terminal reconciliation restores landing metadata and does not reimport the formation")
     assert(ticket.data.transfer == nil and ticket.data.entryFailed == nil and ticket.data.state == "RETURNED")
     print("[VRF][HandoffLocal] automatic reconciliation, one-shot warp and confirmed unlock PASS")
 end

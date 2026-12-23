@@ -60,13 +60,16 @@ local ok, detail = pcall(function()
     end
     local function slot(slot)
         local profile = player.PlayerComponent.ProfileCode
-        local snapshot = _SkillWireCodec:Decode(battle.SkillBarDefinition, battle.SkillBarDetails, battle:SkillStateForProfile(profile))
+        local caster = battle.Entity:GetComponent("script.PlayerSkillCaster")
+        local side = caster:InputSnapshot(battle:SkillSideForProfile(profile))
+        if side == nil then return {} end -- wait for the new generation's private reply
+        local snapshot = _SkillWireCodec:Decode(side.definition, side.details, side.state)
         return _PlayerSkillBarState:SlotView(snapshot, slot, _UtilLogic.ServerElapsedSeconds)
     end
     local function started(generation)
         await('live round controls', function()
             return battle.Phase == 'BATTLE' and battle.SessionGeneration >= generation and stop.EnabledInHierarchy
-                and bar.EnabledInHierarchy and #deploy.units(ctx) == 3
+                and bar.EnabledInHierarchy and #deploy.units(ctx) == 3 and slot(2).status == 'READY'
         end)
         assert(not replay.EnabledInHierarchy and not edit.EnabledInHierarchy and not dock.EnabledInHierarchy, 'only stop is available in combat')
         assert(_BattleUIController.OwnResult == '' and slot(2).status == 'READY' and slot(2).count == '2', 'fresh result and skill state')
@@ -112,7 +115,7 @@ local ok, detail = pcall(function()
     deploy.clickStart(ctx)
     started(first + 1)
     wait(18.4) -- past the previous accepted cast's deadline, despite starting again right away
-    assert(slot(2).count == '2' and battle.HomeSkillState == '', 'no previous skill state or spend')
+    assert(slot(2).count == '2' and battle.Entity:GetComponent("script.PlayerSkillCaster"):InputSnapshot("PLAYER").state == '', 'no previous skill state or spend')
     log('[VRF][TestBattleRoundsProbe] PAST_STOP_DEADLINE')
 
     await('opening for cast just before a natural result', function()

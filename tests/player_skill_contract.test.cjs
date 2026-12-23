@@ -7,22 +7,20 @@ const { UIBuilder } = require('../.agents/skills/msw-ui-system/scripts/msw_ui_bu
 // these tests pin what only the files can say: who may call the cast entry, where the skills join the combat step, what ends them, and the HUD wiring.
 const source = path => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const body = (text, name) => text.match(new RegExp(`method \\w+ ${name}\\([^]*?(?=\\n    @|\\n    method|\\nend)`))?.[0] || '';
+const CASTER = 'RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua';
 const SESSION = 'RootDesk/MyDesk/Combat/BattleSession.mlua';
 const INPUT = 'RootDesk/MyDesk/Combat/PlayerSkillInput.mlua';
 
 test('the two RPCs authorize only the sender and delegate to one server-only cast entry', () => {
-  const session = source(SESSION);
-  assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot, integer generation\)/);
-  const fieldRequest = body(session, 'RequestCastPlayerSkill');
-  assert.match(fieldRequest, /self:TryCastPlayerSkillForUser\(senderUserId, slot\)/);
-  assert.match(fieldRequest, /if result ~= nil and result\.accepted == false then\s+self:ReceiveCastReply\(self:SkillRequestKey\(\), 0, false, result\.reason, senderUserId\)/);
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillForUser\(string userId, integer slot\)/);
-  const sharedEntry = name => body(session, name).match(/return self:(\w+)\(userId, slot, /)?.[1];
-  const common = sharedEntry('TryCastPlayerSkillForUser');
-  assert.ok(common, 'the field adapter delegates to a shared entry');
-  assert.equal(sharedEntry('TryCastPlayerSkillAtForUser'), common, 'the point adapter uses the same entry');
-  assert.ok(session.includes(`@ExecSpace("ServerOnly")\n    method table ${common}(`), 'the common entry stays on the server');
-  const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
+  const caster = source(CASTER);
+  assert.match(caster, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot, integer generation\)/);
+  for (const name of ['RequestCastPlayerSkill', 'RequestCastPlayerSkillAt']) {
+    assert.match(body(caster, name), /if not self:AcceptsGeneration\(generation\) then return end[^]*self:TryCastSkillForUser\(senderUserId, slot,/);
+  }
+  assert.match(body(caster, 'RequestCastPlayerSkill'), /result.accepted == false then\s+self:ReceiveCastReply\(self:SkillRequestKey\(\), 0, false, result.reason, senderUserId\)/);
+  assert.match(caster, /@ExecSpace\("ServerOnly"\)\n    method table TryCastSkillForUser\(string userId, integer slot, any point\)/);
+  assert.match(body(caster,'TryCastSkillForUser'), /session:SkillSideForUser\(userId\)[^]*NOT_PARTICIPANT[^]*IsBattleActive[^]*CastForParticipant/);
+  assert.match(body(source(SESSION),'SkillSideForUser'), /unavailable\(userId\)[^]*GetUserEntityByUserId\(userId\)[^]*SkillSideForPlayer/);
   assert.doesNotMatch(caster, /:ParticipantSide\(/, 'the caster uses the already resolved side rather than making a new eligibility decision');
 });
 
@@ -44,14 +42,14 @@ test('a skill joins the combat step before the damage batch, so the monsters hit
 test('matches and dedicated test battles load the same skill table, and ending combat drops skill state', () => {
   const session = source(SESSION);
   const load = body(session, 'InitializeBattle');
-  assert.match(load, /if mode == "MATCHED" then\s+if self:LoadPlayerSkills\(\) then/);
-  assert.ok(load.indexOf('LoadMonsterData') < load.indexOf('LoadPlayerSkills'), 'after the monster table, whose effect offsets the skills use');
+  assert.match(load, /if self:LoadMonsterData\(\) then self:ModePolicy\(\).open\(self\) end/, 'initialize the mode only after monster data');
+  assert.match(body(session, 'ModePolicy'), /MATCHED = \{[^]*open = function\(session\) session:OpenMatchedAdmission\(\) end/);
+  assert.match(body(session, 'OpenMatchedAdmission'), /if not self:LoadPlayerSkills\(\) then return end[^]*self.Phase = "WAITING"/, 'validate skill data before admitting a matched roster');
   assert.match(body(session, 'InitializeTestBattle'), /self:LoadPlayerSkills\(\)/);
   const loader = body(session, 'LoadPlayerSkills');
-  assert.match(loader, /catalog:Load\(self\.PlayerSkillDataSetName\) == false then return self:FailConfiguration\(catalog\.ErrorMessage\)/);
-  assert.match(loader, /catalog:ResolveEffectOffsets\(self\._T\.monsterCatalog\)/);
-  assert.match(loader, /caster:Configure\(catalog, self\)/);
-  assert.match(session, /property string PlayerSkillDataSetName = "SkillData"/);
+  assert.match(loader, /caster:Prepare\(self, self\._T\.monsterCatalog\)[^]*self:FailConfiguration\(failure\)/);
+  assert.match(body(source(CASTER),'Prepare'), /if not catalog:Load\(self.PlayerSkillDataSetName\) then return catalog.ErrorMessage end[^]*catalog:ResolveEffectOffsets\(monsters\)[^]*self:Reset/);
+  assert.match(source(CASTER), /property string PlayerSkillDataSetName = "SkillData"/);
   assert.match(body(session, 'ClearUnits'), /self:ResetPlayerSkills\(\)/, 'clearing the roster drops the state, with the damage and knockbacks that are queued with it');
   for (const [name, why] of [['ResetRosterState', 'a new roster is a new match'], ['FailConfiguration', 'a stopped session'], ['OnEndPlay', 'an aborted room']]) {
     assert.match(body(session, name), /self:ClearUnits\(\)/, why);
@@ -162,14 +160,15 @@ test('the catalog recognizes every column of the skill table, including the opti
 });
 
 
-test('the existing Maker sync fields carry the skill bar snapshot and only the server can publish it', () => {
-  const session = source(SESSION);
-  for (const name of ['SkillBarDefinition', 'SkillBarDetails', 'HomeSkillState', 'AwaySkillState']) {
-    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
-  }
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method void PublishSkillState\(/);
+test('the server sends skill bar facts only to their authorized participant', () => {
+  const caster = source(CASTER);
+  assert.doesNotMatch(caster, /@Sync property|@ExecSpace\("Multicast"\)/, 'do not replicate either personal bar');
+  assert.match(caster, /@ExecSpace\("Server"\)\n    method void RequestSkillBar\(/);
+  assert.match(body(caster, 'RequestSkillBar'), /self:SendBar\(senderUserId, true\)/);
+  assert.match(caster, /@ExecSpace\("ServerOnly"\)\n    method void SendBar\(/);
+  assert.match(body(caster, 'SendBar'), /session:SkillSideForUser\(userId\)[^]*self:ReceiveSkillBar\([^\n]+, userId\)/);
+  assert.match(caster, /@ExecSpace\("Client"\)\n    method void ReceiveSkillBar\(/);
   assert.match(source(INPUT), /@ExecSpace\("ClientOnly"\)\n    method table Refresh\(/);
-  // Side routing, resync, and HUD behavior are covered through the real Lua modules in player_skill_session_rules.lua.
 });
 
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
@@ -182,38 +181,37 @@ test('the cover sits under the texts, a hidden bar forgets the last match, and a
   // Match changes and hidden-bar input are covered through the public rules interface.
   assert.match(body(input, 'Refresh'), /self:EnsureParts\(\)/, 'parts missing at the start are looked for again');
   assert.match(body(input, 'EnsureParts'), /self\._T\.partsReady = ready/);
-  const session = source(SESSION);
-  assert.match(body(session, 'PublishSkillState'), /SkillSideForProfile\(profile\)/, 'the snapshot goes to the caster side, not necessarily a match participant');
+  assert.match(body(source(CASTER), 'PublishState'), /self:SendBar\(userId, false\)/, 'updates reuse authenticated private delivery');
 });
 
 test('the point skill: the click belongs to the client, the judgement to the server, and both ask the one rule of the field', () => {
-  const session = source(SESSION);
+  const session = source(CASTER);
   assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial, integer generation\)/);
   const request = body(session, 'RequestCastPlayerSkillAt');
-  assert.match(request, /self:TryCastPlayerSkillAtForUser\(senderUserId, slot, x, y\)/, 'who casts is the sender, never an argument');
+  assert.match(request, /self:TryCastSkillForUser\(senderUserId, slot, \{ x = x, y = y \}\)/, 'who casts is the sender, never an argument');
   assert.match(request, /self:ReceiveCastReply\(self:SkillRequestKey\(\), serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
   assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
   assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastPlayerSkillAtForUser/);
-  assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self:GetRectTileMapComponent\(\)\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method table TryCastSkillForUser/);
+  assert.match(body(session, 'CheckSkillPoint'), /_FormationMapLayout:CheckPlacement\(x, y, \{\}, "ARENA", self\._T\.tileMap\)\.reason/, 'the field\'s placement rule over its native ground: no spacing, no side');
   const view = source('RootDesk/MyDesk/Combat/BattleView.mlua');
   assert.match(view, /@ExecSpace\("Multicast"\)\n    method void PlayPointEffect\(number x, number y, string effectRUID, number offsetX, number offsetY, integer generation\)/);
   assert.match(body(view, 'PlayPointEffect'), /self:ProjectX\(x \+ \(offsetX or 0\), sign\)/, 'point and offset use the same projection');
 
   const caster = source('RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua');
-  assert.match(caster, /session:CheckSkillPoint\(point\.x, point\.y\) ~= ""/, 'the server judges the centre with the same rule the preview uses');
+  assert.match(caster, /self:CheckSkillPoint\(point\.x, point\.y\) ~= ""/, 'the server judges the centre with the same rule the preview uses');
   assert.match(body(caster, 'IsInsideCircle'), /<= radius \* radius \+ self\.PointTolerance/, 'the line counts');
   assert.doesNotMatch(body(caster, 'IsInsideCircle'), /Size|Bound|Collider|Sprite/, 'the picture never decides a hit');
 
   const input = source(INPUT);
   const rules = source('RootDesk/MyDesk/Combat/PlayerSkillBarState.mlua');
-  assert.match(body(rules, 'JudgePoint'), /battle\.session:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
+  assert.match(body(rules, 'JudgePoint'), /battle\.caster:CheckSkillPoint\(x, shownY\)/, 'the preview asks the same rule as the server');
   // Request count, timeout and stale replies are exercised through the Lua interfaces, not by pinning assignment order.
   const touch = body(input, 'HandleScreenTouch');
   assert.match(touch, /event\.TouchId ~= 1/, 'the first touch only');
   assert.match(touch, /IsPointerOverUI\(event\.TouchId\)/, 'a click on the HUD is never a point');
   assert.match(touch, /self:ConfirmWorldPoint\(world,/);
-  assert.match(body(input, 'PresentResult'), /session:RequestCastPlayerSkillAt\(request\.slot, request\.x, request\.y, request\.serial, session\.SessionGeneration\)/);
+  assert.match(body(input, 'PresentResult'), /caster:RequestCastPlayerSkillAt\(request\.slot, request\.x, request\.y, request\.serial, session\.SessionGeneration\)/);
   assert.match(input, /ConnectEvent\(ScreenTouchEvent, self\.HandleScreenTouch\)/);
   assert.match(body(input, 'OnEndPlay'), /DisconnectEvent\(ScreenTouchEvent/, 'the click is released with the session');
   const keys = body(input, 'HandleKey');
@@ -224,56 +222,43 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   }
 });
 
-test('personal loadouts wire per-side replicated bars and read-only TestBattle entry without breaking legacy mode (#155)', () => {
-  const session = source(SESSION);
-  for (const name of [
-    'HomeSkillBarDefinition', 'HomeSkillBarDetails',
-    'AwaySkillBarDefinition', 'AwaySkillBarDetails',
-  ]) {
-    assert.match(session, new RegExp(`@Sync property string ${name} = ""`));
-  }
-  for (const name of ['HomeSkillLoadoutActive', 'AwaySkillLoadoutActive']) {
-    assert.match(session, new RegExp(`@Sync property boolean ${name} = false`));
-  }
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean SetPlayerLoadout\(string profile, any slots\)/);
-  assert.match(body(session, 'LoadPlayerSkills'), /self:ClearPersonalSkillBars\(\)/);
-  assert.match(body(source(INPUT), 'ReadBattle'), /session:SkillBarDefinitionForProfile\(profile\)/);
-  assert.match(body(source(INPUT), 'ReadBattle'), /session:SkillBarDetailsForProfile\(profile\)/);
-
+test('personal loadouts use private bars and preserve the read-only Lv1 TestBattle entry', () => {
+  const caster = source(CASTER);
+  assert.doesNotMatch(caster + source(SESSION), /SkillLoadoutActive|@Sync property string SkillBar/);
+  assert.match(caster, /@ExecSpace\("ServerOnly"\)\n    method any Snapshot/);
+  assert.match(body(caster, 'BindSide'), /self:BindSealedSide\(side, profile, slots, nil\)/);
+  assert.match(body(source(INPUT),'ReadBattle'), /caster:InputSnapshot\(session:SkillSideForPlayer\(_UserService.LocalPlayer\)\)/);
+  assert.match(body(caster, 'InputSnapshot'), /bar\.key ~= key or bar\.side ~= side/);
   const loadout = source('RootDesk/MyDesk/Combat/PlayerSkillLoadout.mlua');
   const readStorage = body(loadout, 'ReadStorageSlots');
   const readConfirmed = body(loadout, 'ReadConfirmed');
   assert.match(readStorage, /_FormationStorage:Read\(/);
   assert.match(readConfirmed, /self:ReadStorageSlots\(/);
-  assert.doesNotMatch(readStorage + readConfirmed, /:Swap\(|:Write\(|SetAsync|SetAndWait|BatchSet/);
-  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_PlayerSkillLoadout:ReadConfirmed\(/);
-  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_SkillWireCodec:EncodeLoadout\(slots\)/);
-  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /_SkillWireCodec:DecodeLoadout\(data\.skillLoadout\)/);
-  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /battle:SetPlayerLoadout\(/);
+  assert.doesNotMatch(readStorage + readConfirmed, /:Save\(|:Swap\(|:Write\(|SetAsync|SetAndWait|BatchSet/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleService.mlua'), /_PlayerSkillLoadout:SealEntry\(/);
+  assert.match(body(loadout,'SealEntry'), /self:ReadConfirmed[^]*self:ValidatedLoadoutRaw\(slots\)/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /_PlayerSkillLoadout:DecodeSeal\(data\.skillLoadout\)/);
+  assert.match(source('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua'), /caster:BindSide\(/);
 });
 
-test('#156 matched battle wires per-side ticket loadouts before combat while preserving 5-arg legacy init', () => {
+test('#156 matched battle wires per-side ticket loadouts before combat with optional loadouts on each sealed side', () => {
   const session = source(SESSION);
   const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattle\(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits\)/);
-  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattleWithLoadouts\(string matchKey, string homeProfile, string awayProfile, table homeUnits, table awayUnits, any homeLoadout, any awayLoadout\)/);
-  const applyMatched = body(session, 'ApplyMatchedBattle');
-  assert.ok(applyMatched.indexOf('SetPlayerLoadout(homeProfile, homeLoadout)') > applyMatched.indexOf('ReplaceRoster(')
-    && applyMatched.indexOf('SetPlayerLoadout(awayProfile, awayLoadout)') < applyMatched.indexOf('TryStartBattle()'),
-    'matched loadouts bind before Phase transitions to BATTLE');
+  assert.match(session, /@ExecSpace\("ServerOnly"\)\n    method boolean InitializeMatchedBattle\(string matchKey, table homeSide, table awaySide\)/);
+  assert.match(body(session,'InitializeMatchedBattle'), /ReplaceRoster\([^]*BindSealedSide\("PLAYER", homeProfile, homeSide\.loadout, homeSide\.skillLevels\)[^]*BindSealedSide\("ENEMY", awayProfile, awaySide\.loadout, awaySide\.skillLevels\)[^]*TryStartBattle\(\)/);
   const startMatch = body(matched, 'StartMatch');
-  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.homeTicket\)/);
-  assert.match(startMatch, /_FormationHandoff:SkillLoadout\(admission\.awayTicket\)/);
-  assert.match(startMatch, /InitializeMatchedBattleWithLoadouts\(/);
+  assert.match(startMatch, /_FormationHandoff:SkillSnapshot\(admission\.homeTicket\)/);
+  assert.match(startMatch, /_FormationHandoff:SkillSnapshot\(admission\.awayTicket\)/);
+  assert.match(startMatch, /skillLevels = homeSkills\.levels[^]*skillLevels = awaySkills\.levels/);
   assert.match(startMatch, /InitializeMatchedBattle\(/);
 });
 
-test('#158 matched battles lock active/terminal SetPlayerLoadout and log resume state on reconnect', () => {
+test('#158 matched battles lock active/terminal BindSide and log resume state on reconnect', () => {
   const session = source(SESSION);
-  const setLoadout = body(session, 'SetPlayerLoadout');
-  assert.match(setLoadout, /self:BattleMode\(\) == "MATCHED"/);
-  assert.match(setLoadout, /self:IsBattleActive\(\)/);
-  assert.match(setLoadout, /\[VRF\]\[PlayerSkill\] LOADOUT_LOCKED/);
+  const setLoadout = body(source(CASTER), 'BindSealedSide');
+  assert.match(setLoadout, /session\.Phase ~= "WAITING" and session\.Phase ~= "DEPLOYMENT" then\s+log\("\[VRF\]\[PlayerSkill\] LOADOUT_LOCKED profile=".*\n\s+return false/);
+  assert.match(setLoadout, /self._T.sides\[profile\] ~= nil then return false/);
+  assert.match(setLoadout, /bound == side then return false/);
   const matched = source('RootDesk/MyDesk/Matchmaking/MatchedBattle.mlua');
   const reconnect = matched.match(/handler HandleResultReconnect\([^]*?(?=\n    @|\n    method|\nend)/)?.[0] || '';
   assert.match(reconnect, /\[VRF\]\[PlayerSkill\] RESUME profile=/);

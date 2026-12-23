@@ -7,13 +7,28 @@ script PlayerSkillCaster extends Component
     property number ResyncSeconds = 1
     property number ResyncTolerance = 0.1
 
+    property string PlayerSkillDataSetName = "SkillData"
+    property number BarRequestSeconds = 1
+
     @ExecSpace("ServerOnly")
-    method void Configure(any catalog, any session)
-        -- Bind the validated skills and the match whose battlefield they act on; a new match starts clean.
+    method string Prepare(any session, any monsters)
+        -- Resolve catalog offsets and clear both sides before a new admission.
+        if not isvalid(self.Entity:GetComponent("script.PlayerSkillCatalog")) then
+            self.Entity:AddComponent("script.PlayerSkillCatalog")
+        end
+        ---@type PlayerSkillCatalog
+        local catalog = self.Entity:GetComponent("script.PlayerSkillCatalog")
+        if not isvalid(catalog) then return "Missing PlayerSkillCatalog" end
+        if not catalog:Load(self.PlayerSkillDataSetName) then return catalog.ErrorMessage end
+        catalog:ResolveEffectOffsets(monsters)
         self._T.catalog = catalog
         self._T.session = session
         self._T.loadouts = {}
+        self._T.sides = {}
+        self._T.bars = {}
+        self._T.subscribers = {}
         self:Reset()
+        return ""
     end
 
     @ExecSpace("ServerOnly")
@@ -24,6 +39,11 @@ script PlayerSkillCaster extends Component
         self._T.syncElapsed = 0
         self._T.players = {}
         self._T.pending = {}
+        for profile, bar in pairs(self._T.bars or {}) do
+            bar.state = ""
+            local userId = self._T.subscribers ~= nil and self._T.subscribers[profile] or nil
+            if userId ~= nil then self:SendBar(userId, false) end
+        end
         log("[VRF][PlayerSkill] RESET")
     end
 
@@ -62,34 +82,56 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method void SetPlayerLoadout(string profile, any slots)
-        -- Pin a four-slot loadout for one profile; nil clears any override back to fixed catalog slots.
-        if profile == "" or profile == nil then return end
-        self._T.loadouts = self._T.loadouts or {}
-        if slots == nil then
-            self._T.loadouts[profile] = nil
-            return
+    method boolean BindSide(string side, string profile, any slots)
+        -- Test rounds (and legacy diagnostics) keep the selected slots but always use Lv1.
+        return self:BindSealedSide(side, profile, slots, nil)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean BindSealedSide(string side, string profile, any slots, any levels)
+        -- Bind the frozen levels to private copies so neither side changes the shared catalog.
+        local session, catalog = self._T.session, self._T.catalog
+        if not isvalid(session) or not isvalid(catalog) or not profile or profile == "" then return false end
+        if side ~= "PLAYER" and side ~= "ENEMY" then return false end
+        if session.Phase ~= "WAITING" and session.Phase ~= "DEPLOYMENT" then
+            log("[VRF][PlayerSkill] LOADOUT_LOCKED profile=" .. profile .. " phase=" .. session.Phase)
+            return false
         end
-        local limit = isvalid(self._T.catalog) and self._T.catalog.MaxSlot or 4
-        local normalized = {}
-        for slot = 1, limit do
-            local id = slots[slot]
-            normalized[slot] = type(id) == "string" and id or ""
+        if self._T.sides[profile] ~= nil then return false end
+        for _, bound in pairs(self._T.sides) do
+            if bound == side then return false end
         end
-        self._T.loadouts[profile] = normalized
+        local boundSkills, rules = {}, _PlayerEconomyRules
+        for slot = 1, catalog.MaxSlot do
+            local base = nil
+            if slots == nil then base = catalog:GetSkillBySlot(slot)
+            elseif type(slots[slot]) == "string" and slots[slot] ~= "" then base = catalog:GetSkill(slots[slot]) end
+            if base ~= nil then
+                local level = (levels ~= nil and levels[base.SkillId]) or rules.MinSkillLevel
+                if not rules:IsValidSkillLevel(level) then return false end
+                local skill = {}
+                for key, value in pairs(base) do skill[key] = value end
+                skill.Level = level
+                skill.Damage = rules:SkillDamage(base, level)
+                boundSkills[slot] = skill
+            end
+        end
+        self._T.loadouts[profile] = boundSkills
+        self._T.sides[profile] = side
+        local bar = self:EncodeBarForProfile(profile)
+        bar.state = ""
+        self._T.bars = self._T.bars or {}
+        self._T.bars[profile] = bar
+        log("[VRF][PlayerSkill] LOADOUT side=" .. side .. " profile=" .. profile .. " empty=" .. tostring(bar.definition == ""))
+        return true
     end
 
     method any ResolveSkill(string profile, integer slot)
-        -- Resolve a slot via the player's confirmed loadout when present, or fixed catalog slots otherwise.
+        -- Resolve only the frozen slot for this profile, never an unbound default.
         local catalog = self._T.catalog
         if not isvalid(catalog) or type(slot) ~= "number" or slot < 1 or slot > catalog.MaxSlot or slot % 1 ~= 0 then return nil end
-        local loadout = self._T.loadouts and self._T.loadouts[profile] or nil
-        if loadout ~= nil then
-            local skillId = loadout[slot] or ""
-            if skillId == "" then return nil end
-            return catalog:GetSkill(skillId)
-        end
-        return catalog:GetSkillBySlot(slot)
+        local slots = self._T.loadouts[profile]
+        return slots ~= nil and slots[slot] or nil
     end
 
     method any GetStatus(string profile, integer slot)
@@ -115,17 +157,11 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method table EncodeBarForProfile(any profile)
-        -- Project either a player's loadout or legacy catalog slots into static HUD facts.
+    method table EncodeBarForProfile(string profile)
+        -- Serialize static slot facts separately from changing cooldowns.
         local catalog, rows = self._T.catalog, {}
-        if not isvalid(catalog) then return _SkillWireCodec:EncodeBar(rows) end
         for slot = 1, catalog.MaxSlot do
-            local skill
-            if profile ~= nil then
-                skill = self:ResolveSkill(profile, slot)
-            else
-                skill = catalog:GetSkillBySlot(slot)
-            end
+            local skill = self:ResolveSkill(profile, slot)
             if skill ~= nil then
                 local primary, secondary = 0, 0
                 if skill.ControlType == "STUN" then
@@ -137,26 +173,141 @@ script PlayerSkillCaster extends Component
                 end
                 table.insert(rows, { slot = slot, name = skill.DisplayName, icon = skill.IconRUID, maxUses = skill.UsesPerMatch,
                     castable = self:IsCastable(skill), aims = skill.TargetType == "POINT", radius = skill.Radius,
-                    detail = { damage = skill.Damage, cooldown = skill.CooldownSeconds,
+                    detail = { level = skill.Level, damage = skill.Damage, cooldown = skill.CooldownSeconds,
                         controlType = skill.ControlType, primary = primary, secondary = secondary } })
             end
         end
         local bar = _SkillWireCodec:EncodeBar(rows)
-        log("[VRF][PlayerSkill] BAR slots=" .. tostring(#rows) .. (profile ~= nil and (" profile=" .. profile) or ""))
+        log("[VRF][PlayerSkill] BAR slots=" .. tostring(#rows) .. " profile=" .. profile)
         return bar
     end
 
-    @ExecSpace("ServerOnly")
-    method table BuildSkillBar()
-        -- Project the legacy catalog slots into static HUD facts for modes without per-player loadouts.
-        return self:EncodeBarForProfile(nil)
+    @ExecSpace("ClientOnly")
+    method any InputSnapshot(string side)
+        -- Return a participant's bar with its request identity and local field projection.
+        if not isvalid(self.Entity) or (side ~= "PLAYER" and side ~= "ENEMY") then return nil end
+        local key = self:SkillRequestKey()
+        if key == "" then return nil end
+        local bar = self._T.privateBar
+        if bar == nil or bar.key ~= key or bar.side ~= side then
+            local now = _UtilLogic.ElapsedSeconds
+            if self._T.requestedKey ~= key or now >= (self._T.nextBarRequest or 0) then
+                self._T.requestedKey, self._T.nextBarRequest = key, now + self.BarRequestSeconds
+                self:RequestSkillBar(key)
+                bar = self._T.privateBar
+            end
+            if bar == nil or bar.key ~= key or bar.side ~= side then return nil end
+        end
+        ---@type BattleView
+        local view = self.Entity:GetComponent("script.BattleView")
+        local sign = isvalid(view) and view:GetViewerSign() or 1
+        return { definition = bar.definition, details = bar.details, state = bar.state,
+            caster = self, matchKey = key, toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end }
     end
 
     @ExecSpace("ServerOnly")
-    method table BuildSkillBarForProfile(string profile)
-        -- Project one participant's resolved skill loadout into static HUD facts matching keys 1..4.
-        if profile == "" or profile == nil then return _SkillWireCodec:EncodeBar({}) end
-        return self:EncodeBarForProfile(profile)
+    method any Snapshot(string side)
+        -- Server diagnostics only: never place either bar in shared replicated properties.
+        for profile, bound in pairs(self._T.sides or {}) do
+            if bound == side then
+                local bar = self._T.bars[profile]
+                return { definition = bar.definition, details = bar.details, state = bar.state }
+            end
+        end
+        if side == "PLAYER" or side == "ENEMY" then return { definition = "", details = "", state = "" } end
+        return nil
+    end
+
+    @ExecSpace("Server")
+    method void RequestSkillBar(string matchKey)
+        -- Rejoin and initial requests identify the round, never the requested side.
+        if matchKey ~= "" and matchKey == self:SkillRequestKey() then self:SendBar(senderUserId, true) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void SendBar(string userId, boolean subscribe)
+        -- Authenticate the recipient again on every reply and push.
+        local session = self._T.session
+        if not isvalid(session) then return end
+        local participant = session:SkillSideForUser(userId)
+        if participant == nil or self._T.sides[participant.profile] ~= participant.side then return end
+        local bar = self._T.bars[participant.profile]
+        if bar == nil then return end
+        if subscribe then
+            self._T.subscribers = self._T.subscribers or {}
+            self._T.subscribers[participant.profile] = userId
+        end
+        self:ReceiveSkillBar(self:SkillRequestKey(), participant.side, bar.definition, bar.details, bar.state, userId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveSkillBar(string key, string side, string definition, string details, string state)
+        -- A stale round's packet must not recreate the previous skill bar.
+        if key == "" or key ~= self:SkillRequestKey() then return end
+        self._T.privateBar = { key = key, side = side, definition = definition, details = details, state = state }
+    end
+
+    method string SkillRequestKey()
+        -- A retired map has no request identity; never dereference a destroyed session.
+        if not isvalid(self.Entity) then return "" end
+        ---@type BattleSession
+        local session = self.Entity:GetComponent("script.BattleSession")
+        if not isvalid(session) then return "" end
+        if session.MatchKey ~= "" then return session.MatchKey end
+        return "test:" .. tostring(session.SessionGeneration)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean AcceptsGeneration(integer generation)
+        -- A formal match has a dedicated map. Only GM rooms reuse it for new rounds.
+        local session = self._T.session
+        return isvalid(session) and (session.MatchKey ~= "" or generation == session.SessionGeneration)
+    end
+
+    @ExecSpace("Server")
+    method void RequestCastPlayerSkill(integer slot, integer generation)
+        -- A hotkey or button press from the sender; ignore input transmitted for a retired test round.
+        if not self:AcceptsGeneration(generation) then return end
+        local result = self:TryCastSkillForUser(senderUserId, slot, nil)
+        if result ~= nil and result.accepted == false then
+            self:ReceiveCastReply(self:SkillRequestKey(), 0, false, result.reason, senderUserId)
+        end
+    end
+
+    @ExecSpace("Server")
+    method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial, integer generation)
+        -- Confirm the sender's aim in field coordinates only for the round the client was aiming in.
+        if not self:AcceptsGeneration(generation) then return end
+        local result = self:TryCastSkillForUser(senderUserId, slot, { x = x, y = y })
+        self:ReceiveCastReply(self:SkillRequestKey(), serial, result.accepted, result.reason, senderUserId)
+    end
+
+    @ExecSpace("Client")
+    method void ReceiveCastReply(string matchKey, integer serial, boolean accepted, string reason)
+        -- Deliver the result with its originating session so the client never applies a previous room's reply.
+        _PlayerSkillInput:OnCastReply(self, matchKey, serial, accepted, reason)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table TryCastSkillForUser(string userId, integer slot, any point)
+        -- Authorize the sender against its frozen side before spending a use.
+        local session = self._T.session
+        if not isvalid(session) then return self:Reject("NO_SKILLS", tostring(userId), slot) end
+        local participant = session:SkillSideForUser(userId)
+        if participant == nil or self._T.sides[participant.profile] ~= participant.side then
+            return self:Reject("NOT_PARTICIPANT", "user:" .. tostring(userId), slot)
+        end
+        if not session:IsBattleActive() then return self:Reject("NOT_BATTLE", participant.profile, slot) end
+        return self:CastForParticipant(participant, slot, point)
+    end
+
+    method string CheckSkillPoint(number x, number y)
+        -- Client preview and server validation share the same arena and walkability rule.
+        if not isvalid(self._T.tileMap) then
+            local tiles = self.Entity:GetChildByName("RectTileMap", true)
+            if isvalid(tiles) then self._T.tileMap = tiles:GetComponent("RectTileMapComponent") end
+        end
+        return _FormationMapLayout:CheckPlacement(x, y, {}, "ARENA", self._T.tileMap).reason
     end
 
     @ExecSpace("ServerOnly")
@@ -198,7 +349,9 @@ script PlayerSkillCaster extends Component
         local snapshot = self:CaptureSlotState(profile)
         local text = _SkillWireCodec:EncodeState(snapshot)
         player.published = snapshot
-        self._T.session:PublishSkillState(profile, text)
+        self._T.bars[profile].state = text
+        local userId = self._T.subscribers ~= nil and self._T.subscribers[profile] or nil
+        if userId ~= nil then self:SendBar(userId, false) end
         log("[VRF][PlayerSkill] PUBLISH profile=" .. profile .. " state=" .. (string.gsub(text, "\n", ";")))
     end
 
@@ -248,7 +401,7 @@ script PlayerSkillCaster extends Component
         if skill.TargetType == "POINT" and point == nil then return self:Reject("NEEDS_POINT", profile, slot) end
         if skill.TargetType ~= "POINT" and point ~= nil then return self:Reject("NOT_POINT_SKILL", profile, slot) end
         -- Anywhere the field allows, empty ground included; nothing about where the caster or the units stand.
-        if point ~= nil and session:CheckSkillPoint(point.x, point.y) ~= "" then return self:Reject("BAD_POINT", profile, slot) end
+        if point ~= nil and self:CheckSkillPoint(point.x, point.y) ~= "" then return self:Reject("BAD_POINT", profile, slot) end
         local player = self:EnsurePlayerState(profile)
         local state = self:EnsureSkillState(player, skill)
         if state.usesLeft <= 0 then return self:Reject("NO_USES", profile, slot) end
@@ -355,6 +508,24 @@ script PlayerSkillCaster extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean ApplySkillControl(Entity target, BattleUnit unit, table skill, any centre)
+        -- A skill's control lands after its damage, on a unit that damage left alive. Hits earlier in the batch, a monster's blow of this very step among them, have already landed.
+        ---@type BattleUnitMotion
+        local motion = target:GetComponent("script.BattleUnitMotion")
+        if skill.ControlType == "SLOW" then
+            if isvalid(motion) then motion:ApplySlow(skill.SlowRatio, skill.SlowSeconds) end
+        elseif skill.ControlType == "STUN" then
+            unit:ApplyStun(skill.StunSeconds)
+        elseif skill.ControlType == "KNOCKBACK" and centre ~= nil then
+            -- Out from the skill's own centre, never from where the caster's avatar stands; obstacles, the field's edge and attack poise as for a monster's blow.
+            if isvalid(motion) and motion:KnockbackFromPoint(centre.x, centre.y, skill.KnockbackDistance) then
+                return true
+            end
+        end
+        return false
+    end
+
+    @ExecSpace("ServerOnly")
     method void Strike(table pendingCast)
         -- Judge on the field as it is now: the opposing side's living units each take the skill's fixed damage.
         local session = self._T.session
@@ -362,10 +533,13 @@ script PlayerSkillCaster extends Component
         local hit = 0
         local skill = pendingCast.skill
         local point = pendingCast.point
+        local afterHit = nil
+        if skill.ControlType ~= "NONE" then
+            afterHit = function(entity, unit) return self:ApplySkillControl(entity, unit, skill, point) end
+        end
         for _, target in ipairs(session:GetLivingUnits(enemyFaction)) do
             if point == nil or self:IsInsideCircle(target, point, skill.Radius) then
-                -- A point skill's hit effect belongs to the centre, so no target carries one; the centre goes with the hit for a push out from it.
-                session:QueueSkillHit(target, skill, point == nil, point)
+                session:QueueSkillHit(target, skill, point == nil, afterHit)
                 hit = hit + 1
             end
         end

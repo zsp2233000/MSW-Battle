@@ -1130,6 +1130,89 @@
           ],
           "@version": 1
         }
+      },
+      {
+        "id": "5a7407b6-d42f-4eb7-8e45-fe2493170e73",
+        "path": "/maps/gushan/SkillUpgradeNpc",
+        "componentNames": "MOD.Core.TransformComponent,MOD.Core.SpriteRendererComponent,MOD.Core.InteractionComponent,MOD.Core.NameTagComponent",
+        "jsonString": {
+          "name": "SkillUpgradeNpc",
+          "path": "/maps/gushan/SkillUpgradeNpc",
+          "nameEditable": true,
+          "enable": true,
+          "visible": true,
+          "localize": false,
+          "displayOrder": 14,
+          "pathConstraints": "///",
+          "revision": 1,
+          "modelId": "skillupgradenpc",
+          "@components": [
+            {
+              "@type": "MOD.Core.TransformComponent",
+              "Position": {
+                "x": -6.2,
+                "y": -0.41,
+                "z": 0.0
+              },
+              "QuaternionRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0,
+                "w": 1.0
+              },
+              "Scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+              },
+              "Enable": true
+            },
+            {
+              "@type": "MOD.Core.SpriteRendererComponent",
+              "SpriteRUID": "97a13088ff2144968ead0620ef6863f9",
+              "Color": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              },
+              "DrawMode": 0,
+              "FlipX": true,
+              "FlipY": false,
+              "PlayRate": 1.0,
+              "OrderInLayer": 2,
+              "StartFrameIndex": 0,
+              "EndFrameIndex": 2147483647,
+              "Enable": true,
+              "SortingLayer": "MapLayer0"
+            },
+            {
+              "@type": "MOD.Core.InteractionComponent",
+              "Enable": true,
+              "BoxSize": {
+                "$type": "MOD.Core.MODVector2, MOD.Core",
+                "x": 1.4,
+                "y": 1.65
+              },
+              "ActionName": "技能強化",
+              "ShowActionInfo": true,
+              "IsLegacy": false
+            },
+            {
+              "Enable": true,
+              "Name": "技能強化",
+              "@type": "MOD.Core.NameTagComponent"
+            }
+          ],
+          "@version": 1,
+          "origin": {
+            "type": "Model",
+            "entry_id": "skillupgradenpc",
+            "sub_entity_id": null,
+            "root_entity_id": "5a7407b6-d42f-4eb7-8e45-fe2493170e73",
+            "replaced_model_id": null
+          }
+        }
       }
     ]
   }

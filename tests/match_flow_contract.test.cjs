@@ -15,8 +15,22 @@ test('#52 queue starts only in the lobby, including authenticated server request
 });
 
 test('#52 cancellation closes the handoff only after native confirmation', () => {
-  const cancel = method(read('Matchmaking/MatchFlow'), 'CancelForUser');
-  assert.ok(cancel.indexOf('if not cancelled then') < cancel.indexOf('_FormationHandoff:Close'),
+  const flow = read('Matchmaking/MatchFlow');
+  assert.match(method(flow, 'CancelForUser'), /self:WithdrawQueue/);
+  assert.match(method(flow, 'WithdrawQueue'), /self:ResolveWithdrawal/);
+  assert.doesNotMatch(flow, /_MatchRuntime:Current\(|method \w+ UseRuntime\(/, 'callers do not navigate to the runtime adapter');
+  const runtime = read('Matchmaking/MatchRuntime');
+  assert.match(method(runtime, 'RoomKey'), /adapter:RoomKey\(\)[^]*return _RoomService\.RoomKey/);
+  const probeFiles = ['formation_handoff_runtime_probe', 'formation_handoff_failure_runtime_probe',
+    'formation_handoff_lifecycle_runtime_probe', 'match_cancel_disconnect_runtime_probe', 'match_flow_phase_runtime_probe'];
+  for (const file of probeFiles) {
+    assert.doesNotMatch(fs.readFileSync(`tests/${file}.lua`, 'utf8'),
+      /:(?:BeginSave|Seal|Commit|Admit|WithdrawAdmission|BeginReturn|Restore|Close|MarkWarp)\(/,
+      `${file} must use the same handoff intents as MatchFlow`);
+  }
+  const cancel = method(flow, 'ResolveWithdrawal');
+  assert.match(cancel, /self:CancelMatching[^]*if outcome ~= true then return "CANCEL_FAILED" end[^]*if paired[^]*_FormationHandoff:CancelEntry/);
+  assert.ok(cancel.indexOf('if outcome ~= true then') < cancel.indexOf('_FormationHandoff:CancelEntry'),
     'failed native cancellation must not persist a terminal ticket or release editing');
 });
 

@@ -117,7 +117,7 @@ local ok, failure = pcall(function()
         assert(await(function() return read end) and (previous == "" or previous == "A"), "the real profile must be unaligned or A")
         if previous == "" then
             local written
-            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == 0 end)
+            _FormationStorage:Write(REAL, _FactionWar.FactionKey, "", "A", function(code) written = code == "OK" end)
             assert(await(function() return written end), "faction stored")
         end
         saveBoard(layout())
@@ -235,7 +235,7 @@ local ok, failure = pcall(function()
     elseif STEP == "CLOSE" then
         click("Overlay/Window/Close")
         assert(not _FactionWarMapSession:View().open and not ui:Ui("Overlay").Enable and not ui:Ui("Confirm").Enable, "the map is closed")
-        assert(noticeShown() == nil and not ui:BlocksInteraction(), "the line is gone and the NPCs answer again")
+        assert(noticeShown() == nil and _OverlayCoordinator:AllowsWorldInput(_UserService.LocalPlayer), "the line is gone and the NPCs answer again")
         log("[VRF][TargetInvalidate] CLOSE PASS")
     else
         error("unknown STEP: " .. STEP)

@@ -16,7 +16,7 @@ script GMPanelService extends Logic
         end
         _GMCommandService:Execute(requesterProfile, {
             kind = kind, profile = profile, expected = expected, expectedExists = payload.exists,
-            action = payload.action, rows = payload.rows, raw = payload.raw, recordId = payload.recordId
+            action = payload.action, mesos = payload.mesos, rows = payload.rows, raw = payload.raw, recordId = payload.recordId
         }, function(response)
             self:Receive(requestId, kind, response, replyUserId)
         end)
@@ -25,18 +25,15 @@ script GMPanelService extends Logic
     @ExecSpace("ServerOnly")
     method string WarpSelf(string userId, any destination)
         -- Only the RPC sender can travel. The profile selected in the save editor is irrelevant.
-        local check = _TestBattleService:ValidateEnter(userId)
-        if check.status == "NOT_GM" then return "FORBIDDEN" end
-        if not check.ok then
-            log("[VRF][GM] warp blocked reason=" .. check.status)
-            return "WARP_BUSY"
-        end
-        if type(destination) ~= "string" or not _FactionWar:IsTown(destination) then return "WARP_INVALID" end
-        if not _TestBattleService:BeginStandbyTravel(userId) then return "WARP_BUSY" end
-        local ok, result = pcall(function() return _FactionWar:VisitTown(check.player, userId, destination) end)
-        _TestBattleService:EndStandbyTravel(userId)
-        local status = ok and result or "WARP_FAILED"
-        log("[VRF][GM] warp town=" .. destination .. " status=" .. status)
+        local result = _StandbyGuard:RunGM(userId, _StandbyGuard.GMWarpAction, function(lease)
+            if type(destination) ~= "string" or not _FactionWar:IsTown(destination) then return "WARP_INVALID" end
+            return _FactionWar:VisitTown(lease.player, userId, destination)
+        end)
+        if result.blocked == _StandbyGuard.NotGMBlock then return "FORBIDDEN" end
+        if result.blocked == _StandbyGuard.UnavailableBlock then return "WARP_FAILED" end
+        if result.blocked then return "WARP_BUSY" end
+        local status = result.outcome
+        log("[VRF][GM] warp town=" .. tostring(destination) .. " status=" .. status)
         return status
     end
 

@@ -1,0 +1,138 @@
+@Logic
+script GMOperationLog extends Logic
+
+    property string StorageKey = "GMAuditV1"
+
+    @ExecSpace("ServerOnly")
+    method void Begin(string profile, any complete)
+        -- Reconcile a timed-out cursor before acquiring the next audit guard.
+        local lockName = _FormationStorage:LockName(profile, self.StorageKey)
+        local audit = self._T.uncertainAudit and self._T.uncertainAudit[lockName] or nil
+        if audit ~= nil then
+            local currentRecord = _FormationStorage:ReadNow(_FormationStorage:GlobalOwner(self.StorageKey), profile)
+            local code, current = currentRecord.status, currentRecord.bytes
+            if code == "OK" and current == audit.cursor then
+                _FormationStorage:EndExclusive(audit.guard)
+                self._T.uncertainAudit[lockName] = nil
+            end
+        end
+        _FormationStorage:BeginExclusive(profile, self.StorageKey, complete)
+    end
+
+    @ExecSpace("ServerOnly")
+    method integer AuditSlot(string id)
+        -- Only accept canonical ring IDs before constructing a storage key.
+        local slot = tonumber(string.match(id, "^([1-9]%d?):[%x%-]+$"))
+        if slot == nil or slot > 20 then return nil end
+        return slot
+    end
+
+    @ExecSpace("ServerOnly")
+    method table DecodeAudit(string raw, string profile, integer slot)
+        -- Treat damaged or mismatched metadata as unreadable.
+        if raw == nil then return nil end
+        local ok, record = pcall(function() return _HttpService:JSONDecode(raw) end)
+        if not ok or type(record) ~= "table" or type(record.id) ~= "string" or self:AuditSlot(record.id) ~= slot
+            or record.target ~= profile or type(record.key) ~= "string" or type(record.gm) ~= "string"
+            or type(record.timeMs) ~= "number" or type(record.outcome) ~= "string" or type(record.beforeExists) ~= "boolean" then return nil end
+        return record
+    end
+
+    @ExecSpace("ServerOnly")
+    method void ListAudit(string profile, any complete)
+        -- Fetch metadata in one batch, using the cursor to preserve ring order across wraparound.
+        local owner = _FormationStorage:GlobalOwner(self.StorageKey)
+        local cursorRecord = _FormationStorage:ReadNow(owner, profile)
+        local code, cursor = cursorRecord.status, cursorRecord.bytes
+        if code == "MISSING" then complete("OK", {}) return end
+        if code ~= "OK" then complete(code, nil) return end
+        local newest = self:AuditSlot(cursor)
+        if newest == nil then complete("INVALID", nil) return end
+        local keys, records = {}, {}
+        for offset = 0, 19 do
+            table.insert(keys, profile .. "_" .. tostring((newest - 1 - offset) % 20 + 1))
+        end
+        local batch = _FormationStorage:ReadBatch(owner, keys)
+        if batch.status ~= "OK" then complete(batch.status, nil) return end
+        local metadata = batch.values
+        local currentRecord = _FormationStorage:ReadNow(owner, profile)
+        local checkCode, current = currentRecord.status, currentRecord.bytes
+        if checkCode ~= "OK" then complete(checkCode, nil) return end
+        if current ~= cursor then complete("CONFLICT", nil) return end
+        for index, key in ipairs(keys) do
+            if metadata[key] ~= nil then
+                local record = self:DecodeAudit(metadata[key], profile, (newest - index) % 20 + 1)
+                if record == nil or (index == 1 and record.id ~= cursor) then complete("INVALID", nil) return end
+                table.insert(records, record)
+            elseif index == 1 then
+                complete("INVALID", nil)
+                return
+            end
+        end
+        complete("OK", records)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string ReadAuditBefore(table guard, string recordId, table snapshot)
+        -- The caller holds the target's audit and save guards during restore.
+        local slot = self:AuditSlot(recordId)
+        if slot == nil then return "MISSING" end
+        local owner = _FormationStorage:GlobalOwner(self.StorageKey)
+        local key = guard.profile .. "_" .. tostring(slot)
+        local rawRecord = _FormationStorage:ReadNow(owner, key)
+        local code, raw = rawRecord.status, rawRecord.bytes
+        if code ~= "OK" then return code end
+        local record = self:DecodeAudit(raw, guard.profile, slot)
+        if record == nil or record.id ~= recordId or record.key ~= guard.key then return "MISSING" end
+        snapshot.exists = record.beforeExists
+        snapshot.raw = ""
+        if not snapshot.exists then return "OK" end
+        local beforeRecord = _FormationStorage:ReadNow(owner, key .. "_before")
+        local beforeCode, before = beforeRecord.status, beforeRecord.bytes
+        if beforeCode ~= "OK" then return beforeCode end
+        if before == nil then return "MISSING" end
+        snapshot.raw = before
+        return "OK"
+    end
+
+    @ExecSpace("ServerOnly")
+    method void AppendAudit(table guard, table record, string before, string after, any complete)
+        -- A transaction that actually timed out must keep its guard until the cursor is observed.
+        local profile = guard.profile
+        local owner = _FormationStorage:GlobalOwner(self.StorageKey)
+        local cursorRecord = _FormationStorage:ReadNow(owner, profile)
+        local code, cursor = cursorRecord.status, cursorRecord.bytes
+        local slot = 0
+        if code == "OK" and cursor ~= nil then
+            slot = self:AuditSlot(cursor)
+            if slot == nil then complete("INVALID", nil, nil, false) return end
+        elseif code ~= "OK" and code ~= "MISSING" then
+            complete(code, nil, nil, false)
+            return
+        end
+        slot = slot % 20 + 1
+        cursor = tostring(slot) .. ":" .. _UtilLogic:NewGuid()
+        local audit = profile .. "_" .. tostring(slot)
+        record.id = cursor
+        local pending = _HttpService:JSONEncode(record)
+        _FormationStorage:CommitBatch(owner, {
+            [profile] = cursor, [audit] = pending, [audit .. "_before"] = before, [audit .. "_after"] = after
+        }, function(status, uncertain)
+            if uncertain then
+                -- Keep ownership while a timed-out append can still replace this slot.
+                self._T.uncertainAudit = self._T.uncertainAudit or {}
+                self._T.uncertainAudit[guard.lockName] = { guard = guard, cursor = cursor }
+            end
+            if status ~= "OK" then complete(status, nil, nil, uncertain) return end
+            complete(status, audit, pending, false)
+        end)
+    end
+
+    @ExecSpace("ServerOnly")
+    method void CompleteAudit(string auditKey, string pending, table record, any complete)
+        -- The pending record ID fences late outcome writes after the slot is reused.
+        _FormationStorage:CompareSnapshot(_FormationStorage:GlobalOwner(self.StorageKey),
+            auditKey, pending, _HttpService:JSONEncode(record), complete)
+    end
+
+end

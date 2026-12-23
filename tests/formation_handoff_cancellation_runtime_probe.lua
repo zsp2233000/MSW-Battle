@@ -13,7 +13,7 @@ local ok, detail = pcall(function()
     assert(old ~= nil and old.handoff.data.state == 'QUEUED', 'first player queued without an opponent')
     local oldRequest = old.handoff.data.requestId
     _MatchFlow:CancelForUser(firstId)
-    assert(_MatchFlow:StateForUser(firstId) == 'IDLE' and not _MatchFlow:IsFormationLocked(firstId), 'cancel confirmed')
+    assert(_MatchFlow:StateForUser(firstId) == 'IDLE' and not _FormationHandoff:IsLockedForUser(firstId), 'cancel confirmed')
     _MatchFlow:QueueForUser(firstId)
     local newer = _MatchFlow:PlayerFlow(firstId).phase
     assert(newer ~= nil and newer.handoff.id ~= old.handoff.id and newer.handoff.data.state == 'QUEUED', 'requeued with a new attempt')
