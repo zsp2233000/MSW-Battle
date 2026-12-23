@@ -7,6 +7,11 @@ script BattleSession extends Component
     @Sync property integer EnemyAlive = 0
     @Sync property integer InitialPlayerAlive = 0
     @Sync property integer InitialEnemyAlive = 0
+    property integer CastleMaxHP = 800
+    @Sync property boolean Realtime = false
+    @Sync property integer PlayerCastleHP = 0
+    @Sync property integer EnemyCastleHP = 0
+    @Sync property integer SecondsLeft = 0
     property string LastEvent = ""
     property integer EventSerial = 0
     property string LastEventSourceName = ""
@@ -223,6 +228,10 @@ script BattleSession extends Component
     method void ResetRosterState()
         -- The single reset list for every roster replacement; serials and generation stay monotonic.
         self:ClearUnits()
+        self.Realtime = false
+        self.PlayerCastleHP, self.EnemyCastleHP = 0, 0
+        self.SecondsLeft = 0
+        self._T.timeLeft = 0
         self._T.nextDeploymentOrder = 0
         self._T.eventHistory = {}
         self._T.resultEntered = false
@@ -629,9 +638,29 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean StartRealtimeBattle()
+        if not self:ModePolicy().test or self._T.rebuilding then return false end
+        if not self:IsDeploymentOpen() and not (self.Realtime and self.Phase == "RESULT") then return false end
+        self.Phase = "RESETTING"
+        self:ResetRosterState()
+        self.SessionGeneration = self.SessionGeneration + 1
+        self.Realtime = true
+        self.PlayerCastleHP, self.EnemyCastleHP = self.CastleMaxHP, self.CastleMaxHP
+        self._T.timeLeft = 180
+        self.SecondsLeft = self._T.timeLeft
+        log("[VRF][Realtime] castles=" .. tostring(self.CastleMaxHP) .. " seconds=" .. tostring(self.SecondsLeft))
+        return self:EnterBattle()
+    end
+
+    @ExecSpace("ServerOnly")
     method boolean TryStartBattle()
         -- Keep the phase gate available to both the player RPC and Maker probes.
         if not self:CanStartBattleWithPlayerCount(self.PlayerAlive) then return false end
+        return self:EnterBattle()
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean EnterBattle()
         self.InitialPlayerAlive = self.PlayerAlive
         self.InitialEnemyAlive = self.EnemyAlive
         self.Phase = "BATTLE"
@@ -803,6 +832,12 @@ script BattleSession extends Component
         if delta < 0 then return end
         if self.Phase == "RESULT" then return end
         if self.Phase == "BATTLE" then
+            if self.Realtime then
+                -- Cap the last batch at the deadline; ignore sub-microsecond frame rounding.
+                delta = math.min(delta, self._T.timeLeft)
+                self._T.timeLeft = self._T.timeLeft - delta
+                self.SecondsLeft = math.max(0, math.ceil(self._T.timeLeft - 0.0000001))
+            end
             for _, record in ipairs(self._T.units) do
                 if isvalid(record.attack) then record.attack:Advance(delta) end
             end
@@ -812,7 +847,9 @@ script BattleSession extends Component
             self:ResolveDamageBatch()
 
             local result = ""
-            if self.PlayerAlive <= 0 and self.EnemyAlive <= 0 then
+            if self.Realtime then
+                if self.SecondsLeft == 0 then result = "DRAW" end
+            elseif self.PlayerAlive <= 0 and self.EnemyAlive <= 0 then
                 result = "DRAW"
             elseif self.EnemyAlive <= 0 then
                 result = "WIN"

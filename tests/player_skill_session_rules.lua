@@ -358,10 +358,51 @@ do
     field('gm-user')
     check(reply ~= nil and reply.reason == 'NOT_BATTLE', 'GM casts are refused during deployment')
     senderUserId = 'gm-user'
-    room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0)
-    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 0)
-    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 2)
-    room:RequestDeployment('START', '', '', 0, 0, 0)
+    local function command(action, generation, user)
+        senderUserId = user or 'gm-user'
+        room:RequestRoundAction(action, generation or battle.SessionGeneration)
+    end
+    room:RequestDeployment('START', '', '', 0, 0, 0, battle.SessionGeneration)
+    check(battle:IsDeploymentOpen() and room.DeploymentFeedback == 'EMPTY_TEAM', 'ordinary start still requires two armies')
+    local deployment = battle.SessionGeneration
+    command('REALTIME', deployment, 'other-user')
+    command('REALTIME', deployment - 1)
+    _RoomService.RoomKey = 'test-two'
+    command('REALTIME')
+    _RoomService.RoomKey = 'test-one'
+    check(battle:IsDeploymentOpen(), 'only the current owner, room and generation can select realtime')
+    command('REALTIME')
+    check(battle:IsBattleActive() and battle.Realtime and battle.PlayerAlive == 0 and battle.EnemyAlive == 0,
+        'the GM can start an empty realtime round')
+    check(battle.PlayerCastleHP == 800 and battle.EnemyCastleHP == 800 and battle.SecondsLeft == 180,
+        'two independent full castles and a three-minute clock')
+    local firstRound = battle.SessionGeneration
+    command('STOP', deployment)
+    command('REALTIME')
+    check(battle:IsBattleActive() and battle.SessionGeneration == firstRound, 'stale stop and duplicate start are ignored')
+    check(battle:BeginManualSimulation(), 'the server clock is controllable')
+    battle:AdvanceForTest(179.5)
+    check(battle:IsBattleActive() and battle.SecondsLeft == 1, 'no army wipe on an empty battlefield')
+    battle:AdvanceForTest(0.5)
+    check(battle.Phase == 'RESULT' and battle.Result == 'DRAW' and battle.SecondsLeft == 0,
+        'the round ends at exactly 180 seconds')
+    local serial = battle.EventSerial
+    field('gm-user')
+    battle:AdvanceForTest(3)
+    check(reply.reason == 'NOT_BATTLE' and battle.EventSerial == serial and battle.LastEvent == 'RESULT'
+        and battle.SecondsLeft == 0 and battle.Result == 'DRAW', 'one final result, no casts or overtime')
+    command('REPLAY')
+    check(battle:IsBattleActive() and battle.Realtime and battle.SecondsLeft == 180 and battle.SessionGeneration > firstRound,
+        'replay starts a fresh realtime clock')
+    battle:EndManualSimulation()
+    command('STOP')
+    check(battle:IsDeploymentOpen() and not battle.Realtime, 'stop returns to ordinary deployment')
+    room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0, deployment)
+    check(battle.PlayerAlive == 0, 'a delayed edit from before realtime cannot change the restored trial')
+    room:RequestDeployment('ADD', 'PLAYER', 'tank', 0, -6, 0, battle.SessionGeneration)
+    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 0, battle.SessionGeneration)
+    room:RequestDeployment('ADD', 'ENEMY', 'tank', 0, 6, 2, battle.SessionGeneration)
+    room:RequestDeployment('START', '', '', 0, 0, 0, battle.SessionGeneration)
     check(battle:IsBattleActive() and #roster == 3, 'the authorized GM started a valid test battle')
     check(battle.MatchKey == '' and not battle.RequireMatchedFormations and battle:ParticipantSide('gm-profile') == '', 'the GM is not a sealed match participant')
     check(_PlayerSkillInput:GetCastableSession() == battle, 'the owning GM sees the formal controls in battle')
@@ -408,10 +449,6 @@ do
     check(_PlayerSkillInput:GetCastableSession() == nil, 'the GM sees no skill controls after the result')
 
     -- #149: commands go through the owner RPC; the same session and production caster run every round.
-    local function command(action, generation, user)
-        senderUserId = user or 'gm-user'
-        room:RequestRoundAction(action, generation or battle.SessionGeneration)
-    end
     local function checkFresh(leftX)
         local left, right = battle:GetLivingUnits('PLAYER'), battle:GetLivingUnits('ENEMY')
         check(#left == 1 and #right == 2, 'the original teams are restored, including duplicate monsters')
@@ -455,8 +492,8 @@ do
     check(battle:IsDeploymentOpen() and _PlayerSkillInput:GetCastableSession() == nil, 'stop restores editable deployment rather than a result')
     local restoredLeft = checkFresh(-6)
     senderUserId = 'gm-user'
-    room:RequestDeployment('MOVE', 'PLAYER', '', restoredLeft:GetComponent('script.BattleUnit').DeploymentOrder, -5, 0)
-    room:RequestDeployment('START', '', '', 0, 0, 0)
+    room:RequestDeployment('MOVE', 'PLAYER', '', restoredLeft:GetComponent('script.BattleUnit').DeploymentOrder, -5, 0, battle.SessionGeneration)
+    room:RequestDeployment('START', '', '', 0, 0, 0, battle.SessionGeneration)
     check(battle:IsBattleActive(), 'the restored deployment can be edited and started')
     left, right = checkFresh(-5)
     match:steps(16)
@@ -479,6 +516,16 @@ do
     command('EDIT')
     check(battle:IsDeploymentOpen() and #settled == 0 and next(documents) == nil, 'return to configuration without formal settlement')
     checkFresh(-5)
+    command('REALTIME')
+    check(battle.PlayerAlive == 0 and battle.EnemyAlive == 0, 'a configured trial also starts realtime empty')
+    battle:SpawnConfiguredUnit('battleunit', 'reinforcement', 'PLAYER', {}, Vector3(-5, 0, 0))
+    battle:StepSimulation(1)
+    check(battle:IsBattleActive() and battle.SecondsLeft == 179, 'one empty side is not a win')
+    battle:StepSimulation(181)
+    check(battle.Result == 'DRAW' and battle.SecondsLeft == 0, 'a long frame cannot extend the clock')
+    command('EDIT')
+    checkFresh(-5)
+    check(#settled == 0 and next(documents) == nil, 'realtime preserves the trial roster without rewards or saves')
     senderUserId = nil
     _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
 end
@@ -769,9 +816,9 @@ do
         "session binds owner's personal loadout")
 
     senderUserId = "gm-user"
-    room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
-    room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
-    room:RequestDeployment("START", "", "", 0, 0, 0)
+    room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
+    room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
+    room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
 
     input, parts = skillBarClient()
     input.ClickSoundRUID = ""
@@ -842,7 +889,7 @@ do
     room:RequestRoundAction("STOP", battle.SessionGeneration)
     check(battle:LoadPlayerSkills() and rpcCaster:BindSide("PLAYER", "gm-profile", { "", "", "", "" }), "session accepts all-empty loadout")
     senderUserId = "gm-user"
-    room:RequestDeployment("START", "", "", 0, 0, 0)
+    room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
     input:OnUpdate(0)
     check(rpcCaster:Snapshot("PLAYER").definition == "" and rpcCaster:Snapshot("PLAYER").details == "",
         "all-empty loadout syncs an empty definition without fallback")
@@ -961,9 +1008,9 @@ do
 
     runRoom("room-a", _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "skill_field_damage", "skill_point_stun" }), function(room, battle, match, owner, roster)
         senderUserId = "gm-user"
-        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
-        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
-        room:RequestDeployment("START", "", "", 0, 0, 0)
+        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
+        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
+        room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
         local castPending = battle._T.skillCaster:TryCastSkillForUser("gm-user", 1)
         check(castPending.accepted and castPending.skillId == "fixture_fifth", "room-a entry loadout queues slot 1 fifth skill from SharedMemory")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 2).reason == "NO_SKILL", "room-a slot 2 is empty")
@@ -975,7 +1022,7 @@ do
         senderUserId = "gm-user"
         room:RequestRoundAction("STOP", battle.SessionGeneration)
         senderUserId = "gm-user"
-        room:RequestDeployment("START", "", "", 0, 0, 0)
+        room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
         match:steps(30)
         check(battle:GetLivingUnits("ENEMY")[1]:GetComponent("script.BattleUnit").Hp == 400, "pending personal-loadout cast from before STOP never lands in new round")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 1).skillId == "fixture_fifth", "same-room STOP+START retains entry loadout")
@@ -986,9 +1033,9 @@ do
 
     runRoom("room-b", _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "skill_field_damage", "", "" }), function(room, battle)
         senderUserId = "gm-user"
-        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0)
-        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0)
-        room:RequestDeployment("START", "", "", 0, 0, 0)
+        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
+        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
+        room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 1).reason == "NEEDS_POINT", "re-entry room-b loads updated point skill in slot 1")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 2).skillId == "skill_field_damage", "re-entry room-b loads updated field skill in slot 2")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 3).reason == "NO_SKILL" and battle._T.skillCaster:TryCastSkillForUser("gm-user", 4).reason == "NO_SKILL",

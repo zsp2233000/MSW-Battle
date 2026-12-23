@@ -6,6 +6,7 @@ script TestBattleUI extends Logic
     property TextGUIRendererComponent statusText = "1c03c607-ac59-4473-886f-f8cdea2933ab"
     property Entity deployment = "8945f6eb-301a-41b5-9a5e-f6dc3ec4c36a"
     property Entity cursorPreview = "fc831eb4-3372-4fbe-99ce-71a585616dcd"
+    property Entity realtimeHud = "a6e95860-9e24-4961-9995-f630835b4b10"
     property ButtonComponent stopButton = "dbc1edfa-c7e4-4996-9361-4695a9d60ced"
     property ButtonComponent replayButton = "62b25493-5c81-42e6-bbb8-8083443a1c83"
     property ButtonComponent editButton = "8a445b16-5c98-4540-8d09-9b6607e67bc6"
@@ -49,7 +50,13 @@ script TestBattleUI extends Logic
             Right = function() self:SelectSide("ENEMY") end,
             Start = function()
                 local room = self:EditableRoom()
-                if isvalid(room) then room:RequestDeployment("START", "", "", 0, 0, 0) end
+                if isvalid(room) then room:RequestDeployment("START", "", "", 0, 0, 0, self:CurrentBattle().SessionGeneration) end
+            end,
+            Realtime = function()
+                local room = self:EditableRoom()
+                if not isvalid(room) then return end
+                local battle = room.Entity:GetComponent("script.BattleSession")
+                room:RequestRoundAction("REALTIME", battle.SessionGeneration)
             end
         }
         for key, action in pairs(controls) do
@@ -98,6 +105,29 @@ script TestBattleUI extends Logic
             local enabled = (action == "STOP" and inBattle) or (action ~= "STOP" and hasResult)
             if isvalid(binding.entity) and binding.entity.Enable ~= enabled then binding.entity:SetEnable(enabled) end
         end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderCastle(Entity castle, number x, string side, integer hp)
+        -- Project the building center through the active camera, including viewport resizing.
+        local screen = _UILogic:WorldToScreenPosition(Vector2(x, 0.5))
+        castle.UITransformComponent.anchoredPosition = _UILogic:ScreenToUIPosition(screen)
+        _BattleUIController:SetText(castle:GetChildByName("Health"), side .. "主堡  " .. tostring(hp) .. " HP")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderRealtime(any battle)
+        if not isvalid(self.realtimeHud) then return end
+        local show = isvalid(battle) and battle.Realtime and not self._T.leaving
+            and (battle:IsBattleActive() or (battle.Phase == "RESULT" and _BattleUIController.OwnResult == ""))
+        if self.realtimeHud.Enable ~= show then
+            self.realtimeHud:SetEnable(show)
+            log("[VRF][TestBattleUI] realtime=" .. tostring(show))
+        end
+        if not show then return end
+        self:RenderCastle(self.realtimeHud:GetChildByName("PlayerCastle"), -6.5, "玩家", battle.PlayerCastleHP)
+        self:RenderCastle(self.realtimeHud:GetChildByName("EnemyCastle"), 7.5, "電腦", battle.EnemyCastleHP)
+        _BattleUIController:SetText(self.realtimeHud:GetChildByName("Clock"), "即時出兵  ·  " .. tostring(battle.SecondsLeft) .. " 秒")
     end
 
     @ExecSpace("ClientOnly")
@@ -284,7 +314,7 @@ script TestBattleUI extends Logic
         if not isvalid(room) or self._T.optionsById == nil then return end
         local unit = self._T.selectedUnit
         if unit ~= nil then
-            room:RequestDeployment("MOVE", unit.faction, "", unit.order, x, y)
+            room:RequestDeployment("MOVE", unit.faction, "", unit.order, x, y, self:CurrentBattle().SessionGeneration)
             return
         end
         local placing = self._T.monsterId ~= ""
@@ -292,7 +322,7 @@ script TestBattleUI extends Logic
         if picked ~= nil then
             self:SetSelectedUnit(picked)
         elseif placing then
-            room:RequestDeployment("ADD", self._T.faction, self._T.monsterId, 0, x, y)
+            room:RequestDeployment("ADD", self._T.faction, self._T.monsterId, 0, x, y, self:CurrentBattle().SessionGeneration)
         end
     end
 
@@ -346,7 +376,7 @@ script TestBattleUI extends Logic
             return
         end
         local unit = self:UnitAt(room, x, y)
-        if unit ~= nil then room:RequestDeployment("REMOVE", unit.faction, "", unit.order, 0, 0) end
+        if unit ~= nil then room:RequestDeployment("REMOVE", unit.faction, "", unit.order, 0, 0, self:CurrentBattle().SessionGeneration) end
     end
 
     @ExecSpace("ClientOnly")
@@ -394,6 +424,7 @@ script TestBattleUI extends Logic
         local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
         local authorized = isvalid(room) and battle:ViewerSide(_UserService.LocalPlayer) ~= ""
         self:RenderDeployment(self:EditableRoom())
+        self:RenderRealtime(authorized and battle or nil)
         if not authorized then
             self._T.leaving = false
             self._T.lastState = ""
@@ -440,8 +471,9 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
-        -- Disconnect bound controls and hide both panels on session shutdown.
+        -- Disconnect bound controls and hide all panels on session shutdown.
         self:RenderDeployment(nil)
+        self:RenderRealtime(nil)
         for _, buttons in ipairs({ self._T.deployButtons or {}, self.roundBindings or {} }) do
             for _, binding in pairs(buttons) do
                 if isvalid(binding.entity) then binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback) end

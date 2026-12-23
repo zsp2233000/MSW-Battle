@@ -745,7 +745,7 @@ do
         return true
     end
     local function start(user)
-        h.rpcAs(user, function() room:RequestDeployment("START", "", "", 0, 0, 0) end)
+        h.rpcAs(user, function() room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration) end)
     end
 
     h.users[other].CurrentMap = room.Entity
@@ -762,7 +762,7 @@ do
     start(owner)
     assertEqual(battle.Phase, "BATTLE", "owner can start with two valid teams")
     assertEqual(room.DeploymentFeedback, "STARTED", "started reply")
-    h.rpcAs(owner, function() room:RequestDeployment("REMOVE", "PLAYER", "", 1, 0, 0) end)
+    h.rpcAs(owner, function() room:RequestDeployment("REMOVE", "PLAYER", "", 1, 0, 0, battle.SessionGeneration) end)
     assertEqual(room.DeploymentFeedback, "STARTED", "an in-combat edit is ignored")
 end
 
