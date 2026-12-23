@@ -46,6 +46,13 @@ script TestBattleUI extends Logic
         self._T.clickHandler = self.leaveButton.Entity:ConnectEvent(ButtonClickEvent, function()
             self:RequestLeave()
         end)
+        for index = 1, 3 do
+            local key = "Hand" .. tostring(index)
+            local card = self.realtimeHud:GetChildByName(key)
+            self._T.deployButtons[key] = { entity = card, callback = card:ConnectEvent(ButtonClickEvent, function()
+                if card.EnabledInHierarchy then self:SelectSummon(index, card) end
+            end) }
+        end
         local controls = {
             Left = function() self:SelectSide("PLAYER") end,
             Right = function() self:SelectSide("ENEMY") end,
@@ -180,6 +187,40 @@ script TestBattleUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void CancelSummon()
+        local aim = self._T.summon
+        if aim ~= nil and isvalid(aim.card) then aim.card.SpriteGUIRendererComponent.Color = aim.color end
+        self._T.summon = nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SelectSummon(integer index, Entity card)
+        local previous = self._T.summon
+        self:CancelSummon()
+        local battle = self:CurrentBattle()
+        if not isvalid(battle) or not battle.Realtime or not battle:IsBattleActive() or self._T.leaving
+            or battle:SkillSideForPlayer(_UserService.LocalPlayer) ~= "PLAYER" or self._T.hand ~= battle.PlayerHand then return end
+        if previous ~= nil and previous.card == card then return end
+        local option = self._T.handOptions[index]
+        if option == nil then return end
+        _PlayerSkillInput:CancelAiming()
+        self._T.summon = { battle = battle, generation = battle.SessionGeneration, sequence = battle.SummonSequence,
+            id = option.id, cost = option.cost, card = card, color = card.SpriteGUIRendererComponent.Color }
+        card.SpriteGUIRendererComponent.Color = Color(0.12, 0.52, 0.39, 1)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean HasSummon(any battle)
+        local aim = self._T.summon
+        if aim == nil then return false end
+        if isvalid(battle) and battle == aim.battle and battle.Realtime and battle:IsBattleActive()
+            and not self._T.leaving and battle.SessionGeneration == aim.generation and battle.SummonSequence == aim.sequence
+            and battle.PlayerHand == self._T.hand then return true end
+        self:CancelSummon()
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
     method void RenderRealtime(any battle)
         if not isvalid(self.realtimeHud) then return end
         local show = isvalid(battle) and battle.Realtime and not self._T.leaving
@@ -189,10 +230,22 @@ script TestBattleUI extends Logic
             log("[VRF][TestBattleUI] realtime=" .. tostring(show))
         end
         if not show then
+            self:CancelSummon()
             self._T.hand = nil
             return
         end
-        _BattleUIController:SetText(self.realtimeHud:GetChildByName("Leaves"), "楓葉  " .. tostring(battle.PlayerLeaves) .. " / 10")
+        local leaves = "楓葉  " .. tostring(battle.PlayerLeaves) .. " / 10"
+        if self:HasSummon(battle) then
+            local aim = self._T.summon
+            if battle.PlayerLeaves < aim.cost then
+                leaves = leaves .. "   ·   楓葉不足"
+            elseif aim.blocked then
+                leaves = leaves .. "  ·  請改選左側地面"
+            else
+                leaves = leaves .. "  ·  點左側，Esc 取消"
+            end
+        end
+        _BattleUIController:SetText(self.realtimeHud:GetChildByName("Leaves"), leaves)
         if self._T.hand ~= battle.PlayerHand then
             self:RenderHand(battle)
         end
@@ -209,11 +262,13 @@ script TestBattleUI extends Logic
         for _, option in ipairs(_HttpService:JSONDecode(catalog)) do
             options[option.id] = option
         end
+        self._T.handOptions = {}
         local ids = {}
         for id in string.gmatch(battle.PlayerHand, "[^,]+") do table.insert(ids, id) end
         for index = 1, 3 do
             local card = self.realtimeHud:GetChildByName("Hand" .. tostring(index))
             local option = options[ids[index]]
+            self._T.handOptions[index] = option
             card:SetEnable(option ~= nil)
             if option ~= nil then
                 _BattleUIController:SetText(card:GetChildByName("Label"), option.label)
@@ -435,6 +490,16 @@ script TestBattleUI extends Logic
         -- While moving, the next click is the destination. Otherwise a direct body click picks up a deployed monster.
         if self._T.deck ~= nil then return end
         local battle = self:CurrentBattle()
+        if self:HasSummon(battle) then
+            local aim = self._T.summon
+            local trial = battle:GetTestBattleRoom()
+            if battle.PlayerLeaves < aim.cost then return end
+            aim.blocked = trial:CheckSummonPoint(battle, "PLAYER", x, y) ~= ""
+            if aim.blocked then return end
+            self:CancelSummon()
+            trial:RequestSummon(aim.id, x, y, aim.generation, aim.sequence)
+            return
+        end
         local room = self:EditableRoom(battle)
         if not isvalid(room) or self._T.optionsById == nil then return end
         local unit = self._T.selectedUnit
@@ -510,6 +575,10 @@ script TestBattleUI extends Logic
     @EventSender("Service", "InputService")
     handler HandleRightClick(KeyDownEvent event)
         -- Use the same real PC right-click route as the formation editor.
+        if self._T.summon ~= nil and (event.key == KeyboardKey.Mouse1 or event.key == KeyboardKey.Escape) then
+            self:CancelSummon()
+            return
+        end
         if event.key ~= KeyboardKey.Mouse1 or _InputService:IsPointerOverUI() then return end
         if not isvalid(self:EditableRoom(self:CurrentBattle())) then return end
         local position = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
@@ -520,7 +589,8 @@ script TestBattleUI extends Logic
     @EventSender("Service", "InputService")
     handler HandleScreenTouch(ScreenTouchEvent event)
         -- A UI click changes tools, not the battlefield underneath the dock.
-        if event.TouchId ~= 1 or not isvalid(self:EditableRoom(self:CurrentBattle())) or _InputService:IsPointerOverUI(event.TouchId) then return end
+        if event.TouchId ~= 1 or _InputService:IsPointerOverUI(event.TouchId) then return end
+        if self._T.summon == nil and not isvalid(self:EditableRoom(self:CurrentBattle())) then return end
         local position = _UILogic:ScreenToWorldPosition(event.TouchPoint)
         self:HandleBattlefieldClick(position.x, position.y)
     end

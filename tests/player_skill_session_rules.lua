@@ -328,10 +328,10 @@ do
     end
     battle.SessionGeneration = 0
     function battle:GetDeploymentOptions() return { { monsterId = 'tank', monsterName = 'Tank' } } end
-    function battle:GetMonsterProfile() return { ModelId = 'battleunit' } end
+    function battle:GetMonsterProfile(id) return { ModelId = 'battleunit', MonsterId = id } end
     local roster = {}
-    function battle:SpawnConfiguredUnit(_, name, side, _, position)
-        local fighter = match:unit(name, side, 'tank', 400)
+    function battle:SpawnConfiguredUnit(_, name, side, profile, position)
+        local fighter = match:unit(name, side, profile.MonsterId, 400)
         fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
         fighter.entity.KinematicbodyComponent = { SetWorldPosition = function(_, point)
             fighter.entity.TransformComponent.WorldPosition = Vector3(point.x, point.y, 0)
@@ -458,6 +458,79 @@ do
     check(balances(5, 5), 'replay resets both balances')
     check(battle:IsBattleActive() and battle.Realtime and battle.SecondsLeft == 180 and battle.SessionGeneration > firstRound,
         'replay starts a fresh realtime clock')
+    local round = battle.SessionGeneration
+    local function summon(id, x, y, attempt, generation)
+        room:RequestSummon(id, x, y, generation or round, attempt or battle.SummonSequence)
+    end
+    local star = 'monster_star_pixie'
+    senderUserId = 'other-user'
+    summon(star, -2, 0)
+    senderUserId = 'gm-user'
+    _RoomService.RoomKey = 'test-two'
+    summon(star, -2, 0)
+    check(room:Summon(room.OwnerUserId, 'ENEMY', 'monster_tank', 3, 0, round, 0) == 'STALE', 'computer cannot act in the wrong room')
+    _RoomService.RoomKey = 'test-one'
+    summon(star, -2, 0, 0, firstRound)
+    check(battle.SummonSequence == 0, 'other owner, room and old round cannot consume an intent')
+    map.blocked['-2,0'], map.missing['-3,0'] = true, true
+    for _, x in ipairs({0.5, 0.51, -16, -2, -3}) do summon(star, x, 0) end
+    map.blocked['-2,0'], map.missing['-3,0'] = nil, nil
+    summon('monster_tank', -2, 0)
+    summon('unknown', -2, 0)
+    check(battle.PlayerAlive == 0 and battle.PlayerHand == opening and balances(5,5), 'only held cards on legal ground')
+    local spawn = battle.SpawnConfiguredUnit
+    battle.SpawnConfiguredUnit = function() return nil end
+    local failed = battle.SummonSequence
+    summon(star, -2, 0)
+    battle.SpawnConfiguredUnit = spawn
+    summon(star, -2, 0, failed)
+    check(battle.PlayerAlive == 0 and battle.PlayerHand == opening and balances(5,5), 'failed spawn and its retry change nothing')
+    local accepted = battle.SummonSequence
+    battle:StepSimulation(1.75)
+    summon(star, 0.49, -1.25)
+    local afterStar = 'monster_shooter,monster_tank,monster_sun_pixie'
+    check(battle.PlayerAlive == 1 and balances(1, 5) and battle.PlayerHand == afterStar
+        and cards('PLAYER') == afterStar .. '/monster_warrior,monster_monkey,monster_star_pixie',
+        'playing B pays four, replaces B in place and puts it behind E,F')
+    local first = battle:GetLivingUnits('PLAYER')[1]
+    check(first:GetComponent('script.BattleUnit').MonsterId == star, 'summon exactly the selected monster')
+    check(first.TransformComponent.WorldPosition.x == 0.49 and first.TransformComponent.WorldPosition.y == -1.25,
+        'summon at the continuous position, not the tile center')
+    battle:StepSimulation(0.25)
+    check(balances(2, 6), 'summoning preserves the recharge clock')
+    local refused = battle.SummonSequence
+    summon('monster_tank', -1, 0)
+    check(battle.PlayerAlive == 1 and balances(2,6) and battle.PlayerHand == afterStar, 'no overdraft or free draw')
+    battle:StepSimulation(16)
+    summon('monster_tank', -1, 0, refused)
+    check(battle.PlayerAlive == 1 and balances(10,10), 'delayed duplicate cannot spend new income')
+    for _, card in ipairs({'monster_tank','monster_warrior','monster_monkey'}) do summon(card,-1.5,0.7) end
+    check(battle.PlayerHand == opening and balances(3,10) and battle.PlayerAlive == 4, 'three further plays bring B back')
+    battle:StepSimulation(16)
+    summon(star, 0.49, -1.25, accepted)
+    check(battle.PlayerAlive == 4 and balances(10,10), 'original request cannot play B a second time')
+    for _, card in ipairs({star,'monster_tank','monster_warrior'}) do summon(card,-1,0) end
+    check(#battle:GetLivingUnits('PLAYER') == 7 and balances(1,10), 'same monster can coexist, even beyond six living')
+    local function computer(x, sequence)
+        return room:Summon(room.OwnerUserId, 'ENEMY', 'monster_tank', x, 0, round, sequence)
+    end
+    computer(0.5,0)
+    computer(0.49,1)
+    check(battle.EnemyAlive == 0 and balances(1,10), 'right side also rejects midline and opposing ground')
+    computer(0.51,2)
+    computer(0.51,2)
+    check(battle.EnemyAlive == 1 and balances(1,7) and cards('ENEMY') ==
+        'monster_dark_centaur,monster_metal_beetle,monster_warrior/monster_monkey,monster_shooter,monster_tank',
+        'computer pays and draws by the same rules')
+    battle:StepSimulation(180)
+    local endSequence = battle.SummonSequence
+    summon('monster_shooter', -2, 0)
+    check(battle.Phase == 'RESULT' and battle.PlayerAlive == 7 and battle.SummonSequence == endSequence,
+        'an ended round accepts no summons')
+    fixedDeal('REPLAY')
+    summon(star, -2, 0)
+    check(battle.PlayerAlive == 0 and balances(5,5), 'old intent cannot play a repeated hand after replay')
+    roster = {}
     battle:EndManualSimulation()
     command('STOP')
     check(battle:IsDeploymentOpen() and not battle.Realtime, 'stop returns to ordinary deployment')

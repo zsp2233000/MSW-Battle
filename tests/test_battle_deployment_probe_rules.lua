@@ -125,9 +125,9 @@ end
 local function makeHarness(options)
     options = options or {}
     local catalog = options.catalog or {
-        { id = "monster_shooter", label = "血腥哈維", portrait = "p_shooter" },
-        { id = "monster_tank", label = "菇菇寶貝", portrait = "p_tank" },
-        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p_warrior" },
+        { id = "monster_shooter", label = "血腥哈維", portrait = "p_shooter", cost = 4 },
+        { id = "monster_tank", label = "菇菇寶貝", portrait = "p_tank", cost = 3 },
+        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p_warrior", cost = 2 },
     }
     _HttpService = makeJsonCodec(catalog)
     _FactionWarTownDocument = { IsTown = function() return false end }
@@ -158,7 +158,7 @@ local function makeHarness(options)
     local cards = deployment:AddChild(makeEntity("Cards", { enable = true, scroll = { ResetScrollPosition = function() end } }))
     local template = cards:AddChild(makeEntity("Template", { enable = false, button = { Enable = true }, text = { Text = "" } }))
     template:AddChild(makeEntity("Portrait", { enable = true, sprite = { ImageRUID = DataRef("") } }))
-    template:AddChild(makeEntity("Selected", { enable = false, sprite = {} }))
+    template:AddChild(makeEntity("Selected", { enable = false, sprite = {}, text = { Text = "" } }))
 
     local spawnedUnits = {}
     local nextOrder = 0
@@ -332,6 +332,15 @@ local function makeHarness(options)
     local toggle = uiRoot:AddChild(makeEntity("Toggle", { enable = true, button = { Enable = true }, text = { Text = "" } }))
     _TestBattleUI.toggleCatalogButton = { Entity = toggle }
     _TestBattleUI.hud = hud
+    local realtime = uiRoot:AddChild(makeEntity("RealtimeHud", { enable = false }))
+    _TestBattleUI.realtimeHud = realtime
+    realtime:AddChild(makeEntity("Leaves", { enable = true, text = { Text = "" } }))
+    for i = 1, 3 do
+        local card = realtime:AddChild(makeEntity("Hand"..i, { enable = false, button = { Enable = true }, sprite = {} }))
+        card:AddChild(makeEntity("Label", { enable = true, text = { Text = "" } }))
+        card:AddChild(makeEntity("Cost", { enable = true, text = { Text = "" } }))
+        card:AddChild(makeEntity("Portrait", { enable = true, sprite = {} }))
+    end
     _TestBattleUI.leaveButton = { Entity = leaveEnt, Enable = true }
     _TestBattleUI.statusText = statusEnt.TextGUIRendererComponent
     _TestBattleUI.deployment = deployment
@@ -879,6 +888,43 @@ do
     assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] EDIT_PASS"), "deployment probe passed card/move/remove edits")
     assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] NATURAL_PASS result=WIN"), "deployment probe passed natural result")
     assertTrue(h.leaveCalled, "deployment probe clicked leave at end")
+end
+
+-- #170: drive the bound card and field gestures, recording only outgoing requests.
+do
+    local h = makeHarness()
+    local ui, battle = _TestBattleUI, h.battle
+    local oldColor = Color
+    Color = function(r,g,b,a) return { r=r, g=g, b=b, a=a } end
+    local cancels, requests = 0, {}
+    _PlayerSkillInput = { CancelAiming = function() cancels = cancels + 1 end }
+    function h.room:CheckSummonPoint(_, faction, x, y) return x < 0.5 and "" or "WRONG_HALF" end
+    function h.room:RequestSummon(id, x, y, generation, sequence)
+        table.insert(requests, {id=id, x=x, y=y, generation=generation, sequence=sequence})
+    end
+    battle.Phase, battle.Realtime, battle.PlayerLeaves, battle.SummonSequence = "BATTLE", true, 5, 0
+    battle.PlayerHand = "monster_shooter,monster_tank,monster_warrior"
+    ui.realtimeHud:SetEnable(true)
+    ui:RenderHand(battle)
+    local card = ui.realtimeHud:GetChildByName("Hand2")
+    local function selectCard() card:SendEvent(ButtonClickEvent()) end
+    selectCard()
+    assertEqual(cancels, 1, "hand selection cancels a skill aim")
+    ui:CancelSummon()
+    ui:HandleBattlefieldClick(-1,0)
+    selectCard()
+    battle.SessionGeneration = battle.SessionGeneration + 1
+    ui:HandleBattlefieldClick(-1,0)
+    selectCard()
+    ui:HandleBattlefieldClick(0.5,0)
+    assertEqual(#requests, 0, "cancelled, stale and midline gestures do not submit")
+    ui:HandleBattlefieldClick(0.25,-1.75)
+    ui:HandleBattlefieldClick(-1,0)
+    assertEqual(#requests, 1, "one point per selection")
+    local r = requests[1]
+    assertTrue(r.id == "monster_tank" and r.x == 0.25 and r.y == -1.75 and r.sequence == 0
+        and r.generation == battle.SessionGeneration, "middle hand sends its identity and unsnapped point")
+    Color = oldColor
 end
 
 print("ALL_TEST_BATTLE_PROBE_RULES_PASSED")

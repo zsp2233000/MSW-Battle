@@ -625,7 +625,9 @@ script PlayerSkillInput extends Logic
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
-        -- Convert a button or key press to a slot intent.
+        -- Choose one ground action before either listener can receive the next touch.
+        local session = self:GetCastableSession()
+        if isvalid(session) and session.Realtime then _TestBattleUI:CancelSummon() end
         self:SendIntent({ kind = "PRESS", slot = slot })
     end
 

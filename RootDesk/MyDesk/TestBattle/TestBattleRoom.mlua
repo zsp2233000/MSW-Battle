@@ -218,6 +218,49 @@ script TestBattleRoom extends Component
     end
 
     @ExecSpace("Server")
+    method void RequestSummon(string monsterId, number x, number y, integer generation, integer sequence)
+        local status = self:Summon(senderUserId, "PLAYER", monsterId, x, y, generation, sequence)
+        if status ~= "STALE" then self.DeploymentFeedback = status end
+    end
+
+    @ExecSpace("ServerOnly")
+    method string Summon(string ownerId, string faction, string monsterId, number x, number y, integer generation, integer sequence)
+        -- Only the server can choose ENEMY. Both sides require the live owner in this instance.
+        local battle = self:BattleForOwner(ownerId)
+        if not isvalid(battle) or not battle:IsBattleActive() or battle.SessionGeneration ~= generation then return "STALE" end
+        local side = battle:RealtimeSide(faction)
+        if side == nil or side.sequence ~= sequence then return "STALE" end
+        -- Consume the request even on failure: a retry after regeneration must be a new intent.
+        side.sequence = sequence + 1
+        if faction == "PLAYER" then battle.SummonSequence = side.sequence end
+        local slot = 0
+        for i, id in ipairs(side.hand) do
+            if id == monsterId then slot = i end
+        end
+        if slot == 0 then return "NO_MONSTER" end
+        local cost = battle:RealtimeCost(monsterId)
+        if side.leaves < cost then return "NO_LEAVES" end
+        if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
+        local destination = Vector3(x, y, 0)
+        local reason = self:CheckSummonPoint(battle, faction, destination.x, destination.y)
+        if reason ~= "" then return reason end
+        local status = self:SpawnMonster(battle, faction, monsterId, destination)
+        if status ~= "ADDED" then return status end
+        battle:SpendLeaves(faction, cost)
+        side.hand[slot] = table.remove(side.queue, 1)
+        table.insert(side.queue, monsterId)
+        if faction == "PLAYER" then battle.PlayerHand = table.concat(side.hand, ",") end
+        log("[VRF][Summon] " .. faction .. " " .. monsterId .. " slot=" .. tostring(slot) .. " leaves=" .. tostring(side.leaves))
+        return status
+    end
+
+    method string CheckSummonPoint(any battle, string faction, number x, number y)
+        if (faction == "PLAYER" and x >= 0.5) or (faction == "ENEMY" and x <= 0.5) then return "WRONG_HALF" end
+        if not _FormationMapLayout:IsWalkableOn(battle:GetRectTileMapComponent(), x, y) then return "BLOCKED" end
+        return ""
+    end
+
+    @ExecSpace("Server")
     method void RequestRealtime(string selection, integer generation)
         local battle = self:BattleForOwner(senderUserId)
         if not isvalid(battle) or battle.SessionGeneration ~= generation or not battle:IsDeploymentOpen() then return end
@@ -316,6 +359,11 @@ script TestBattleRoom extends Component
             body:SetWorldPosition(Vector2(destination.x, destination.y))
             return "MOVED"
         end
+        return self:SpawnMonster(battle, faction, monsterId, destination)
+    end
+
+    @ExecSpace("ServerOnly")
+    method string SpawnMonster(any battle, string faction, string monsterId, Vector3 destination)
         local profile = battle:GetMonsterProfile(monsterId)
         if profile == nil then return "NO_MONSTER" end
         profile.Level = _MonsterProgression.DefaultLevel

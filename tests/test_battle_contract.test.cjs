@@ -107,7 +107,9 @@ test('TestBattleService enforces server GM identity, standby state, room isolati
 test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms, and resolves return destination', () => {
   const src = read('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua');
   const requests = [...src.matchAll(/@ExecSpace\("Server"\)\s+method void (\w+)\(/g)].map((match) => match[1]);
-  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave', 'RequestRealtime', 'RequestRoundAction']);
+  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave', 'RequestRealtime', 'RequestRoundAction', 'RequestSummon']);
+  assert.match(body(src, 'RequestSummon'), /self:Summon\(senderUserId, "PLAYER", monsterId, x, y, generation, sequence\)/);
+  assert.match(body(src, 'Summon'), /self:BattleForOwner\(ownerId\)/);
   const realtime = body(src, 'RequestRealtime');
   assert.match(realtime, /BattleForOwner\(senderUserId\)/);
   assert.match(realtime, /battle\.SessionGeneration ~= generation/);

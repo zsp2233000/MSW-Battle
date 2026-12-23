@@ -10,6 +10,7 @@ script BattleSession extends Component
     property integer CastleMaxHP = 800
     @Sync property boolean Realtime = false
     @Sync property string PlayerHand = ""
+    @Sync property integer SummonSequence = 0
     @Sync property integer PlayerLeaves = 0
     @Sync property integer PlayerCastleHP = 0
     @Sync property integer EnemyCastleHP = 0
@@ -234,6 +235,7 @@ script BattleSession extends Component
         self._T.realtimeDeck = nil
         self._T.realtimeSides = nil
         self.PlayerHand = ""
+        self.SummonSequence = 0
         self.PlayerLeaves = 0
         self.PlayerCastleHP, self.EnemyCastleHP = 0, 0
         self.SecondsLeft = 0
@@ -680,7 +682,7 @@ script BattleSession extends Component
             cards[i], cards[j] = cards[j], cards[i]
         end
         return { hand = { cards[1], cards[2], cards[3] }, queue = { cards[4], cards[5], cards[6] },
-            leaves = 5, recharge = 0 }
+            leaves = 5, recharge = 0, sequence = 0 }
     end
 
     @ExecSpace("ServerOnly")
