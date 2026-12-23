@@ -754,6 +754,13 @@ do
     check(parts.Cd1.Enable == false, "aiming after the authoritative clear does not restore the sync hint")
 end
 
+local function startTankTrial(room, battle)
+    senderUserId = "gm-user"
+    room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
+    room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
+    room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
+end
+
 -- #155: GM test battle uses SetPlayerLoadout + SkillBarDefinitionForProfile, isolating empty slots, non-owners, and legacy matches.
 do
     _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
@@ -815,10 +822,7 @@ do
     check(rpcCaster:ResolveSkill("gm-profile", 3).SkillId == "fixture_fifth",
         "session binds owner's personal loadout")
 
-    senderUserId = "gm-user"
-    room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
-    room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
-    room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
+    startTankTrial(room, battle)
 
     input, parts = skillBarClient()
     input.ClickSoundRUID = ""
@@ -1007,10 +1011,7 @@ do
     end
 
     runRoom("room-a", _PlayerSkillLoadout:EncodeLoadout({ "fixture_fifth", "", "skill_field_damage", "skill_point_stun" }), function(room, battle, match, owner, roster)
-        senderUserId = "gm-user"
-        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
-        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
-        room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
+        startTankTrial(room, battle)
         local castPending = battle._T.skillCaster:TryCastSkillForUser("gm-user", 1)
         check(castPending.accepted and castPending.skillId == "fixture_fifth", "room-a entry loadout queues slot 1 fifth skill from SharedMemory")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 2).reason == "NO_SKILL", "room-a slot 2 is empty")
@@ -1032,10 +1033,7 @@ do
     end)
 
     runRoom("room-b", _PlayerSkillLoadout:EncodeLoadout({ "skill_point_damage", "skill_field_damage", "", "" }), function(room, battle)
-        senderUserId = "gm-user"
-        room:RequestDeployment("ADD", "PLAYER", "tank", 0, -6, 0, battle.SessionGeneration)
-        room:RequestDeployment("ADD", "ENEMY", "tank", 0, 6, 0, battle.SessionGeneration)
-        room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
+        startTankTrial(room, battle)
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 1).reason == "NEEDS_POINT", "re-entry room-b loads updated point skill in slot 1")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 2).skillId == "skill_field_damage", "re-entry room-b loads updated field skill in slot 2")
         check(battle._T.skillCaster:TryCastSkillForUser("gm-user", 3).reason == "NO_SKILL" and battle._T.skillCaster:TryCastSkillForUser("gm-user", 4).reason == "NO_SKILL",

@@ -49,13 +49,14 @@ script TestBattleUI extends Logic
             Left = function() self:SelectSide("PLAYER") end,
             Right = function() self:SelectSide("ENEMY") end,
             Start = function()
-                local room = self:EditableRoom()
-                if isvalid(room) then room:RequestDeployment("START", "", "", 0, 0, 0, self:CurrentBattle().SessionGeneration) end
+                local battle = self:CurrentBattle()
+                local room = self:EditableRoom(battle)
+                if isvalid(room) then room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration) end
             end,
             Realtime = function()
-                local room = self:EditableRoom()
+                local battle = self:CurrentBattle()
+                local room = self:EditableRoom(battle)
                 if not isvalid(room) then return end
-                local battle = room.Entity:GetComponent("script.BattleSession")
                 room:RequestRoundAction("REALTIME", battle.SessionGeneration)
             end
         }
@@ -70,7 +71,7 @@ script TestBattleUI extends Logic
         if isvalid(self.toggleCatalogButton) then
             local toggle = self.toggleCatalogButton.Entity
             self._T.deployButtons.Toggle = { entity = toggle, callback = toggle:ConnectEvent(ButtonClickEvent, function()
-                if not toggle.EnabledInHierarchy or not isvalid(self:EditableRoom()) then return end
+                if not toggle.EnabledInHierarchy or not isvalid(self:EditableRoom(self:CurrentBattle())) then return end
                 self._T.catalogCollapsed = not self._T.catalogCollapsed
                 log("[VRF][TestBattleDeploymentUI] catalogCollapsed=" .. tostring(self._T.catalogCollapsed))
             end) }
@@ -139,7 +140,7 @@ script TestBattleUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method any EditableRoom()
+    method any EditableRoom(any battle)
         -- Recheck room ownership and phase on each action rather than trusting the dock's visibility.
         if self._T.leaving then return nil end
         local battle = self:CurrentBattle()
@@ -193,7 +194,7 @@ script TestBattleUI extends Logic
             local portrait = card:GetChildByName("Portrait").SpriteGUIRendererComponent
             portrait.ImageRUID = DataRef("thumbnail://" .. option.portrait)
             local callback = card:ConnectEvent(ButtonClickEvent, function()
-                if not card.EnabledInHierarchy or not isvalid(self:EditableRoom()) then return end
+                if not card.EnabledInHierarchy or not isvalid(self:EditableRoom(self:CurrentBattle())) then return end
                 self:SetSelectedUnit(nil)
                 self._T.monsterId = id
                 log("[VRF][TestBattleDeploymentUI] selected=" .. id)
@@ -310,11 +311,12 @@ script TestBattleUI extends Logic
     @ExecSpace("ClientOnly")
     method void HandleBattlefieldClick(number x, number y)
         -- While moving, the next click is the destination. Otherwise a direct body click picks up a deployed monster.
-        local room = self:EditableRoom()
+        local battle = self:CurrentBattle()
+        local room = self:EditableRoom(battle)
         if not isvalid(room) or self._T.optionsById == nil then return end
         local unit = self._T.selectedUnit
         if unit ~= nil then
-            room:RequestDeployment("MOVE", unit.faction, "", unit.order, x, y, self:CurrentBattle().SessionGeneration)
+            room:RequestDeployment("MOVE", unit.faction, "", unit.order, x, y, battle.SessionGeneration)
             return
         end
         local placing = self._T.monsterId ~= ""
@@ -322,7 +324,7 @@ script TestBattleUI extends Logic
         if picked ~= nil then
             self:SetSelectedUnit(picked)
         elseif placing then
-            room:RequestDeployment("ADD", self._T.faction, self._T.monsterId, 0, x, y, self:CurrentBattle().SessionGeneration)
+            room:RequestDeployment("ADD", self._T.faction, self._T.monsterId, 0, x, y, battle.SessionGeneration)
         end
     end
 
@@ -366,7 +368,8 @@ script TestBattleUI extends Logic
     @ExecSpace("ClientOnly")
     method void RightClick(number x, number y)
         -- Cancel a pending preview first; only an unarmed right-click removes a unit.
-        local room = self:EditableRoom()
+        local battle = self:CurrentBattle()
+        local room = self:EditableRoom(battle)
         if not isvalid(room) or self._T.optionsById == nil then return end
         if self._T.selectedUnit ~= nil or self._T.monsterId ~= "" then
             self:SetSelectedUnit(nil)
@@ -376,7 +379,7 @@ script TestBattleUI extends Logic
             return
         end
         local unit = self:UnitAt(room, x, y)
-        if unit ~= nil then room:RequestDeployment("REMOVE", unit.faction, "", unit.order, 0, 0, self:CurrentBattle().SessionGeneration) end
+        if unit ~= nil then room:RequestDeployment("REMOVE", unit.faction, "", unit.order, 0, 0, battle.SessionGeneration) end
     end
 
     @ExecSpace("ClientOnly")
@@ -384,7 +387,7 @@ script TestBattleUI extends Logic
     handler HandleRightClick(KeyDownEvent event)
         -- Use the same real PC right-click route as the formation editor.
         if event.key ~= KeyboardKey.Mouse1 or _InputService:IsPointerOverUI() then return end
-        if not isvalid(self:EditableRoom()) then return end
+        if not isvalid(self:EditableRoom(self:CurrentBattle())) then return end
         local position = _UILogic:ScreenToWorldPosition(_InputService:GetCursorPosition())
         self:RightClick(position.x, position.y)
     end
@@ -393,7 +396,7 @@ script TestBattleUI extends Logic
     @EventSender("Service", "InputService")
     handler HandleScreenTouch(ScreenTouchEvent event)
         -- A UI click changes tools, not the battlefield underneath the dock.
-        if event.TouchId ~= 1 or not isvalid(self:EditableRoom()) or _InputService:IsPointerOverUI(event.TouchId) then return end
+        if event.TouchId ~= 1 or not isvalid(self:EditableRoom(self:CurrentBattle())) or _InputService:IsPointerOverUI(event.TouchId) then return end
         local position = _UILogic:ScreenToWorldPosition(event.TouchPoint)
         self:HandleBattlefieldClick(position.x, position.y)
     end
@@ -423,7 +426,7 @@ script TestBattleUI extends Logic
         local battle = self:CurrentBattle()
         local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
         local authorized = isvalid(room) and battle:ViewerSide(_UserService.LocalPlayer) ~= ""
-        self:RenderDeployment(self:EditableRoom())
+        self:RenderDeployment(self:EditableRoom(battle))
         self:RenderRealtime(authorized and battle or nil)
         if not authorized then
             self._T.leaving = false
