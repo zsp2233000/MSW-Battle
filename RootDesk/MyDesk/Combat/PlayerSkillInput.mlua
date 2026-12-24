@@ -57,11 +57,11 @@ script PlayerSkillInput extends Logic
         local ready = true
         for slot = 1, self.SlotCount do
             local parts = {}
-            for _, name in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
+            for _, name in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Cost" }) do
                 parts[name] = self.skillBar:GetChildByName(name .. string.format("%d", slot), true)
             end
             self._T.parts[slot] = parts
-            for _, name in ipairs({ "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
+            for _, name in ipairs({ "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Cost" }) do
                 if not isvalid(parts[name]) then ready = false end
             end
             if not isvalid(parts.Slot) then
@@ -212,6 +212,27 @@ script PlayerSkillInput extends Logic
                 label.FontColor = Color(1, 1, 1, 1)
             end
         end
+        if isvalid(parts.Cost) then
+            local leafCost = view.leafCost or 0
+            if previous == nil or previous.leafCost ~= leafCost or previous.affordable ~= view.affordable or previous.status ~= view.status then
+                parts.Cost:SetEnable(leafCost > 0)
+                if leafCost > 0 then
+                    local label = parts.Cost.TextGUIRendererComponent
+                    local bg = parts.Cost.SpriteGUIRendererComponent
+                    label.Text = "楓葉 " .. tostring(leafCost)
+                    if view.status == "EXHAUSTED" or view.status == "UNAVAILABLE" then
+                        bg.Color = Color(0.16, 0.14, 0.12, 0.90)
+                        label.FontColor = Color(0.68, 0.62, 0.56, 0.90)
+                    elseif view.affordable then
+                        bg.Color = Color(0.08, 0.22, 0.15, 0.95)
+                        label.FontColor = Color(0.76, 0.96, 0.80, 1)
+                    else
+                        bg.Color = Color(0.30, 0.09, 0.09, 0.95)
+                        label.FontColor = Color(1, 0.62, 0.62, 1)
+                    end
+                end
+            end
+        end
         if isvalid(parts.Icon) then
             if previous == nil or previous.icon ~= view.icon then
                 parts.Icon:SetEnable(view.icon ~= "")
@@ -333,6 +354,7 @@ script PlayerSkillInput extends Logic
         local message = "無法施放技能"
         if reason == "SKILL_COOLDOWN" then message = "技能冷卻中"
         elseif reason == "NO_USES" then message = "本場使用次數已用完"
+        elseif reason == "NO_LEAVES" then message = "楓葉不足"
         elseif reason == "BAD_POINT" then message = "目標位置超出可施放範圍"
         elseif reason == "UNSUPPORTED" then message = "此技能尚未開放" end
         self._T.feedbackText = message
@@ -354,6 +376,10 @@ script PlayerSkillInput extends Logic
                 label.Text = "無法施放：請點擊戰場內可移動區域"
                 label.FontColor = Color(1, 0.58, 0.58, 1)
                 bannerSprite.OutlineColor = Color(0.92, 0.32, 0.32, 0.95)
+            elseif view ~= nil and (view.leafCost or 0) > 0 and view.affordable == false then
+                label.Text = "【" .. skillName .. "】楓葉不足（需 " .. tostring(view.leafCost) .. " 片），等待恢復或取消"
+                label.FontColor = Color(1, 0.72, 0.56, 1)
+                bannerSprite.OutlineColor = Color(0.92, 0.45, 0.28, 0.95)
             else
                 label.Text = "【" .. skillName .. "】點擊戰場施放"
                 label.FontColor = Color(0.97, 0.91, 0.78, 1)
@@ -427,7 +453,8 @@ script PlayerSkillInput extends Logic
         local detail = view.detail
         if isvalid(ui.tooltipTitle) then
             local level = detail ~= nil and ("　Lv." .. tostring(detail.level)) or ""
-            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name .. level
+            local cost = (view.leafCost or 0) > 0 and ("　·　楓葉 " .. tostring(view.leafCost)) or ""
+            ui.tooltipTitle.TextGUIRendererComponent.Text = view.name .. level .. cost
         end
         if isvalid(ui.tooltipMeta) then
             local scope = view.aims and ("指定範圍 (半徑 " .. string.format("%g", view.radius) .. ")") or "全場即時施放"
@@ -619,9 +646,11 @@ script PlayerSkillInput extends Logic
     method void SendIntent(table intent)
         -- Buttons, keyboard, and ground touches use the same rules and effects.
         local session = self:GetCastableSession()
-        -- A skill press replaces a pending ground selection, not a submitted summon.
-        if intent.kind == "PRESS" and isvalid(session) and session.Realtime then _TestBattleUI:CancelSummon() end
         local result = _PlayerSkillBarState:Intent(self:ReadBattle(session), intent, _UtilLogic.ElapsedSeconds, _UtilLogic.ServerElapsedSeconds)
+        -- Only a skill press that actually aims or sends replaces a pending ground selection.
+        if intent.kind == "PRESS" and result.playClick == true and isvalid(session) and session.Realtime then
+            _TestBattleUI:CancelSummon()
+        end
         self:PresentResult(session, result)
     end
 

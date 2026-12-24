@@ -125,11 +125,12 @@ test('the authored bar is four equal touch-sized nested slots at the bottom with
     assert.ok(battle.hasComponent(slotPath, 'MOD.Core.ButtonComponent'));
     assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
     assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.UITransformComponent').ActivePlatform, 1, 'hotkey badge is PC-only');
-    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
+    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key', 'Cost']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
     assert.equal(battle.find(`${groupPath}/Tag${slot}`), null, 'the tooltip replaces the slot tag');
     // Only the leaf button takes clicks: every sibling part lets clicks fall through to the slot button / battlefield.
-    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
-    for (const part of ['Aim', 'Icon', 'Mask', 'Count', 'Cd']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd', 'Cost']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Count', 'Cd', 'Cost']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+    assert.equal(battle.getComponent(`${groupPath}/Cost${slot}`, 'MOD.Core.UITransformComponent').ActivePlatform, 255, `Cost${slot} displays on all platforms`);
   }
   assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 126), [0, 0, 0, 0], 'four equal 108px slots, 18px apart, in order');
   assert.equal(battle.getComponent('SkillBar', 'MOD.Core.SpriteGUIRendererComponent'), null, 'the bar itself has no picture to catch input');
@@ -174,7 +175,7 @@ test('the server sends skill bar facts only to their authorized participant', ()
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
   const battle = UIBuilder.read('ui/BattleGroup.ui');
   for (const slot of [1, 2, 3, 4]) {
-    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Count', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
+    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Count', 'Cost', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
     assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: aim glow behind button, icon, cover, then badges/labels, the countdown last`);
   }
   const input = source(INPUT);
@@ -263,4 +264,19 @@ test('#158 matched battles lock active/terminal BindSide and log resume state on
   const reconnect = matched.match(/handler HandleResultReconnect\([^]*?(?=\n    @|\n    method|\nend)/)?.[0] || '';
   assert.match(reconnect, /\[VRF\]\[PlayerSkill\] RESUME profile=/);
   assert.doesNotMatch(reconnect, /MonsterLevelStorage|Settle/);
+});
+
+test('#174 realtime skill costs stay isolated to TestBattle, spend before cooldown/use mutation, and deduplicate point serials', () => {
+  const caster = source(CASTER);
+  const cast = body(caster, 'CastForParticipant');
+  const leafSpend = cast.indexOf('session:SpendLeaves(side, leafCost)');
+  const useSpend = cast.indexOf('state.usesLeft = state.usesLeft - 1');
+  assert.ok(cast.indexOf('if session.Realtime then') > 0 && leafSpend > 0 && leafSpend < useSpend,
+    'realtime leaf check and spend run before spending uses or starting cooldowns');
+  assert.doesNotMatch(cast, /PlayerHand|queue|SummonSequence/, 'casting a skill never touches hand rotation');
+  const pointRpc = body(caster, 'RequestCastPlayerSkillAt');
+  assert.match(pointRpc, /session\.Realtime[^]*seenPointSerials\[serial\][^]*STALE/);
+  const input = source(INPUT);
+  assert.match(body(input, 'TriggerRejectFeedback'), /reason == "NO_LEAVES"/);
+  assert.match(body(input, 'SendIntent'), /result\.playClick == true[^]*CancelSummon\(\)/);
 });

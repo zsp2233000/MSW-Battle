@@ -64,7 +64,7 @@ script PlayerSkillBarState extends Logic
         local drawn = self._T.drawn[slot]
         if drawn == nil then return {} end
         local decoded = self._T.slots
-        local view = self:SlotView(decoded, slot, serverNow)
+        local view = self:BuildSlotView(decoded, slot, serverNow, battle.realtime == true, battle.leaves or 0)
         if view.status == "EXHAUSTED" then return { rejection = { slot = slot, reason = "NO_USES" } } end
         if not view.canRequest or (selection ~= nil and selection.serial ~= nil) then return {} end
         if view.aims then
@@ -139,8 +139,10 @@ script PlayerSkillBarState extends Logic
             local aiming = selection ~= nil and selection.serial == nil
             local nextDrawn = {}
             local decoded = self._T.slots
+            local realtime = self._T.battle.realtime == true
+            local leaves = self._T.battle.leaves or 0
             for slot = 1, slotCount do
-                local view = self:SlotView(decoded, slot, serverNow)
+                local view = self:BuildSlotView(decoded, slot, serverNow, realtime, leaves)
                 if aiming and not view.aims and view.status == "READY" and not view.cooldownCleared then
                     view.status, view.displayCooldownText = "SYNCING", "同步中"
                 end
@@ -167,10 +169,16 @@ script PlayerSkillBarState extends Logic
 
     @ExecSpace("ClientOnly")
     method table SlotView(table snapshot, integer slot, number now)
-        -- Resolve the icon, uses, input eligibility and active countdown without exposing the wire format.
+        -- Preserve the 3-argument projection seam for callers outside realtime leaf trials.
+        return self:BuildSlotView(snapshot, slot, now, false, 0)
+    end
+
+    @ExecSpace("ClientOnly")
+    method table BuildSlotView(table snapshot, integer slot, number now, boolean realtime, integer leaves)
+        -- Resolve the icon, uses, input eligibility, optional realtime leaf cost and active countdown.
         local view = { hasSkill = false, key = string.format("%d", slot), name = "", icon = "", count = "", status = "EMPTY",
             mask = "", maskFill = 0, cooldownText = "", displayCooldownText = "", exhaustedText = "", canRequest = false,
-            aims = false, radius = 0, cooldownSource = "", cooldownCleared = false }
+            aims = false, radius = 0, cooldownSource = "", cooldownCleared = false, leafCost = 0, affordable = true }
         local skill = snapshot[slot]
         if skill == nil then return view end
         local usesLeft = skill.usesLeft or skill.maxUses
@@ -181,7 +189,7 @@ script PlayerSkillBarState extends Logic
         if skill.detail ~= nil then
             local detail = skill.detail
             view.detail = { level = detail.level, damage = detail.damage, cooldown = detail.cooldown, controlType = detail.controlType,
-                primary = detail.primary, secondary = detail.secondary }
+                primary = detail.primary, secondary = detail.secondary, leafCost = detail.leafCost or 0 }
         end
         view.count = string.format("%d", usesLeft)
         if not skill.castable then
@@ -204,6 +212,15 @@ script PlayerSkillBarState extends Logic
                 view.displayCooldownText = remaining < 1 and string.format("%.1f", remaining) or view.cooldownText
             else
                 view.status = "READY"
+            end
+        end
+        if realtime then
+            local leafCost = (skill.detail ~= nil and skill.detail.leafCost) or 0
+            view.leafCost = leafCost
+            view.affordable = leafCost > 0 and leaves >= leafCost
+            if leafCost <= 0 and view.status ~= "UNAVAILABLE" then
+                view.status, view.mask, view.maskFill, view.cooldownText, view.displayCooldownText = "UNAVAILABLE", "GRAY", 1, "", ""
+                view.canRequest = false
             end
         end
         return view

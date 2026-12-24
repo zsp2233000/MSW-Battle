@@ -656,6 +656,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method integer RealtimeCost(string id)
+        -- First-round leaf costs keyed by stable monster ID.
         if self._T.leafCosts == nil then
             self._T.leafCosts = {
                 monster_warrior = 2, monster_monkey = 2,
@@ -665,6 +666,20 @@ script BattleSession extends Component
             }
         end
         return self._T.leafCosts[id] or 0
+    end
+
+    @ExecSpace("ServerOnly")
+    method integer RealtimeSkillCost(string skillId)
+        -- First-round leaf costs keyed by stable skill ID, never slot or display name.
+        if self._T.skillLeafCosts == nil then
+            self._T.skillLeafCosts = {
+                skill_field_damage = 3,
+                skill_point_stun = 2,
+                skill_point_knockback = 2,
+                skill_point_damage = 1,
+            }
+        end
+        return self._T.skillLeafCosts[skillId] or 0
     end
 
     @ExecSpace("ServerOnly")

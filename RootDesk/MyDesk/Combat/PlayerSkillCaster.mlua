@@ -23,6 +23,7 @@ script PlayerSkillCaster extends Component
         catalog:ResolveEffectOffsets(monsters)
         self._T.catalog = catalog
         self._T.session = session
+        self._T.useRealtimeCosts = isvalid(session) and session:ModePolicy().test == true
         self._T.loadouts = {}
         self._T.sides = {}
         self._T.bars = {}
@@ -171,10 +172,11 @@ script PlayerSkillCaster extends Component
                 elseif skill.ControlType == "SLOW" then
                     primary, secondary = skill.SlowRatio or 0, skill.SlowSeconds or 0
                 end
+                local leafCost = (self._T.useRealtimeCosts and isvalid(self._T.session) and self._T.session:RealtimeSkillCost(skill.SkillId)) or 0
                 table.insert(rows, { slot = slot, name = skill.DisplayName, icon = skill.IconRUID, maxUses = skill.UsesPerMatch,
                     castable = self:IsCastable(skill), aims = skill.TargetType == "POINT", radius = skill.Radius,
                     detail = { level = skill.Level, damage = skill.Damage, cooldown = skill.CooldownSeconds,
-                        controlType = skill.ControlType, primary = primary, secondary = secondary } })
+                        controlType = skill.ControlType, primary = primary, secondary = secondary, leafCost = leafCost } })
             end
         end
         local bar = _SkillWireCodec:EncodeBar(rows)
@@ -200,9 +202,14 @@ script PlayerSkillCaster extends Component
         end
         ---@type BattleView
         local view = self.Entity:GetComponent("script.BattleView")
+        ---@type BattleSession
+        local session = self.Entity:GetComponent("script.BattleSession")
+        local realtime = isvalid(session) and session.Realtime == true
+        local leaves = realtime and session.PlayerLeaves or 0
         local sign = isvalid(view) and view:GetViewerSign() or 1
         return { definition = bar.definition, details = bar.details, state = bar.state,
-            caster = self, matchKey = key, toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end }
+            caster = self, matchKey = key, realtime = realtime, leaves = leaves,
+            toFieldX = function(x) return isvalid(view) and view:ProjectX(x, sign) or x end }
     end
 
     @ExecSpace("ServerOnly")
@@ -278,6 +285,19 @@ script PlayerSkillCaster extends Component
     method void RequestCastPlayerSkillAt(integer slot, number x, number y, integer serial, integer generation)
         -- Confirm the sender's aim in field coordinates only for the round the client was aiming in.
         if not self:AcceptsGeneration(generation) then return end
+        local session = self._T.session
+        if isvalid(session) and session.Realtime then
+            local participant = session:SkillSideForUser(senderUserId)
+            if participant ~= nil and session:IsBattleActive() then
+                local player = self:EnsurePlayerState(participant.profile)
+                player.seenPointSerials = player.seenPointSerials or {}
+                if player.seenPointSerials[serial] then
+                    self:ReceiveCastReply(self:SkillRequestKey(), serial, false, "STALE", senderUserId)
+                    return
+                end
+                player.seenPointSerials[serial] = true
+            end
+        end
         local result = self:TryCastSkillForUser(senderUserId, slot, { x = x, y = y })
         self:ReceiveCastReply(self:SkillRequestKey(), serial, result.accepted, result.reason, senderUserId)
     end
@@ -408,6 +428,15 @@ script PlayerSkillCaster extends Component
         if self:Remaining(player.sharedReadyAt) > 0 then return self:Reject("SHARED_COOLDOWN", profile, slot) end
         if self:Remaining(state.readyAt) > 0 then return self:Reject("SKILL_COOLDOWN", profile, slot) end
 
+        local leafCost = 0
+        if session.Realtime then
+            leafCost = session:RealtimeSkillCost(skill.SkillId)
+            if leafCost <= 0 then return self:Reject("UNSUPPORTED", profile, slot) end
+            local sideState = session:RealtimeSide(side)
+            if sideState == nil or sideState.leaves < leafCost then return self:Reject("NO_LEAVES", profile, slot) end
+            if not session:SpendLeaves(side, leafCost) then return self:Reject("NO_LEAVES", profile, slot) end
+        end
+
         -- Accepted: spend a use and start both cooldowns at cast time, regardless of the effect delay.
         state.usesLeft = state.usesLeft - 1
         state.readyAt = self._T.clock + skill.CooldownSeconds
@@ -430,8 +459,9 @@ script PlayerSkillCaster extends Component
         end
         -- Only an accepted cast changes what the bar shows; it is the server's word, never a guess from the input.
         self:PublishState(profile)
+        local leavesNote = leafCost > 0 and (" leaves=" .. tostring(session:RealtimeSide(side).leaves)) or ""
         log("[VRF][PlayerSkill] CAST profile=" .. profile .. " side=" .. side .. " slot=" .. tostring(slot) .. " skill=" .. skill.SkillId
-            .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt)
+            .. " usesLeft=" .. tostring(state.usesLeft) .. " hitAt=" .. tostring(hitAt) .. leavesNote
             .. (point ~= nil and (" point=" .. tostring(point.x) .. "," .. tostring(point.y)) or ""))
         return { accepted = true, reason = "", skillId = skill.SkillId, hitAt = hitAt }
     end

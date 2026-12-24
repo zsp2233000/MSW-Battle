@@ -1176,7 +1176,7 @@ local function skillBarClient()
     function children.Tooltip:GetChildByName(name) return tooltip[name] end
     function bar:GetChildByName(name) return children[name] end
     for slot = 1, 4 do
-        for _, part in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd" }) do
+        for _, part in ipairs({ "SlotGroup", "Aim", "Slot", "Icon", "Name", "Count", "Mask", "Cd", "Cost" }) do
             children[part .. slot] = entity()
         end
     end
@@ -1880,6 +1880,263 @@ do
 
     KeyboardKey = oldKey
     _RoomService, _GMCommandService, _EntityService, _UILogic, _InputService, _SpawnService = oldRoom, oldGM, oldEntities, oldUiLogic, oldInput, oldSpawn
+end
+
+-- #174: realtime player skills share leaves with summons, preserve Lv1/loadout/CD/uses, never rotate hand or hit castles, and isolate formal matches.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    local match = newMatch({ matched = false })
+    local battle, map = match.session, match.map
+    local owner = match:user('gm-user', 'gm-profile')
+    match:user('other-user', 'other-gm')
+    for _, user in ipairs(match.users) do
+        user.GetComponent = function() return nil end
+        user.GetChildComponentsByTypeName = function() return {} end
+    end
+    local room = instance(_TestBattleRoom, map)
+    map.components['script.TestBattleRoom'] = room
+    function room:IsServer() return true end
+    local oldRoom, oldGM, oldEntities, oldKey = _RoomService, _GMCommandService, _EntityService, KeyboardKey
+    KeyboardKey = { Alpha1 = 49, Alpha2 = 50, Alpha3 = 51, Alpha4 = 52, Keypad1 = 257, Keypad2 = 258, Keypad3 = 259, Keypad4 = 260, Escape = 27, Mouse1 = 324 }
+    _EntityService = { GetEntityByPath = function(_, path)
+        if path == '/maps/testbattle' then return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end } end
+    end }
+    _RoomService = { RoomKey = 'test-174', IsInstanceRoom = function() return true end }
+    _GMCommandService = { IsGM = function(_, profile) return profile == 'gm-profile' or profile == 'other-gm' end }
+    local entryLoadout = { 'skill_point_knockback', '', 'skill_field_damage', 'skill_point_stun' }
+    function room:LoadSession(key)
+        return { roomKey = key, sessionId = 's-174', ownerUserId = 'gm-user', ownerProfile = 'gm-profile',
+            originMap = 'formationlobby', skillLoadout = entryLoadout }
+    end
+    battle.SessionGeneration = 0
+    battle.ComputerDecisionSeconds = 181
+    function battle:GetDeploymentOptions() return { { monsterId = 'monster_warrior', monsterName = 'Warrior' } } end
+    function battle:GetMonsterProfile(id)
+        local ranged = id == 'monster_monkey' or id == 'monster_shooter'
+        return { ModelId = 'battleunit', MonsterId = id, MonsterName = id, MonsterType = ranged and 'SHOOTER' or 'ASSAULT',
+            MaxHp = 100, MoveSpeed = 1, AttackDamageMin = 7, AttackDamageMax = 7, AttackIntervalSeconds = 1,
+            AttackRange = ranged and 3 or 1, AttackRangeY = 0.5, RetargetIntervalSeconds = 0.5,
+            ImpactDelaySeconds = 0.3, AttackEffectDelaySeconds = 0.3, HitStopDurationSeconds = 0.2,
+            DieAnimationRUID = '', ProjectileRUID = '', ProjectileSpeed = 2, AttackSoundRUID = '',
+            AttackEffectRUID = '', HitEffectRUID = '', AttackAnimationDurationSeconds = 0.5, HitAnimationDurationSeconds = 0.3 }
+    end
+    function battle:SpawnConfiguredUnit(_, name, side, profile, position)
+        local fighter = match:unit(name, side, profile.MonsterId, 100)
+        fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
+        return fighter.entity
+    end
+    local replies = {}
+    local rpcCaster = map.components['script.PlayerSkillCaster']
+    function rpcCaster:ReceiveCastReply(matchKey, serial, accepted, reason, userId)
+        table.insert(replies, { matchKey = matchKey, serial = serial, accepted = accepted, reason = reason, userId = userId })
+    end
+    local function addEnemyTarget(name, x, y, hp)
+        local target = match:fighter(name, 'ENEMY', 'monster_tank', { x = x, y = y, hp = hp or 100, speed = 0 })
+        return target
+    end
+    local function startRealtime()
+        local random, draws = math.random, 0
+        math.random = function(low, high)
+            draws = draws + 1
+            return draws <= 5 and low or high
+        end
+        senderUserId = 'gm-user'
+        -- Shuffled opening hand with low=1..5: shooter, star_pixie, sun_pixie; wait=tank, warrior, monkey.
+        local deck = 'monster_tank,monster_monkey,monster_shooter,monster_sun_pixie,monster_warrior,monster_star_pixie'
+        room:RequestRealtime(deck, battle.SessionGeneration)
+        math.random = random
+        check(battle:IsBattleActive() and battle.Realtime, '#174 realtime round started')
+    end
+    local function putCardInHand(monsterId)
+        local side = battle:RealtimeSide('PLAYER')
+        side.hand = { monsterId, 'monster_shooter', 'monster_sun_pixie' }
+        side.queue = { 'monster_tank', 'monster_star_pixie', 'monster_monkey' }
+        battle.PlayerHand = table.concat(side.hand, ',')
+        return battle.PlayerHand
+    end
+
+    room:OnBeginPlay()
+    -- Stable ID leaf costs: field=3, stun=2, knockback=2, slow=1; unknown=0.
+    check(battle:RealtimeSkillCost('skill_field_damage') == 3, '#174 field damage costs 3')
+    check(battle:RealtimeSkillCost('skill_point_stun') == 2, '#174 point stun costs 2')
+    check(battle:RealtimeSkillCost('skill_point_knockback') == 2, '#174 point knockback costs 2')
+    check(battle:RealtimeSkillCost('skill_point_damage') == 1, '#174 point slow costs 1')
+    check(battle:RealtimeSkillCost('fixture_unknown') == 0, '#174 unknown skill has 0 cost')
+
+    startRealtime()
+    -- Entry loadout preserved in reordered slots (slot 1=knockback(2), slot 2=empty, slot 3=field(3), slot 4=stun(2)), all Lv1.
+    check(rpcCaster:ResolveSkill('gm-profile', 1).SkillId == 'skill_point_knockback' and rpcCaster:ResolveSkill('gm-profile', 1).Level == 1, '#174 slot 1 knockback Lv1')
+    check(rpcCaster:ResolveSkill('gm-profile', 2) == nil, '#174 empty slot 2 stays empty')
+    check(rpcCaster:ResolveSkill('gm-profile', 3).SkillId == 'skill_field_damage' and rpcCaster:ResolveSkill('gm-profile', 3).Damage == 20, '#174 slot 3 field Lv1')
+    check(rpcCaster:ResolveSkill('gm-profile', 4).SkillId == 'skill_point_stun' and rpcCaster:ResolveSkill('gm-profile', 4).Level == 1, '#174 slot 4 stun Lv1')
+
+    -- Empty slot & bad point spend nothing.
+    local handBefore = battle.PlayerHand
+    check(rpcCaster:TryCastSkillForUser('gm-user', 2, nil).reason == 'NO_SKILL', '#174 empty slot rejected')
+    check(rpcCaster:TryCastSkillForUser('gm-user', 1, { x = 20, y = 0 }).reason == 'BAD_POINT', '#174 bad point rejected')
+    check(battle.PlayerLeaves == 5 and battle.PlayerHand == handBefore, '#174 refusals spend no leaves and keep hand')
+
+    -- Miss (empty battlefield, aimed directly on both castles): spends leaves/uses/cooldowns, never hurts/moves/controls castles, no refund, no hand rotation.
+    local miss = rpcCaster:TryCastSkillForUser('gm-user', 3, nil)
+    check(miss.accepted and battle.PlayerLeaves == 2 and rpcCaster:GetStatus('gm-profile', 3).usesLeft == 1, '#174 field cast spends 3 leaves and 1 use')
+    check(battle.PlayerHand == handBefore, '#174 field cast does not rotate hand')
+    check(rpcCaster:TryCastSkillForUser('gm-user', 1, { x = battle.EnemyCastleX, y = battle.CastleY }).reason == 'SHARED_COOLDOWN', '#174 shared 1s cooldown blocks other slot')
+    check(battle.PlayerLeaves == 2 and rpcCaster:GetStatus('gm-profile', 1).usesLeft == 10, '#174 shared cooldown rejection spends nothing')
+    match:steps(60)
+    check(battle.PlayerCastleHP == 800 and battle.EnemyCastleHP == 800, '#174 field miss leaves both castles untouched')
+    check(battle.PlayerLeaves == 2 and rpcCaster:GetStatus('gm-profile', 3).usesLeft == 1, '#174 field miss does not refund leaves or uses')
+    check(rpcCaster:TryCastSkillForUser('gm-user', 3, nil).reason == 'SKILL_COOLDOWN', '#174 individual 14s cooldown still applies')
+
+    -- Stun aimed at enemy castle spends 2 leaves -> 0, leaves castles untouched and does not refund; after 2s total recharge (1 leaf) knockback (2) is still short.
+    local castStun = rpcCaster:TryCastSkillForUser('gm-user', 4, { x = battle.EnemyCastleX, y = battle.CastleY })
+    check(castStun.accepted and battle.PlayerLeaves == 0 and rpcCaster:GetStatus('gm-profile', 4).usesLeft == 1, '#174 stun spends 2 leaves and 1 use')
+    match:steps(60)
+    check(battle.EnemyCastleHP == 800 and battle.PlayerCastleHP == 800 and battle.PlayerLeaves == 1, '#174 stun on castle deals 0 damage and only normal 2s recharge yields 1 leaf')
+    check(rpcCaster:TryCastSkillForUser('gm-user', 1, { x = battle.PlayerCastleX, y = battle.CastleY }).reason == 'NO_LEAVES', '#174 insufficient leaves rejected')
+    check(rpcCaster:GetStatus('gm-profile', 1).usesLeft == 10 and rpcCaster:GetStatus('gm-profile', 1).cooldownRemaining == 0, '#174 NO_LEAVES spends no use and starts no cooldown')
+
+    -- Knockback aimed at enemy castle (wait 2s more -> 2 leaves) with nearby enemy: damages enemy only, castle unaffected.
+    match:steps(120)
+    check(battle.PlayerLeaves == 2, '#174 regenerated to 2 leaves')
+    local guardEnemy = addEnemyTarget('castleGuard', battle.EnemyCastleX - 0.5, battle.CastleY, 100)
+    local castKnock = rpcCaster:TryCastSkillForUser('gm-user', 1, { x = battle.EnemyCastleX, y = battle.CastleY })
+    check(castKnock.accepted and battle.PlayerLeaves == 0 and rpcCaster:GetStatus('gm-profile', 1).usesLeft == 9, '#174 knockback spends 2 leaves and 1 use')
+    match:steps(60)
+    check(guardEnemy.unit.Hp == 85 and guardEnemy.position.x < battle.EnemyCastleX - 0.5, '#174 knockback hits and pushes enemy monster outward')
+    check(battle.EnemyCastleHP == 800 and battle.PlayerCastleHP == 800, '#174 castles remain completely immune to knockback')
+
+    -- Concurrency race A: 2 leaves left, card (2-cost) accepted FIRST -> skill (2-cost) fails NO_LEAVES.
+    match:steps(180)
+    check(battle.PlayerLeaves == 2, '#174 race A starts at 2 leaves')
+    local handA = putCardInHand('monster_warrior')
+    senderUserId = 'gm-user'
+    room:RequestSummon('monster_warrior', -2, 0, battle.SessionGeneration, battle.SummonSequence)
+    local raceASkill = rpcCaster:TryCastSkillForUser('gm-user', 1, { x = 3, y = 0 })
+    check(battle.PlayerAlive == 1 and battle.PlayerHand ~= handA and battle.PlayerLeaves == 0, '#174 race A card succeeds and rotates hand')
+    check(not raceASkill.accepted and raceASkill.reason == 'NO_LEAVES' and rpcCaster:GetStatus('gm-profile', 1).usesLeft == 9, '#174 race A skill fails NO_LEAVES without spending use')
+
+    -- Concurrency race B: 2 leaves left, skill (2-cost) accepted FIRST -> card (2-cost) fails NO_LEAVES.
+    match:steps(240)
+    check(battle.PlayerLeaves == 2, '#174 race B starts at 2 leaves')
+    local handB = putCardInHand('monster_warrior')
+    local raceBSkill = rpcCaster:TryCastSkillForUser('gm-user', 1, { x = 3, y = 0 })
+    senderUserId = 'gm-user'
+    local seqBeforeB = battle.SummonSequence
+    room:RequestSummon('monster_warrior', -2, 0, battle.SessionGeneration, battle.SummonSequence)
+    check(raceBSkill.accepted and battle.PlayerLeaves == 0 and battle.PlayerHand == handB, '#174 race B skill succeeds without rotating hand')
+    check(battle.PlayerAlive == 1 and battle.SummonSequence == seqBeforeB + 1 and room.DeploymentFeedback == 'NO_LEAVES', '#174 race B card fails NO_LEAVES without spawning or rotating')
+
+    -- Duplicate serial resend in realtime round cannot double-spend or fire again even after leaves regen and CD expires.
+    match:steps(240)
+    check(battle.PlayerLeaves == 2, '#174 ready for serial resend check')
+    local prevReplies = #replies
+    local usesBeforeSerial = rpcCaster:GetStatus('gm-profile', 1).usesLeft
+    senderUserId = 'gm-user'
+    rpcCaster:RequestCastPlayerSkillAt(1, 3, 0, 99, battle.SessionGeneration)
+    check(#replies == prevReplies + 1 and replies[#replies].accepted and battle.PlayerLeaves == 0 and rpcCaster:GetStatus('gm-profile', 1).usesLeft == usesBeforeSerial - 1, '#174 first serial=99 accepted')
+    match:steps(240)
+    check(battle.PlayerLeaves == 2, '#174 regenerated for resend')
+    rpcCaster:RequestCastPlayerSkillAt(1, 3, 0, 99, battle.SessionGeneration)
+    check(#replies == prevReplies + 2 and not replies[#replies].accepted and replies[#replies].reason == 'STALE'
+        and battle.PlayerLeaves == 2 and rpcCaster:GetStatus('gm-profile', 1).usesLeft == usesBeforeSerial - 1, '#174 resent serial=99 rejected STALE with zero spend')
+
+    -- Exhaustion check: even with full 10 leaves, 0 uses left cannot cast.
+    local playerState = rpcCaster:EnsurePlayerState('gm-profile')
+    local stunState = rpcCaster:EnsureSkillState(playerState, rpcCaster:ResolveSkill('gm-profile', 4))
+    stunState.usesLeft = 0
+    stunState.readyAt = 0
+    battle:RealtimeSide('PLAYER').leaves = 10
+    battle.PlayerLeaves = 10
+    local exhausted = rpcCaster:TryCastSkillForUser('gm-user', 4, { x = 3, y = 0 })
+    check(not exhausted.accepted and exhausted.reason == 'NO_USES' and battle.PlayerLeaves == 10, '#174 exhausted skill rejected even at 10 leaves')
+
+    -- Stale generation & post-result requests rejected without spend.
+    local prevGen = battle.SessionGeneration
+    battle.EnemyCastleHP = 0
+    battle:StepSimulation(1 / 60)
+    check(battle.Phase == 'RESULT' and battle.Result == 'WIN', '#174 round ended')
+    local endedCast = rpcCaster:TryCastSkillForUser('gm-user', 1, { x = 3, y = 0 })
+    check(not endedCast.accepted and endedCast.reason == 'NOT_BATTLE' and battle.PlayerLeaves == 10, '#174 ended round rejects skill cast')
+
+    -- Replay resets leaves, uses, cooldowns, pending hits, and seenPointSerials while keeping entry loadout.
+    senderUserId = 'gm-user'
+    room:RequestRoundAction('REPLAY', prevGen)
+    check(battle:IsBattleActive() and battle.SessionGeneration > prevGen, '#174 replay starts new round')
+    check(battle.PlayerLeaves == 5 and rpcCaster:GetStatus('gm-profile', 1).usesLeft == 10
+        and rpcCaster:GetStatus('gm-profile', 3).usesLeft == 2 and rpcCaster:GetStatus('gm-profile', 4).usesLeft == 2, '#174 replay resets leaves and all skill uses')
+    check(rpcCaster:GetStatus('gm-profile', 3).cooldownRemaining == 0 and rpcCaster:GetPendingCount() == 0, '#174 replay clears cooldowns and pending hits')
+    -- Old generation cast ignored completely.
+    local repliesBeforeOldGen = #replies
+    rpcCaster:RequestCastPlayerSkillAt(1, 3, 0, 1, prevGen)
+    check(#replies == repliesBeforeOldGen and battle.PlayerLeaves == 5, '#174 old generation point cast ignored')
+    -- Serial 99 works again in the fresh round because replay cleared seenPointSerials.
+    rpcCaster:RequestCastPlayerSkillAt(1, 3, 0, 99, battle.SessionGeneration)
+    check(#replies == repliesBeforeOldGen + 1 and replies[#replies].accepted and battle.PlayerLeaves == 3, '#174 replay resets seen point serials')
+
+    -- Unpriced skill in realtime rejected without spending leaves or uses.
+    local customSkill = rpcCaster:ResolveSkill('gm-profile', 1)
+    local savedId = customSkill.SkillId
+    customSkill.SkillId = 'unpriced_skill'
+    match:steps(60)
+    local unpriced = rpcCaster:TryCastSkillForUser('gm-user', 1, { x = 3, y = 0 })
+    check(not unpriced.accepted and unpriced.reason == 'UNSUPPORTED' and battle.PlayerLeaves == 3, '#174 unpriced realtime skill rejected')
+    customSkill.SkillId = savedId
+
+    -- Client HUD cost badges, affordability tint, tooltip cost, NO_LEAVES banner, and mutual exclusion with hand card selection.
+    local oldUi, oldUiLogic = _TestBattleUI, _UILogic
+    local summonCancels = 0
+    _TestBattleUI = { CancelSummon = function() summonCancels = summonCancels + 1 end }
+    _UILogic = { ScreenToWorldPosition = function() return Vector2(0, 0) end }
+    local rtInput, rtParts = skillBarClient()
+    rtInput.ClickSoundRUID = ''
+    rtInput.HoverSoundRUID = ''
+    _UserService.LocalPlayer = owner
+    _InputService.GetCursorPosition = function() return Vector2(0, 0) end
+    _InputService.IsPointerOverUI = function() return true end
+    battle:RealtimeSide('PLAYER').leaves = 2
+    battle.PlayerLeaves = 2
+    rtInput:OnUpdate(0)
+    check(rtParts.Cost1.Enable and rtParts.Cost1.TextGUIRendererComponent.Text == '楓葉 2', '#174 slot 1 displays knockback cost 2')
+    check(rtParts.Cost2.Enable == false, '#174 empty slot 2 hides cost badge')
+    check(rtParts.Cost3.Enable and rtParts.Cost3.TextGUIRendererComponent.Text == '楓葉 3', '#174 slot 3 displays field cost 3')
+    check(rtParts.Cost4.Enable and rtParts.Cost4.TextGUIRendererComponent.Text == '楓葉 2', '#174 slot 4 displays stun cost 2')
+    check(rtParts.Cost1.SpriteGUIRendererComponent.Color.g > rtParts.Cost1.SpriteGUIRendererComponent.Color.r, '#174 affordable badge is green')
+    check(rtParts.Cost3.SpriteGUIRendererComponent.Color.r > rtParts.Cost3.SpriteGUIRendererComponent.Color.g, '#174 unaffordable badge is red')
+    rtInput:OnSlotHoverEnter(3)
+    rtInput:OnUpdate(0)
+    check(rtParts.Tooltip:GetChildByName('Title').TextGUIRendererComponent.Text == '天怒　Lv.1　·　楓葉 3', '#174 realtime tooltip shows leaf cost')
+    rtInput:OnSlotHoverExit(3)
+    rtInput:Cast(2)
+    check(summonCancels == 0, '#174 empty skill slot press does not cancel selected summon card')
+    rtInput:Cast(4)
+    rtInput:OnUpdate(0)
+    check(summonCancels == 1 and rtParts.Aim4.Enable, '#174 valid point skill aim cancels selected summon card')
+    rtInput:CancelAiming()
+    rtInput:OnUpdate(0)
+    check(not rtParts.Aim4.Enable, '#174 cancel closes aim frame')
+    rtInput:TriggerRejectFeedback(3, 'NO_LEAVES')
+    check(rtInput._T.feedbackText == '楓葉不足', '#174 NO_LEAVES feedback message shown')
+    battle:RealtimeSide('PLAYER').leaves = 5
+    battle.PlayerLeaves = 5
+    rtInput:OnUpdate(0)
+    check(rtParts.Cost3.SpriteGUIRendererComponent.Color.g > rtParts.Cost3.SpriteGUIRendererComponent.Color.r, '#174 badge turns green once leaves suffice')
+    _TestBattleUI, _UILogic = oldUi, oldUiLogic
+
+    -- Formal match has NO leaf cost restriction and hides cost badges.
+    local formal = newMatch()
+    formal:user('u-home', 'home')
+    formal:unit('home_1', 'PLAYER', 'monster_home', 400)
+    formal:unit('away_1', 'ENEMY', 'monster_away', 400)
+    formal:begin()
+    check(not formal.session.Realtime and formal.session.PlayerLeaves == 0, '#174 formal match is not realtime')
+    check(formal.session._T.skillCaster:TryCastSkillForUser('u-home', 1).accepted, '#174 formal match casts with 0 leaves')
+    local formalInput, formalParts = skillBarClient()
+    _UserService.LocalPlayer = formal.users[1]
+    formalInput:OnUpdate(0)
+    check(formalParts.Cost1.Enable == false, '#174 formal match hides skill leaf cost badge')
+
+    KeyboardKey = oldKey
+    _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
 end
 
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))

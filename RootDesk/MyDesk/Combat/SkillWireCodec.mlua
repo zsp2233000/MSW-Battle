@@ -13,8 +13,12 @@ script SkillWireCodec extends Logic
             table.insert(definitions, string.format("%d\t%s\t%s\t%d\t%d\t%s\t%g", row.slot, row.name, row.icon,
                 row.maxUses, row.castable and 1 or 0, row.aims and "POINT" or "FIELD", row.radius))
             local detail = row.detail
-            table.insert(details, string.format("%d\t%d\t%g\t%s\t%g\t%g\t%d",
-                row.slot, detail.damage, detail.cooldown, detail.controlType, detail.primary, detail.secondary, detail.level or 1))
+            local rowDetail = string.format("%d\t%d\t%g\t%s\t%g\t%g\t%d",
+                row.slot, detail.damage, detail.cooldown, detail.controlType, detail.primary, detail.secondary, detail.level or 1)
+            if (detail.leafCost or 0) > 0 then
+                rowDetail = rowDetail .. string.format("\t%d", detail.leafCost)
+            end
+            table.insert(details, rowDetail)
         end
         return { definition = table.concat(definitions, "\n"), details = table.concat(details, "\n") }
     end
@@ -56,7 +60,7 @@ script SkillWireCodec extends Logic
             local damage, cooldown = tonumber(cells[2]), tonumber(cells[3])
             if skill ~= nil and damage ~= nil and cooldown ~= nil then
                 skill.detail = { level = tonumber(cells[7]) or 1, damage = damage, cooldown = cooldown, controlType = cells[4] or "NONE",
-                    primary = tonumber(cells[5]) or 0, secondary = tonumber(cells[6]) or 0 }
+                    primary = tonumber(cells[5]) or 0, secondary = tonumber(cells[6]) or 0, leafCost = tonumber(cells[8]) or 0 }
             end
         end
         for line in string.gmatch(stateText or "", "[^\n]+") do

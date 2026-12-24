@@ -843,6 +843,38 @@ do
     local old = codec:Decode("1\t舊技能\t\t2\t1", "", "D\t1\t14\n1\t0\t1025")
     check(old[1].usesLeft == 0 and old[1].readyAt == 1025 and old[1].cooldownDuration == 14 and old[1].cooldownSource == nil,
         "legacy snapshot retains its duration without inventing a cooldown cause")
+    local realtimeBar = codec:EncodeBar({
+        { slot = 1, name = "天怒", icon = "", maxUses = 2, castable = true, aims = false, radius = 0,
+            detail = { damage = 20, cooldown = 14, controlType = "NONE", primary = 0, secondary = 0, level = 1, leafCost = 3 } },
+        { slot = 2, name = "無價", icon = "", maxUses = 2, castable = true, aims = false, radius = 0,
+            detail = { damage = 10, cooldown = 1, controlType = "NONE", primary = 0, secondary = 0, level = 1, leafCost = 0 } },
+    })
+    check(realtimeBar.details == "1\t20\t14\tNONE\t0\t0\t1\t3\n2\t10\t1\tNONE\t0\t0\t1",
+        "optional leafCost is appended only when positive: " .. tostring(realtimeBar.details))
+    local decodedRealtime = codec:Decode(realtimeBar.definition, realtimeBar.details, "")
+    check(decodedRealtime[1].detail.leafCost == 3 and decodedRealtime[2].detail.leafCost == 0, "leafCost round-trips and defaults to 0")
+end
+
+-- Realtime leaf cost projection in PlayerSkillBarState: shown and checked only when realtime is true.
+do
+    local model = newSkillBarState()
+    local stubCaster = { CheckSkillPoint = function() return "" end }
+    local def = "1\t天怒\t\t2\t1\tFIELD\t0\n2\t破陣\t\t10\t1\tPOINT\t1.4\n3\t未定\t\t2\t1\tFIELD\t0"
+    local det = "1\t20\t14\tNONE\t0\t0\t1\t3\n2\t15\t1\tKNOCKBACK\t0.8\t0\t1\t2\n3\t10\t5\tNONE\t0\t0\t1"
+    local function frame(isRealtime, leaves)
+        return model:Sync({ caster = stubCaster, matchKey = isRealtime and "test:2" or "match-1",
+            definition = def, details = det, state = "", realtime = isRealtime, leaves = leaves,
+            toFieldX = function(x) return x end }, 0, 100, 4, nil)
+    end
+    local formal = frame(false, 0).bar.slots
+    check(formal[1].leafCost == 0 and formal[1].affordable == true and formal[3].status == "READY", "formal mode ignores leaf cost")
+    local live = frame(true, 2).bar.slots
+    check(live[1].leafCost == 3 and live[1].affordable == false and live[1].status == "READY", "slot 1 shows unaffordable cost 3 at 2 leaves")
+    check(live[2].leafCost == 2 and live[2].affordable == true and live[2].status == "READY", "slot 2 shows affordable cost 2 at 2 leaves")
+    check(live[3].leafCost == 0 and live[3].affordable == false and live[3].status == "UNAVAILABLE", "unpriced skill is unavailable in realtime")
+    check(model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
+        realtime = true, leaves = 2, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 3 }, 0, 100).request == nil,
+        "unpriced realtime skill sends no request")
 end
 
 -- BAR VIEW: one slot as the client shows it, from the published texts and the server clock.
