@@ -1,6 +1,7 @@
 @Component
 script TestBattleRoom extends Component
 
+    property number MidfieldX = 0.5
     property string SharedMemoryName = "TestBattle"
     property integer MaxSessionReadAttempts = 5
     @Sync property string OwnerUserId = ""
@@ -231,27 +232,26 @@ script TestBattleRoom extends Component
         return battle:PlayRealtimeCard(faction, monsterId, x, y, generation, sequence)
     end
 
-    method void DeployComputer(any battle, table hand, integer leaves, integer sequence)
-        -- Choose only affordable held cards; leave all spending and rotation to the shared purchase.
-        local melee, shooter = "", ""
-        for _, id in ipairs(hand) do
+    @ExecSpace("ServerOnly")
+    method void DeployComputer(any battle, table purchase)
+        -- Choose the cheapest affordable card in each role; the shared purchase owns spending and rotation.
+        local cheapest = {}
+        for _, id in ipairs(purchase.hand) do
             local cost = battle:RealtimeCost(id)
-            if cost <= leaves then
-                if battle:GetMonsterProfile(id).MonsterType == "SHOOTER" then
-                    if shooter == "" or cost < battle:RealtimeCost(shooter) then shooter = id end
-                elseif melee == "" or cost < battle:RealtimeCost(melee) then
-                    melee = id
-                end
+            if cost <= purchase.leaves then
+                local role = battle:GetMonsterProfile(id).MonsterType == "SHOOTER" and "shooter" or "melee"
+                if cheapest[role] == nil or cost < battle:RealtimeCost(cheapest[role]) then cheapest[role] = id end
             end
         end
-        if melee == "" and shooter == "" then return end
+        local melee, shooter = cheapest.melee, cheapest.shooter
+        if melee == nil and shooter == nil then return end
         local threat = self:ClosestInvader(battle)
-        local defend = threat ~= nil and melee ~= ""
-        local ranged = melee == "" or (not defend and shooter ~= "" and self:NeedsShooter(battle))
+        local defend = threat ~= nil and melee ~= nil
+        local ranged = melee == nil or (not defend and shooter ~= nil and self:NeedsShooter(battle))
         local card = ranged and shooter or melee
         local point = self:ComputerPoint(battle, defend and threat or nil, ranged)
         if point == nil then return end
-        local status = self:Summon(self.OwnerUserId, "ENEMY", card, point.x, point.y, battle.SessionGeneration, sequence)
+        local status = self:Summon(self.OwnerUserId, "ENEMY", card, point.x, point.y, battle.SessionGeneration, purchase.sequence)
         if status == "ADDED" then
             log("[VRF][Computer] " .. (defend and "INTERCEPT" or "PUSH") .. " " .. card
                 .. " x=" .. tostring(point.x) .. " y=" .. tostring(point.y) .. " remaining=" .. tostring(battle.SecondsLeft))
@@ -264,7 +264,7 @@ script TestBattleRoom extends Component
         local closest, best
         for _, entity in ipairs(battle:GetLivingUnits("PLAYER")) do
             local p = entity.TransformComponent.WorldPosition
-            if p.x > 0.5 then
+            if p.x > self.MidfieldX then
                 local dx, dy = p.x - battle.EnemyCastleX, p.y - battle.CastleY
                 local distance = dx * dx + dy * dy
                 if best == nil or distance < best then closest, best = p, distance end
@@ -293,7 +293,7 @@ script TestBattleRoom extends Component
                 x = threat.x + (battle.EnemyCastleX - threat.x) * fraction
                 y = threat.y + (battle.CastleY - threat.y) * fraction
             else
-                x = ranged and 3.5 or 1.5
+                x = self.MidfieldX + (ranged and 3 or 1)
                 y = battle.CastleY + (fraction - 0.5) * 4
             end
             if self:CheckSummonPoint(battle, "ENEMY", x, y) == "" then return Vector3(x, y, 0) end
@@ -303,7 +303,7 @@ script TestBattleRoom extends Component
 
     @ExecSpace("ServerOnly")
     method string CheckSummonPoint(any battle, string faction, number x, number y)
-        if (faction == "PLAYER" and x >= 0.5) or (faction == "ENEMY" and x <= 0.5) then return "WRONG_HALF" end
+        if (faction == "PLAYER" and x >= self.MidfieldX) or (faction == "ENEMY" and x <= self.MidfieldX) then return "WRONG_HALF" end
         if not _FormationMapLayout:IsWalkableOn(battle:GetRectTileMapComponent(), x, y) then return "BLOCKED" end
         return ""
     end

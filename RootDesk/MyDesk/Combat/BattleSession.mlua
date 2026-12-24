@@ -748,7 +748,10 @@ script BattleSession extends Component
         if side.elapsed + self.DeadlineTolerance < self.ComputerDecisionSeconds then return end
         side.elapsed = 0
         local room = self:GetTestBattleRoom()
-        if isvalid(room) then room:DeployComputer(self, side.hand, side.leaves, side.sequence) end
+        if isvalid(room) then
+            -- Expose the current purchase only, never the waiting queue or the other player's cards.
+            room:DeployComputer(self, { hand = side.hand, leaves = side.leaves, sequence = side.sequence })
+        end
     end
 
     @ExecSpace("ServerOnly")

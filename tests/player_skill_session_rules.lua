@@ -420,6 +420,10 @@ do
         math.random = random
         return draws
     end
+    local function cards(side)
+        local state = battle:RealtimeSide(side)
+        return table.concat(state.hand, ',') .. '/' .. table.concat(state.queue, ',')
+    end
     -- Exercise the real decision clock before isolating the economy and siege scenarios below.
     do
         local function openingMove(hidden)
@@ -479,13 +483,12 @@ do
             and point.x > 5 and point.x < battle.EnemyCastleX and point.y < 2 and point.y > battle.CastleY
             and side.leaves == 1, 'intercept between intruder and castle instead of supporting with a shooter')
         command('STOP')
-        caster.CastForParticipant = cast
         side = pairRound()
-        local original = table.concat(side.hand) .. table.concat(side.queue)
+        local original = cards('ENEMY')
         local getTile = map.tiles.GetTile
         map.tiles.GetTile = function() return nil end
         battle:StepSimulation(1)
-        check(battle.EnemyAlive == 0 and side.leaves == 5 and table.concat(side.hand)..table.concat(side.queue) == original,
+        check(battle.EnemyAlive == 0 and side.leaves == 5 and cards('ENEMY') == original,
             'no walkable ground means no purchase or free redraw')
         map.tiles.GetTile = getTile
         room._T.leaving = true
@@ -501,15 +504,14 @@ do
         fixedDeal('REPLAY')
         battle:StepSimulation(0.2)
         check(battle.EnemyAlive == 0 and battle:RealtimeSide('ENEMY').leaves == 5, 'replay discards prior decision time')
-        command('STOP')
+        for second = 1, 180 do battle:StepSimulation(1) end
+        check(battle.Phase == 'RESULT' and battle.EnemyAlive > 6, 'computer repeatedly deploys without casting for the whole round')
+        caster.CastForParticipant = cast
+        command('EDIT')
     end
     battle.ComputerDecisionSeconds = 181
     local opening = 'monster_shooter,monster_star_pixie,monster_sun_pixie'
     check(fixedDeal('REALTIME') == 10 and battle.PlayerHand == opening, 'each side shuffles once before dealing')
-    local function cards(side)
-        local state = battle:RealtimeSide(side)
-        return table.concat(state.hand, ',') .. '/' .. table.concat(state.queue, ',')
-    end
     check(cards('PLAYER') == opening .. '/monster_tank,monster_warrior,monster_monkey', 'remaining cards wait in order')
     check(cards('ENEMY') == 'monster_tank,monster_metal_beetle,monster_warrior/monster_dark_centaur,monster_monkey,monster_shooter',
         'computer has the six default cards and its own shuffle')
