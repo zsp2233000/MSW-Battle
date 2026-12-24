@@ -97,6 +97,12 @@ script BattleAttackComposition extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean HasCommittedStrike()
+        -- Only an undelivered swing or launch locks pursuit; a ball already in flight never does.
+        return self._T.pendingStrike ~= nil
+    end
+
+    @ExecSpace("ServerOnly")
     method void Advance(number delta)
         -- Own the whole actor step: pursuit, impact and facing-lock expiry, in that order.
         if delta < 0 then

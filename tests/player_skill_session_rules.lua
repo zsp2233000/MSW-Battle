@@ -300,6 +300,23 @@ do
     offlineUserId, senderUserId = nil, nil
 end
 
+-- #172: ordinary sessions keep map-wide pursuit and their original retarget interval.
+do
+    local match = newMatch()
+    local hunter = match:fighter('hunter', 'PLAYER', 'hunter', { x = -5 })
+    local old = match:unit('old', 'ENEMY', 'guard', 100)
+    old.entity.TransformComponent.WorldPosition.x = 4
+    match:begin()
+    match:steps(1)
+    check(hunter.unit.CurrentTargetName == 'old' and hunter.position.x > -5, 'ordinary pursuit still spans the map')
+    local near = match:unit('near', 'ENEMY', 'guard', 100)
+    near.entity.TransformComponent.WorldPosition.x = -3
+    match:steps(1)
+    check(hunter.unit.CurrentTargetName == 'old', 'ordinary pursuit does not reselect early')
+    match:steps(31)
+    check(hunter.unit.CurrentTargetName == 'near', 'ordinary pursuit still reselects on its timer')
+end
+
 -- #148: enter via the test room's authorized ownership and deployment boundary, then use the same two RPCs as a matched player.
 do
     local match = newMatch({ matched = false })
@@ -532,8 +549,16 @@ do
     check(battle.PlayerAlive == 0 and balances(5,5), 'old intent cannot play a repeated hand after replay')
     -- #171: insert real fighters only in this fixture; no gameplay shortcut to free summons.
     local function siege(side, x, ranged, y)
-        return match:fighter(side .. 'Raider', side, 'raider', {
+        local fighter = match:fighter(side .. 'Raider', side, 'raider', {
             x = x, y = y or 0.5, projectile = ranged, range = ranged and 3 or 1 })
+        -- The default fighter stub only measures X. Include facing and height for off-axis encounters.
+        function fighter.attack:IsTargetInRange(target, direction)
+            local p = target.TransformComponent.WorldPosition
+            local forward = (p.x - fighter.position.x) * direction
+            return forward >= 0 and forward <= fighter.unit.AttackRange + (target.halfWidth or 0)
+                and math.abs(p.y - fighter.position.y) <= fighter.unit.AttackRangeY
+        end
+        return fighter
     end
     local raider = siege('PLAYER', 4)
     match:steps(60)
@@ -643,6 +668,126 @@ do
         check(shot.attack:GetProjectileCount() == 0 and shot.unit.CombatState == 'RESULT_STOP', 'stop outstanding work')
         resetSiege()
     end
+    -- #172: stationary defenders isolate the attacker's choice from their own pursuit.
+    local function guard(name, x, y)
+        local defender = match:unit(name, 'ENEMY', 'guard', 100)
+        defender.entity.TransformComponent.WorldPosition = Vector3(x, y or 0.5, 0)
+        return defender
+    end
+    do
+        local attacker = siege('PLAYER', 6.5)
+        local first = guard('first', 6.5, 3.01)
+        local second = guard('second', 4)
+        match:steps(1)
+        check(attacker.unit.CurrentTargetName == 'second' and attacker.unit.AttackSerial == 0,
+            'exact alert boundary attracts pursuit but does not widen melee reach')
+        first.entity.TransformComponent.WorldPosition = Vector3(attacker.position.x + 1.75, 0.5, 0)
+        match:steps(1)
+        check(attacker.unit.CurrentTargetName == 'first', 'closer reinforcement wins before the normal retarget timer')
+        first.entity.TransformComponent.WorldPosition = Vector3(attacker.position.x, 3.5, 0)
+        second.entity.TransformComponent.WorldPosition.x = attacker.position.x - 3
+        match:steps(1)
+        check(attacker.unit.CurrentTargetName == '' and attacker.unit.AttackSerial == 1,
+            'immediately resume attacking the castle when both defenders leave')
+    end
+    resetSiege()
+    do
+        local shooter = siege('PLAYER', 4.5, true)
+        local front = guard('edge', 7.7)
+        local behind = guard('rear', 1.4)
+        -- Simulate hit boxes extending 0.25 beyond the standing point on either side.
+        front.entity.halfWidth, behind.entity.halfWidth = 0.25, 0.25
+        match:steps(1)
+        check(shooter.unit.CurrentTargetName == 'edge' and shooter.unit.AttackSerial == 1,
+            'a hittable forward collider intercepts outside the radius; a nearer rear one does not')
+        match:steps(120)
+        check(front.unit.Hp < 100 and behind.unit.Hp == 100 and battle.EnemyCastleHP == 800,
+            'the intercepted projectile lands on the forward defender, not the building')
+    end
+    resetSiege()
+    do
+        local attacker = siege('PLAYER', 6.5)
+        attacker.unit.AttackAnimationDuration = 0.1 -- shorter than the 0.3s impact delay
+        match:steps(2)
+        local rescue = guard('rescue', 5.75)
+        match:steps(10)
+        check(attacker.unit:GetFacing() == 1 and attacker.unit.CurrentTargetName == '' and rescue.unit.Hp == 100,
+            'a late reinforcement cannot turn a committed castle swing before its impact')
+        match:steps(7)
+        check(battle.EnemyCastleHP == 793 and rescue.unit.Hp == 100, 'finish the locked castle hit once')
+        match:steps(66)
+        check(attacker.unit:GetFacing() == -1 and rescue.unit.Hp == 93 and battle.EnemyCastleHP == 793,
+            'turn and hit the reinforcement on the next attack')
+    end
+    resetSiege()
+    do
+        local shooter = siege('PLAYER', 4.5, true)
+        match:steps(35)
+        check(shooter.attack:GetProjectileCount() == 1 and battle.EnemyCastleHP == 800, 'castle shot is travelling')
+        local rescue = guard('interceptor', 3.5)
+        match:steps(2)
+        check(shooter.unit:GetFacing() == -1 and shooter.unit.CurrentTargetName == 'interceptor',
+            'a flying ball does not delay interception')
+        match:steps(48)
+        check(shooter.attack:GetProjectileCount() == 2 and battle.EnemyCastleHP == 800,
+            'shooter can fire at a reinforcement before the first ball lands')
+        match:steps(30)
+        check(rescue.unit.Hp == 93 and battle.EnemyCastleHP == 793,
+            'each of the two balls reaches its original target')
+        rescue.unit:ApplyResolvedDamage(100, nil, false, '')
+        match:steps(10)
+        check(shooter.unit.CurrentTargetName == '' and shooter.unit:GetFacing() == 1, 'resume after the interceptor dies')
+        match:steps(110)
+        check(battle.EnemyCastleHP == 786, 'the next shot after the rescue dies reaches the castle')
+    end
+    resetSiege()
+    do
+        local shooter = siege('PLAYER', 4.5, true)
+        local late = guard('late', 1.49)
+        local original = guard('original', 1.5)
+        match:steps(1)
+        check(shooter.unit.CurrentTargetName == 'original', 'longer horizontal range determines the inclusive alert boundary')
+        late.entity.TransformComponent.WorldPosition.x = 1.5
+        match:steps(35)
+        check(shooter.unit.CurrentTargetName == 'original', 'keep the valid original target on equal distances')
+        original.entity.TransformComponent.WorldPosition.x = 0.6
+        match:steps(1)
+        check(shooter.unit.CurrentTargetName == 'late', 'replace a departed original immediately')
+    end
+    resetSiege()
+    do
+        local melee = siege('PLAYER', 6.5)
+        match:steps(4)
+        local temporary = guard('temporary', 5.75)
+        temporary.unit:ApplyResolvedDamage(100, nil, false, '')
+        match:steps(80)
+        check(battle.EnemyCastleHP == 786 and melee.unit.AttackSerial == 2, 'dead relief never draws an empty swing')
+    end
+    resetSiege()
+    do
+        local attacker = siege('PLAYER', 6.5)
+        match:steps(5)
+        local rescue = guard('rescue', 5.75)
+        attacker.unit:ApplyStun(0.55)
+        match:steps(21)
+        check(attacker.unit.StunActive and battle.EnemyCastleHP == 800 and rescue.unit.Hp == 100,
+            'stun cancels an undelivered castle strike even if relief has arrived')
+        match:steps(60)
+        check(rescue.unit.Hp == 93 and battle.EnemyCastleHP == 800, 'after stun the next attack intercepts normally')
+    end
+    resetSiege()
+    do
+        local attacker = siege('PLAYER', 6.5)
+        local far = guard('distant', 1)
+        match:steps(2)
+        check(attacker.unit.CurrentTargetName == '' and attacker.unit:GetFacing() == 1,
+            'distant bait does not divert a realtime attacker')
+        far.entity.TransformComponent.WorldPosition.x = 6
+        attacker.unit:ApplyResolvedDamage(100, nil, false, '')
+        match:steps(30)
+        check(battle.EnemyCastleHP == 800 and far.unit.Hp == 100, 'death cancels the attack instead of retargeting it')
+    end
+    resetSiege()
     roster = {}
     battle:EndManualSimulation()
     command('STOP')
