@@ -448,6 +448,22 @@ script BattleAttackComposition extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean InForwardSweep(Entity target, number facing, table groups)
+        -- All candidates in a collision group share one native query during this target scan.
+        local hit = target.HitComponent
+        if not isvalid(hit) or not hit.EnableInHierarchy then return false end
+        local group = hit.CollisionGroup
+        if groups[group] == nil then
+            local simulator = _CollisionService:GetSimulator(self.Entity)
+            groups[group] = simulator:OverlapAll(group, self:GetAttackShape(facing))
+        end
+        for _, collider in ipairs(groups[group]) do
+            if collider == hit then return true end
+        end
+        return false
+    end
+
+    @ExecSpace("ServerOnly")
     method boolean OverlapsHitBox(Entity target, any shape)
         -- Report whether the target's enabled hit box overlaps the shape.
         if not isvalid(target) then return false end

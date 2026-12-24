@@ -223,13 +223,23 @@ script BattleUnitMotion extends Component
         -- Reinforcements may arrive or leave between any two unlocked pursuit steps.
         if session.Realtime or target == nil or not isvalid(targetUnit) or not targetUnit:IsAlive() or self._T.retargetRemaining <= 0 then
             self._T.retargetRemaining = unit.RetargetInterval
-            target = self:FindNearestEnemy(target)
-            local name = isvalid(target) and target.Name or ""
-            if session.Realtime and name ~= unit.CurrentTargetName then
-                log("[VRF][Intercept] " .. self.Entity.Name .. " target=" .. (name ~= "" and name or "CASTLE"))
+            local preferred = target
+            target = self:FindNearestEnemy(preferred)
+            if session.Realtime and target == nil then
+                -- A turn back to the castle exposes a different forward hit box before this strike.
+                local castle = session:OpposingCastle(unit.Faction)
+                local facing = unit:GetFacing()
+                if castle ~= nil then unit:FaceDirection(castle.x - self.Entity.TransformComponent.WorldPosition.x) end
+                if facing ~= unit:GetFacing() then target = self:FindNearestEnemy(preferred) end
             end
             self._T.currentTarget = target
-            if name ~= unit.CurrentTargetName then unit.CurrentTargetName = name end
+            local name = isvalid(target) and target.Name or ""
+            if name ~= unit.CurrentTargetName then
+                unit.CurrentTargetName = name
+                if session.Realtime then
+                    log("[VRF][Intercept] " .. self.Entity.Name .. " target=" .. (name ~= "" and name or "CASTLE"))
+                end
+            end
         end
         local castle = nil
         if session.Realtime and not isvalid(target) then castle = session:OpposingCastle(unit.Faction) end
@@ -246,7 +256,6 @@ script BattleUnitMotion extends Component
         local dx, dy, inRange
         if castle ~= nil then
             dx, dy = castle.x - position.x, castle.y - position.y
-            unit:FaceDirection(dx)
             local reach = attack:CastleReach(castle, unit:GetFacing())
             inRange = reach.inRange
             if reach.aligned then dx = 0 end
@@ -301,8 +310,9 @@ script BattleUnitMotion extends Component
         local best = nil
         local bestDistance = 0
         local alertSquared = nil
-        local attack, facing
+        local attack, facing, groups
         if self._T.session.Realtime then
+            groups = {}
             attack = source:GetComponent("script.BattleAttackComposition")
             facing = sourceUnit:GetFacing()
             alertSquared = math.max(self._T.session.MinimumAlertRadius, sourceUnit.AttackRange) ^ 2
@@ -320,7 +330,7 @@ script BattleUnitMotion extends Component
                     if best == nil or distance < bestDistance or (distance == bestDistance and candidate == preferred) then
                         -- The forward attack can clip a hit box whose feet lie outside the alert circle.
                         if alertSquared == nil or distance <= alertSquared
-                            or (dx * facing >= 0 and attack:IsTargetInRange(candidate, facing)) then
+                            or (dx * facing >= 0 and attack:InForwardSweep(candidate, facing, groups)) then
                             best = candidate
                             bestDistance = distance
                         end

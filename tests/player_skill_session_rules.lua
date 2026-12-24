@@ -669,9 +669,26 @@ do
         resetSiege()
     end
     -- #172: stationary defenders isolate the attacker's choice from their own pursuit.
+    local savedCollision, savedBox = _CollisionService, BoxShape
+    local scans = 0
+    BoxShape = function(center, size) return { center = center, size = size } end
+    _CollisionService = { GetSimulator = function() return {
+        OverlapAll = function(_, group, shape)
+            scans = scans + 1
+            local hits = {}
+            for _, entity in ipairs(battle:GetTargetCandidates()) do
+                local hit, p = entity.HitComponent, entity.TransformComponent.WorldPosition
+                if hit.CollisionGroup == group and math.abs(p.x - shape.center.x) <= shape.size.x/2 + (entity.halfWidth or 0)
+                    and math.abs(p.y - shape.center.y) <= shape.size.y/2 then table.insert(hits, hit) end
+            end
+            return hits
+        end
+    } end }
     local function guard(name, x, y)
         local defender = match:unit(name, 'ENEMY', 'guard', 100)
         defender.entity.TransformComponent.WorldPosition = Vector3(x, y or 0.5, 0)
+        defender.entity.HitComponent.CollisionGroup = 'monster'
+        defender.entity.HitComponent.EnableInHierarchy = true
         return defender
     end
     do
@@ -693,10 +710,22 @@ do
     resetSiege()
     do
         local shooter = siege('PLAYER', 4.5, true)
+        local fallen = guard('fallen', 2)
+        shooter.unit:FaceDirection(-1)
+        fallen.unit:ApplyResolvedDamage(100, nil, false, '')
+        local edge = guard('turn-edge', 7.7)
+        edge.entity.halfWidth = 0.25
+        match:steps(1)
+        check(shooter.unit.CurrentTargetName == 'turn-edge' and shooter.unit.AttackSerial == 1,
+            'check the new forward box before committing to the castle on a turn')
+    end
+    resetSiege()
+    do
+        local shooter = siege('PLAYER', 4.5, true)
         local front = guard('edge', 7.7)
         local behind = guard('rear', 1.4)
-        -- Simulate hit boxes extending 0.25 beyond the standing point on either side.
-        front.entity.halfWidth, behind.entity.halfWidth = 0.25, 0.25
+        -- Even an oversized rear box overlapping the sweep cannot pull the shooter backwards.
+        front.entity.halfWidth, behind.entity.halfWidth = 0.25, 3.2
         match:steps(1)
         check(shooter.unit.CurrentTargetName == 'edge' and shooter.unit.AttackSerial == 1,
             'a hittable forward collider intercepts outside the radius; a nearer rear one does not')
@@ -787,6 +816,16 @@ do
         match:steps(30)
         check(battle.EnemyCastleHP == 800 and far.unit.Hp == 100, 'death cancels the attack instead of retargeting it')
     end
+    resetSiege()
+    do
+        local shooter = siege('PLAYER', 1, true)
+        guard('far-1', 7)
+        guard('far-2', 8)
+        scans = 0
+        match:steps(1)
+        check(scans == 1 and shooter.unit.CurrentTargetName == '', 'reuse one forward overlap query for distant enemies in the same group')
+    end
+    _CollisionService, BoxShape = savedCollision, savedBox
     resetSiege()
     roster = {}
     battle:EndManualSimulation()
