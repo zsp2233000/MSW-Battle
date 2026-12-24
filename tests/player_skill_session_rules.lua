@@ -550,24 +550,33 @@ do
         match.clock = 0
     end
     resetSiege()
-    -- Start off axis on the far side of the central divider. The fake body cannot slide along walls.
-    for y = 1, 4 do map.blocked['0,' .. y] = true end
+    -- The shared template's interior (including the centre stripe) is walkable.
     local flanker = siege('ENEMY', 2, true, 3.5)
-    local crossedWall = false
-    for tick = 1, 600 do
-        match:steps(1)
-        if battle:IsRectTilePositionBlocked(map.tiles, flanker.position) then crossedWall = true end
-    end
-    check(not crossedWall and flanker.position.x < 0 and battle.PlayerCastleHP < 800,
-        'ranged attacker reaches the left castle through the opening, never through a wall')
-    for y = 1, 4 do map.blocked['0,' .. y] = nil end
+    match:steps(600)
+    check(flanker.position.x < 0 and flanker.position.y < 2.1 and battle.PlayerCastleHP < 800,
+        'an off-axis shooter advances across the open field and aligns vertically before firing')
     resetSiege()
+    local hitView, previousView = {}, map.components['script.BattleView']
+    map.components['script.BattleView'] = hitView
+    function hitView:PlayPointEffect(x, y, ruid, ox, oy, generation)
+        self.effect = { x=x, y=y, ruid=ruid, generation=generation }
+    end
+    function hitView:PresentCastleDamage(source, x, y, amount, generation)
+        self.number = { source=source, x=x, y=y, amount=amount, generation=generation }
+    end
     local archer = siege('ENEMY', -4.5, true)
+    archer.unit:SetMonsterIdentity('raider','Raider','test-impact')
     match:steps(21)
     check(archer.attack:GetProjectileCount() == 1 and battle.PlayerCastleHP == 800,
         'a projectile leaves the right army without damaging the castle at launch')
+    check(not hitView.effect and not hitView.number, 'no premature hit presentation')
     match:steps(60)
     check(battle.PlayerCastleHP == 793, 'the projectile damages only the opposing building on arrival')
+    check(hitView.effect and hitView.effect.ruid == 'test-impact' and hitView.effect.x == -6.5 and hitView.effect.y == 0.5
+        and hitView.effect.generation == battle.SessionGeneration, 'play the monster hit clip at the damaged building')
+    check(hitView.number and hitView.number.amount == 7 and hitView.number.source == archer.entity
+        and hitView.number.x == -6.5, 'present the same rolled damage on the castle')
+    map.components['script.BattleView'] = previousView
     resetSiege()
     archer = siege('PLAYER', 5.5, true)
     match:steps(22)

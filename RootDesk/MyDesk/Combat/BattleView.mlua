@@ -171,10 +171,27 @@ script BattleView extends Component
         -- Render the server-resolved amount on the same bodyless target as the hit effect.
         local visual = self:GetDisplayEntity(source)
         if not isvalid(visual) or visual == source then return end
+        self:PlayDamageNumber(source, visual, amount, Vector2(0, 0.8))
+    end
+
+    @ExecSpace("Multicast")
+    method void PresentCastleDamage(Entity source, number x, number y, integer amount, integer generation)
+        -- Use the attacker's damage skin at the projected castle, without adding a defender to the roster.
+        if not self:AcceptRoundEffect(generation) then return end
+        local visual = self:GetDisplayEntity(source)
+        if not isvalid(visual) then return end
+        local origin = visual.TransformComponent.WorldPosition
+        local pointX = self:ProjectX(x, self:GetViewerSign())
+        self:PlayDamageNumber(source, visual, amount, Vector2(pointX - origin.x, y + 1 - origin.y))
+    end
+
+    @ExecSpace("ClientOnly")
+    method void PlayDamageNumber(Entity source, Entity visual, integer amount, Vector2 offset)
+        -- Keep the configured skin and animation identical for unit and castle impacts.
         local settings = source.DamageSkinSettingComponent
         if not isvalid(settings) then return end
         _DamageSkinService:Play(visual, settings.DamageSkinId.DataId, settings.DelayPerAttack, { amount }, settings.TweenType, false,
-            Vector2(0, 0.8), settings.DamageSkinScale, settings.PlayRate, settings.Alpha, settings.LitMode)
+            offset, settings.DamageSkinScale, settings.PlayRate, settings.Alpha, settings.LitMode)
         log("[VRF][BattleView] DAMAGE target=" .. visual.Name .. " amount=" .. tostring(amount))
     end
 

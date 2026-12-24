@@ -103,7 +103,8 @@ script BattleAttackComposition extends Component
             log_warning("[M1][BattleAttackComposition] negative delta rejected")
             return
         end
-        if not isvalid(self:GetActiveSession()) then
+        local session = self:GetActiveSession()
+        if not isvalid(session) then
             self:Cancel()
             return
         end
@@ -123,13 +124,12 @@ script BattleAttackComposition extends Component
         if strike ~= nil then
             self._T.impactRemaining = self._T.impactRemaining - delta
             -- Match the round clock's tolerance when the last impact falls on a frame boundary.
-            local tolerance = strike.castle ~= nil and 0.0000001 or 0
+            local tolerance = strike.castle ~= nil and session.DeadlineTolerance or 0
             if self._T.impactRemaining <= tolerance then
                 self._T.pendingStrike = nil
                 local target, castle = strike.target, strike.castle
                 if castle ~= nil then
-                    local session = self:GetActiveSession()
-                    if castle == session:OpposingCastle(unit.Faction) and self:CastleReach(castle, self:GetStrikeDirection()).inRange then
+                    if self:IsCurrentCastle(session, castle) and self:CastleReach(castle, self:GetStrikeDirection()).inRange then
                         if self:UsesProjectile() then
                             self:LaunchShot(nil, castle)
                         else
@@ -200,11 +200,13 @@ script BattleAttackComposition extends Component
 
     @ExecSpace("ServerOnly")
     method void LaunchProjectile(Entity target)
+        -- Launch at the monster locked by the native single-target adapter.
         if isvalid(target) then self:LaunchShot(target, nil) end
     end
 
     @ExecSpace("ServerOnly")
     method void LaunchShot(Entity target, table castle)
+        -- Start an attacker-owned flight at the configured offset, preserving frame overrun.
         local profile = self._T.profile
         if profile == nil then return end
         local body = self:GetBodyCenter(self.Entity)
@@ -228,18 +230,25 @@ script BattleAttackComposition extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method boolean IsCurrentCastle(any session, table castle)
+        -- A strike and a ball must both retain the very same opposing building until impact.
+        if not isvalid(session) or castle == nil then return false end
+        local unit = self.Entity:GetComponent("script.BattleUnit")
+        return castle == session:OpposingCastle(unit.Faction)
+    end
+
+    @ExecSpace("ServerOnly")
     method void AdvanceProjectiles(number delta)
         -- Fly every ball toward its locked target; a ball strikes on arrival and vanishes if its target is gone.
         local flying = self._T.projectiles
         if flying == nil or #flying == 0 then return end
         local remaining = {}
+        local session = self:GetActiveSession()
         for _, shot in ipairs(flying) do
             local target = shot.target
             local center = nil
-            local session = self:GetActiveSession()
             if shot.castle ~= nil then
-                local unit = self.Entity:GetComponent("script.BattleUnit")
-                if isvalid(session) and shot.castle == session:OpposingCastle(unit.Faction) then center = shot.castle end
+                if self:IsCurrentCastle(session, shot.castle) then center = shot.castle end
             elseif isvalid(target) then
                 local targetUnit = target:GetComponent("script.BattleUnit")
                 if isvalid(targetUnit) and targetUnit:IsAlive() then center = self:GetBodyCenter(target) end
@@ -253,7 +262,7 @@ script BattleAttackComposition extends Component
                 local step = shot.speed * (shot.firstDelta or delta)
                 shot.firstDelta = nil
                 local arrived = distance <= step or distance <= 0.0001
-                if shot.castle ~= nil then arrived = distance <= step + shot.speed * 0.0000001 end
+                if shot.castle ~= nil then arrived = distance <= step + shot.speed * session.DeadlineTolerance end
                 if arrived then
                     self:EndProjectile(shot, "ARRIVE")
                     if shot.castle ~= nil then
@@ -388,6 +397,7 @@ script BattleAttackComposition extends Component
 
     @ExecSpace("ServerOnly")
     method table AttackRectangle(number direction)
+        -- Share the frontal rectangle between native colliders and static castle bounds.
         local transform = self.Entity.TransformComponent
         local position = transform.WorldPosition
         local scale = transform.Scale
@@ -399,6 +409,7 @@ script BattleAttackComposition extends Component
 
     @ExecSpace("ServerOnly")
     method table CastleReach(table castle, number direction)
+        -- Test horizontal alignment and full overlap separately for vertical pursuit.
         local session = self:GetActiveSession()
         local rect = self:AttackRectangle(direction)
         local aligned = math.abs(rect.x - castle.x) <= (rect.w + session.CastleWidth) / 2
@@ -407,6 +418,7 @@ script BattleAttackComposition extends Component
 
     @ExecSpace("ServerOnly")
     method any GetAttackShape(number direction)
+        -- Build the native overlap shape from the same rectangle used at impact.
         local rect = self:AttackRectangle(direction)
         return BoxShape(Vector2(rect.x, rect.y), Vector2(rect.w, rect.h), 0)
     end

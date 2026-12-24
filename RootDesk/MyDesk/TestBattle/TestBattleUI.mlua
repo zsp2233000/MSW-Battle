@@ -194,9 +194,11 @@ script TestBattleUI extends Logic
         end
         if hp < state.hp then
             label.FontColor = Color(1, 0.5, 0.3, 1)
+            if state.untilTime == nil then log("[VRF][Castle] FLASH_START " .. castle.Name) end
             state.untilTime = _UtilLogic.ElapsedSeconds + 0.25
         elseif state.untilTime ~= nil and (hp > state.hp or _UtilLogic.ElapsedSeconds >= state.untilTime) then
             label.FontColor = state.color
+            log("[VRF][Castle] FLASH_END " .. castle.Name)
             state.untilTime = nil
         end
         state.hp = hp

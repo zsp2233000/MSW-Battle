@@ -9,6 +9,7 @@ script BattleProjectilePresentation extends Component
 
     @ExecSpace("Multicast")
     method void LaunchCastleProjectile(string id, string ruid, Vector2 destination, number startX, number startY, number speed)
+        -- Animate toward the fixed world point without inventing a target entity.
         self:ShowProjectile(id, ruid, nil, startX, startY, speed)
         local shot = self._T.shots and self._T.shots[id]
         if shot ~= nil then shot.destination = destination end

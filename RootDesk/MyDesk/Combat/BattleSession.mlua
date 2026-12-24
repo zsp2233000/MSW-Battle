@@ -7,6 +7,8 @@ script BattleSession extends Component
     @Sync property integer EnemyAlive = 0
     @Sync property integer InitialPlayerAlive = 0
     @Sync property integer InitialEnemyAlive = 0
+    property number MinimumAlertRadius = 2.5
+    property number DeadlineTolerance = 0.0000001
     property integer CastleMaxHP = 800
     property number PlayerCastleX = -6.5
     property number EnemyCastleX = 7.5
@@ -962,6 +964,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method table OpposingCastle(string faction)
+        -- Return only the opposing building still standing in this active round.
         if not self.Realtime or not self:IsBattleActive() or self._T.castles == nil then return nil end
         if faction == "PLAYER" and self.EnemyCastleHP > 0 then return self._T.castles.ENEMY end
         if faction == "ENEMY" and self.PlayerCastleHP > 0 then return self._T.castles.PLAYER end
@@ -974,7 +977,10 @@ script BattleSession extends Component
         for _, record in ipairs(self._T.units) do
             if record.entity == attacker and isvalid(record.unit) and record.unit:IsAlive()
                 and castle ~= nil and castle == self:OpposingCastle(record.faction) then
-                table.insert(self._T.pendingDamage, { castle = castle, amount = record.attack:RollDamage() })
+                -- ADR 0007: a building has no native HitComponent, hurt sound or control response.
+                -- Snapshot the monster's hit policy and roll once at impact, then present from the batch.
+                table.insert(self._T.pendingDamage, { castle = castle, attacker = attacker,
+                    policy = record.attack:CaptureHitPolicy(), amount = record.attack:RollDamage() })
                 return
             end
         end
@@ -991,7 +997,7 @@ script BattleSession extends Component
                 delta = math.min(delta, self._T.timeLeft)
                 self:RechargeLeaves(delta)
                 self._T.timeLeft = self._T.timeLeft - delta
-                self.SecondsLeft = math.max(0, math.ceil(self._T.timeLeft - 0.0000001))
+                self.SecondsLeft = math.max(0, math.ceil(self._T.timeLeft - self.DeadlineTolerance))
             end
             for _, record in ipairs(self._T.units) do
                 if isvalid(record.attack) then record.attack:Advance(delta) end
@@ -1052,6 +1058,13 @@ script BattleSession extends Component
                     self.PlayerCastleHP = math.max(0, self.PlayerCastleHP - hit.amount)
                 else
                     self.EnemyCastleHP = math.max(0, self.EnemyCastleHP - hit.amount)
+                end
+                local view = self:GetMapEntity():GetComponent("script.BattleView")
+                if isvalid(view) then
+                    local policy = hit.policy
+                    view:PlayPointEffect(hit.castle.x, hit.castle.y, policy.hitEffectRUID,
+                        policy.hitEffectOffsetX, policy.hitEffectOffsetY, self.SessionGeneration)
+                    view:PresentCastleDamage(hit.attacker, hit.castle.x, hit.castle.y, hit.amount, self.SessionGeneration)
                 end
                 log("[VRF][Castle] " .. hit.castle.side .. " hit=" .. tostring(hit.amount))
             elseif isvalid(hit.target) then

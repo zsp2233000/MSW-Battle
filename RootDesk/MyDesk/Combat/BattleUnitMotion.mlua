@@ -245,15 +245,7 @@ script BattleUnitMotion extends Component
             unit:FaceDirection(dx)
             local reach = attack:CastleReach(castle, unit:GetFacing())
             inRange = reach.inRange
-            if reach.aligned then
-                dx = 0
-            elseif (position.x - 0.5) * (castle.x - 0.5) < 0
-                and session:IsRectTilePositionBlocked(session:GetRectTileMapComponent(), Vector3(0.5, position.y, 0)) then
-                -- Approach the open centre cell from this side of the divider; never cut its solid corners.
-                local approach = math.max(0, math.abs(position.x - 0.5) - 1)
-                dx = position.x < 0.5 and approach or -approach
-                dy = 0.5 - position.y
-            end
+            if reach.aligned then dx = 0 end
         else
             local targetTransform = target:GetComponent("TransformComponent")
             if not isvalid(targetTransform) then return end
@@ -304,6 +296,10 @@ script BattleUnitMotion extends Component
         local sourcePosition = sourceTransform.WorldPosition
         local best = nil
         local bestDistance = 0
+        local alertSquared = nil
+        if self._T.session.Realtime then
+            alertSquared = math.max(self._T.session.MinimumAlertRadius, sourceUnit.AttackRange) ^ 2
+        end
         for _, candidate in ipairs(self._T.session:GetTargetCandidates()) do
             local unit = nil
             if isvalid(candidate) then unit = candidate:GetComponent("script.BattleUnit") end
@@ -315,7 +311,7 @@ script BattleUnitMotion extends Component
                     local dy = position.y - sourcePosition.y
                     local distance = dx * dx + dy * dy
                     -- A distant enemy at our own castle must not pull a raider off the opposite castle.
-                    local nearby = not self._T.session.Realtime or distance <= math.max(2.5, sourceUnit.AttackRange) ^ 2
+                    local nearby = alertSquared == nil or distance <= alertSquared
                     if nearby and (best == nil or distance < bestDistance or (distance == bestDistance and candidate == preferred)) then
                         best = candidate
                         bestDistance = distance
