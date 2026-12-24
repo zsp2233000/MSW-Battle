@@ -350,7 +350,7 @@ script PlayerSkillInput extends Logic
         if parts ~= nil and self.RejectFlashSeconds > 0 then
             parts.rejectFlashEndsAt = _UtilLogic.ElapsedSeconds + self.RejectFlashSeconds
         end
-        if reason == "SHARED_COOLDOWN" then return end
+        if reason == "SHARED_COOLDOWN" or reason == "STALE" then return end
         local message = "無法施放技能"
         if reason == "SKILL_COOLDOWN" then message = "技能冷卻中"
         elseif reason == "NO_USES" then message = "本場使用次數已用完"
@@ -591,7 +591,11 @@ script PlayerSkillInput extends Logic
         local caster = session.Entity:GetComponent("script.PlayerSkillCaster")
         if not isvalid(caster) then return end
         if request.serial ~= nil then
-            caster:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
+            if request.x ~= nil then
+                caster:RequestCastPlayerSkillAt(request.slot, request.x, request.y, request.serial, session.SessionGeneration)
+            else
+                caster:RequestCastRealtimeFieldSkill(request.slot, request.serial, session.SessionGeneration)
+            end
         else
             caster:RequestCastPlayerSkill(request.slot, session.SessionGeneration)
         end
@@ -647,8 +651,8 @@ script PlayerSkillInput extends Logic
         -- Buttons, keyboard, and ground touches use the same rules and effects.
         local session = self:GetCastableSession()
         local result = _PlayerSkillBarState:Intent(self:ReadBattle(session), intent, _UtilLogic.ElapsedSeconds, _UtilLogic.ServerElapsedSeconds)
-        -- Only a skill press that actually aims or sends replaces a pending ground selection.
-        if intent.kind == "PRESS" and result.playClick == true and isvalid(session) and session.Realtime then
+        -- Only a skill press that aims or casts an affordable field skill replaces a pending ground selection.
+        if intent.kind == "PRESS" and result.cancelSummon == true and isvalid(session) and session.Realtime then
             _TestBattleUI:CancelSummon()
         end
         self:PresentResult(session, result)

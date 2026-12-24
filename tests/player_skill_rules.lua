@@ -872,6 +872,25 @@ do
     check(live[1].leafCost == 3 and live[1].affordable == false and live[1].status == "READY", "slot 1 shows unaffordable cost 3 at 2 leaves")
     check(live[2].leafCost == 2 and live[2].affordable == true and live[2].status == "READY", "slot 2 shows affordable cost 2 at 2 leaves")
     check(live[3].leafCost == 0 and live[3].affordable == false and live[3].status == "UNAVAILABLE", "unpriced skill is unavailable in realtime")
+    frame(false, 0)
+    local formalReq = model:Intent({ caster = stubCaster, matchKey = "match-1", definition = def, details = det, state = "",
+        realtime = false, leaves = 0, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 1 }, 0, 100)
+    check(formalReq.request ~= nil and formalReq.request.serial == nil and formalReq.cancelSummon == true,
+        "formal field cast omits serial")
+    frame(true, 2)
+    local shortField = model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
+        realtime = true, leaves = 2, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 1 }, 0, 100)
+    check(shortField.request ~= nil and shortField.request.serial == 1 and not shortField.cancelSummon,
+        "unaffordable realtime field cast keeps armed summon card and carries a serial")
+    frame(true, 3)
+    local affordField = model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
+        realtime = true, leaves = 3, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 1 }, 0, 100)
+    check(affordField.request ~= nil and affordField.request.serial == 2 and affordField.cancelSummon == true,
+        "affordable realtime field cast cancels armed summon card and increments serial")
+    frame(true, 1)
+    local aimPoint = model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
+        realtime = true, leaves = 1, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 2 }, 0, 100)
+    check(aimPoint.cancelSummon == true, "point skill entering aim cancels armed summon card")
     check(model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
         realtime = true, leaves = 2, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 3 }, 0, 100).request == nil,
         "unpriced realtime skill sends no request")

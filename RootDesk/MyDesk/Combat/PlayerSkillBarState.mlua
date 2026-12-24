@@ -71,7 +71,7 @@ script PlayerSkillBarState extends Logic
             if selection ~= nil and selection.slot == slot then return {} end
             self._T.selection = { slot = slot }
             log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(slot))
-            return { playClick = true }
+            return { playClick = true, cancelSummon = true }
         end
         if selection ~= nil and (drawn ~= "READY" or not view.cooldownCleared) then
             -- A ready-looking button acknowledges the wait immediately without asking the adapter to re-evaluate a rule.
@@ -81,8 +81,14 @@ script PlayerSkillBarState extends Logic
         end
         self._T.selection = nil
         self._T.lastFieldSlot = slot
+        local request = { slot = slot }
+        if battle.realtime == true then
+            local serial = (self._T.serial or 0) + 1
+            self._T.serial = serial
+            request.serial = serial
+        end
         log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
-        return { playClick = true, request = { slot = slot } }
+        return { playClick = true, cancelSummon = view.affordable ~= false, request = request }
     end
 
     @ExecSpace("ClientOnly")
@@ -219,7 +225,7 @@ script PlayerSkillBarState extends Logic
             view.leafCost = leafCost
             view.affordable = leafCost > 0 and leaves >= leafCost
             if leafCost <= 0 and view.status ~= "UNAVAILABLE" then
-                view.status, view.mask, view.maskFill, view.cooldownText, view.displayCooldownText = "UNAVAILABLE", "GRAY", 1, "", ""
+                view.status, view.mask, view.maskFill, view.cooldownText, view.displayCooldownText, view.exhaustedText = "UNAVAILABLE", "GRAY", 1, "", "", ""
                 view.canRequest = false
             end
         end
