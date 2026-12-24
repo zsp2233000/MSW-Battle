@@ -345,7 +345,10 @@ do
     end
     battle.SessionGeneration = 0
     function battle:GetDeploymentOptions() return { { monsterId = 'tank', monsterName = 'Tank' } } end
-    function battle:GetMonsterProfile(id) return { ModelId = 'battleunit', MonsterId = id } end
+    function battle:GetMonsterProfile(id)
+        local ranged = id == 'monster_monkey' or id == 'monster_shooter'
+        return { ModelId = 'battleunit', MonsterId = id, MonsterType = ranged and 'SHOOTER' or 'ASSAULT' }
+    end
     local roster = {}
     function battle:SpawnConfiguredUnit(_, name, side, profile, position)
         local fighter = match:unit(name, side, profile.MonsterId, 400)
@@ -417,6 +420,90 @@ do
         math.random = random
         return draws
     end
+    -- Exercise the real decision clock before isolating the economy and siege scenarios below.
+    do
+        local function openingMove(hidden)
+            check(fixedDeal('REALTIME') == 10, 'one shuffle each for the computer trial')
+            local player = battle:RealtimeSide('PLAYER')
+            if hidden then
+                player.hand, player.queue = player.queue, player.hand
+                battle.PlayerHand = table.concat(player.hand, ',')
+            end
+            battle:StepSimulation(0.99)
+            check(battle.EnemyAlive == 0, 'empty opening lasts until the first decision')
+            battle:StepSimulation(0.01)
+            local group = battle:GetLivingUnits('ENEMY')
+            check(#group == 1, 'computer deploys one affordable frontline after one second')
+            local p = group[1].TransformComponent.WorldPosition
+            local enemy = battle:RealtimeSide('ENEMY')
+            local id = group[1]:GetComponent('script.BattleUnit').MonsterId
+            check(p.x > 0.5 and room:CheckSummonPoint(battle,'ENEMY',p.x,p.y) == '', 'legal computer half')
+            check(enemy.leaves == 5 - battle:RealtimeCost(id) and battle.PlayerLeaves == 5
+                and enemy.queue[3] == id and table.concat(enemy.hand, ','):find('monster_dark_centaur'),
+                'only the computer pays and rotates its played slot')
+            return id .. ':' .. p.x .. ':' .. p.y
+        end
+        local move = openingMove(false)
+        command('STOP')
+        check(openingMove(true) == move, 'hidden player hand and queue cannot influence the opening')
+        command('STOP')
+        local function pairRound()
+            fixedDeal('REALTIME')
+            local side = battle:RealtimeSide('ENEMY')
+            side.hand = {'monster_tank','monster_monkey','monster_metal_beetle'}
+            side.queue = {'monster_warrior','monster_dark_centaur','monster_shooter'}
+            return side
+        end
+        local caster = battle._T.skillCaster
+        local cast = caster.CastForParticipant
+        caster.CastForParticipant = function() error('computer must not cast') end
+        local side = pairRound()
+        battle:StepSimulation(1)
+        battle:StepSimulation(1)
+        local pair = battle:GetLivingUnits('ENEMY')
+        check(#pair == 2 and pair[1]:GetComponent('script.BattleUnit').MonsterId == 'monster_tank'
+            and pair[2]:GetComponent('script.BattleUnit').MonsterId == 'monster_monkey'
+            and pair[2].TransformComponent.WorldPosition.x > pair[1].TransformComponent.WorldPosition.x
+            and side.leaves == 1, 'pair a frontliner with a shooter behind it on the next decision')
+        local held = table.concat(side.hand)
+        battle:StepSimulation(1)
+        check(side.leaves == 1 and table.concat(side.hand) == held and battle.EnemyAlive == 2, 'wait with insufficient leaves')
+        command('STOP')
+        side = pairRound()
+        battle:StepSimulation(1)
+        room:SpawnMonster(battle,'PLAYER','monster_warrior',Vector3(5,2,0))
+        battle:StepSimulation(1)
+        local rescue = battle:GetLivingUnits('ENEMY')[2]
+        local point = rescue.TransformComponent.WorldPosition
+        check(rescue:GetComponent('script.BattleUnit').MonsterId == 'monster_warrior'
+            and point.x > 5 and point.x < battle.EnemyCastleX and point.y < 2 and point.y > battle.CastleY
+            and side.leaves == 1, 'intercept between intruder and castle instead of supporting with a shooter')
+        command('STOP')
+        caster.CastForParticipant = cast
+        side = pairRound()
+        local original = table.concat(side.hand) .. table.concat(side.queue)
+        local getTile = map.tiles.GetTile
+        map.tiles.GetTile = function() return nil end
+        battle:StepSimulation(1)
+        check(battle.EnemyAlive == 0 and side.leaves == 5 and table.concat(side.hand)..table.concat(side.queue) == original,
+            'no walkable ground means no purchase or free redraw')
+        map.tiles.GetTile = getTile
+        room._T.leaving = true
+        battle:StepSimulation(1)
+        room._T.leaving = false
+        check(battle.EnemyAlive == 0 and side.leaves == 6, 'leaving invalidates computer decisions')
+        battle:StepSimulation(4)
+        check(battle.EnemyAlive == 1 and side.leaves == 5, 'no catch-up burst after a long simulation step')
+        battle:StepSimulation(0.9)
+        battle:StepSimulation(180)
+        battle:StepSimulation(5)
+        check(battle.Phase == 'RESULT' and battle.EnemyAlive == 1, 'no deployment on the deadline or after result')
+        fixedDeal('REPLAY')
+        battle:StepSimulation(0.2)
+        check(battle.EnemyAlive == 0 and battle:RealtimeSide('ENEMY').leaves == 5, 'replay discards prior decision time')
+        command('STOP')
+    end
+    battle.ComputerDecisionSeconds = 181
     local opening = 'monster_shooter,monster_star_pixie,monster_sun_pixie'
     check(fixedDeal('REALTIME') == 10 and battle.PlayerHand == opening, 'each side shuffles once before dealing')
     local function cards(side)

@@ -8,6 +8,7 @@ script BattleSession extends Component
     @Sync property integer InitialPlayerAlive = 0
     @Sync property integer InitialEnemyAlive = 0
     property number MinimumAlertRadius = 2.5
+    property number ComputerDecisionSeconds = 1
     property number DeadlineTolerance = 0.0000001
     property integer CastleMaxHP = 800
     property number PlayerCastleX = -6.5
@@ -740,6 +741,17 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method void AdvanceComputer(number delta)
+        -- Keep the cooldown on the dealt side so replay discards it and a slow frame never bursts.
+        local side = self:RealtimeSide("ENEMY")
+        side.elapsed = (side.elapsed or 0) + delta
+        if side.elapsed + self.DeadlineTolerance < self.ComputerDecisionSeconds then return end
+        side.elapsed = 0
+        local room = self:GetTestBattleRoom()
+        if isvalid(room) then room:DeployComputer(self, side.hand, side.leaves, side.sequence) end
+    end
+
+    @ExecSpace("ServerOnly")
     method void RechargeLeaves(number delta)
         for _, side in pairs(self._T.realtimeSides) do
             if side.leaves < 10 then
@@ -1012,7 +1024,8 @@ script BattleSession extends Component
                 if self.PlayerCastleHP <= 0 and self.EnemyCastleHP <= 0 then result = "DRAW"
                 elseif self.EnemyCastleHP <= 0 then result = "WIN"
                 elseif self.PlayerCastleHP <= 0 then result = "LOSE"
-                elseif self.SecondsLeft == 0 then result = "DRAW" end
+                elseif self.SecondsLeft == 0 then result = "DRAW"
+                else self:AdvanceComputer(delta) end
             elseif self.PlayerAlive <= 0 and self.EnemyAlive <= 0 then
                 result = "DRAW"
             elseif self.EnemyAlive <= 0 then
