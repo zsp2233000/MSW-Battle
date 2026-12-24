@@ -8,6 +8,11 @@ script BattleSession extends Component
     @Sync property integer InitialPlayerAlive = 0
     @Sync property integer InitialEnemyAlive = 0
     property integer CastleMaxHP = 800
+    property number PlayerCastleX = -6.5
+    property number EnemyCastleX = 7.5
+    property number CastleY = 0.5
+    property number CastleWidth = 1
+    property number CastleHeight = 2
     @Sync property boolean Realtime = false
     @Sync property string PlayerHand = ""
     @Sync property integer SummonSequence = 0
@@ -238,6 +243,7 @@ script BattleSession extends Component
         self.SummonSequence = 0
         self.PlayerLeaves = 0
         self.PlayerCastleHP, self.EnemyCastleHP = 0, 0
+        self._T.castles = nil
         self.SecondsLeft = 0
         self._T.timeLeft = 0
         self._T.nextDeploymentOrder = 0
@@ -769,6 +775,11 @@ script BattleSession extends Component
         self.PlayerHand = table.concat(player.hand, ",")
         self.PlayerLeaves = player.leaves
         self.PlayerCastleHP, self.EnemyCastleHP = self.CastleMaxHP, self.CastleMaxHP
+        -- Static targets are round-local, never actors in the monster roster.
+        self._T.castles = {
+            PLAYER = { side = "PLAYER", x = self.PlayerCastleX, y = self.CastleY },
+            ENEMY = { side = "ENEMY", x = self.EnemyCastleX, y = self.CastleY }
+        }
         self._T.timeLeft = 180
         self.SecondsLeft = self._T.timeLeft
         log("[VRF][Realtime] castles=" .. tostring(self.CastleMaxHP) .. " seconds=" .. tostring(self.SecondsLeft))
@@ -950,6 +961,26 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method table OpposingCastle(string faction)
+        if not self.Realtime or not self:IsBattleActive() or self._T.castles == nil then return nil end
+        if faction == "PLAYER" and self.EnemyCastleHP > 0 then return self._T.castles.ENEMY end
+        if faction == "ENEMY" and self.PlayerCastleHP > 0 then return self._T.castles.PLAYER end
+        return nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method void QueueCastleHit(Entity attacker, table castle)
+        -- Only a living monster in this roster may hit the opposing building of this round.
+        for _, record in ipairs(self._T.units) do
+            if record.entity == attacker and isvalid(record.unit) and record.unit:IsAlive()
+                and castle ~= nil and castle == self:OpposingCastle(record.faction) then
+                table.insert(self._T.pendingDamage, { castle = castle, amount = record.attack:RollDamage() })
+                return
+            end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
     method void StepSimulation(number delta)
         -- Run one complete combat step and settle its outcome only after all accepted damage resolves.
         if delta < 0 then return end
@@ -972,7 +1003,10 @@ script BattleSession extends Component
 
             local result = ""
             if self.Realtime then
-                if self.SecondsLeft == 0 then result = "DRAW" end
+                if self.PlayerCastleHP <= 0 and self.EnemyCastleHP <= 0 then result = "DRAW"
+                elseif self.EnemyCastleHP <= 0 then result = "WIN"
+                elseif self.PlayerCastleHP <= 0 then result = "LOSE"
+                elseif self.SecondsLeft == 0 then result = "DRAW" end
             elseif self.PlayerAlive <= 0 and self.EnemyAlive <= 0 then
                 result = "DRAW"
             elseif self.EnemyAlive <= 0 then
@@ -1013,7 +1047,14 @@ script BattleSession extends Component
         local pending = self._T.pendingDamage
         self._T.pendingDamage = {}
         for _, hit in ipairs(pending) do
-            if isvalid(hit.target) then
+            if hit.castle ~= nil then
+                if hit.castle.side == "PLAYER" then
+                    self.PlayerCastleHP = math.max(0, self.PlayerCastleHP - hit.amount)
+                else
+                    self.EnemyCastleHP = math.max(0, self.EnemyCastleHP - hit.amount)
+                end
+                log("[VRF][Castle] " .. hit.castle.side .. " hit=" .. tostring(hit.amount))
+            elseif isvalid(hit.target) then
                 local unit = hit.target:GetComponent("script.BattleUnit")
                 if isvalid(unit) and unit:IsAlive() then
                     unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)

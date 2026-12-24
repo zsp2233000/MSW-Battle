@@ -139,9 +139,12 @@ assert(view:ProjectX(view:ProjectX(6, -1), -1) == 6, 'pointer projection inverts
 hit:PlayAttachedEffect('hit', 'HIT', 0.25, 1)
 assert(lastEffect.target == proxy and lastEffect.offset.x == -0.25 and lastEffect.offset.y == 1)
 projectile:ShowProjectile('one', 'shot', actor, -5, 0, 2)
+projectile:LaunchCastleProjectile('castle', 'shot', Vector2(-6.5, 0.5), -4.5, 0.5, 2)
+local ball = assert(spawned.Projectile_castle)
 local shot = assert(spawned.Projectile_one)
 assert(shot.TransformComponent.WorldPosition.x == 6, 'projectile starts in viewer coordinates')
 projectile:OnUpdate(1)
+assert(ball.TransformComponent.WorldPosition.x == 7.5, 'a castle shot flies to the projected building centre')
 assert(shot.TransformComponent.WorldPosition.x == 4 and not shot.SpriteRendererComponent.FlipX, 'projectile flight and facing share the reflection')
 
 _UserService.LocalPlayer = outsider

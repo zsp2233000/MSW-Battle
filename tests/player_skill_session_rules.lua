@@ -530,6 +530,110 @@ do
     fixedDeal('REPLAY')
     summon(star, -2, 0)
     check(battle.PlayerAlive == 0 and balances(5,5), 'old intent cannot play a repeated hand after replay')
+    -- #171: insert real fighters only in this fixture; no gameplay shortcut to free summons.
+    local function siege(side, x, ranged, y)
+        return match:fighter(side .. 'Raider', side, 'raider', {
+            x = x, y = y or 0.5, projectile = ranged, range = ranged and 3 or 1 })
+    end
+    local raider = siege('PLAYER', 4)
+    match:steps(60)
+    check(raider.position.x > 4 and raider.unit.AttackSerial == 0 and battle.EnemyCastleHP == 800,
+        'unopposed melee advances but cannot hit outside its reach')
+    match:steps(90)
+    check(raider.unit.AttackSerial == 1 and battle.EnemyCastleHP == 793 and battle.PlayerCastleHP == 800,
+        'melee reaches the near edge of the castle box, then lands one strike')
+    check(#battle:GetTargetCandidates() == 1 and #battle:GetLivingUnits('ENEMY') == 0 and raider.unit.Hp == 100,
+        'buildings do not retaliate or enter the skill and monster lists')
+    local function resetSiege()
+        if battle.Phase == 'RESULT' then fixedDeal('REPLAY')
+        else command('STOP'); fixedDeal('REALTIME') end
+        match.clock = 0
+    end
+    resetSiege()
+    -- Start off axis on the far side of the central divider. The fake body cannot slide along walls.
+    for y = 1, 4 do map.blocked['0,' .. y] = true end
+    local flanker = siege('ENEMY', 2, true, 3.5)
+    local crossedWall = false
+    for tick = 1, 600 do
+        match:steps(1)
+        if battle:IsRectTilePositionBlocked(map.tiles, flanker.position) then crossedWall = true end
+    end
+    check(not crossedWall and flanker.position.x < 0 and battle.PlayerCastleHP < 800,
+        'ranged attacker reaches the left castle through the opening, never through a wall')
+    for y = 1, 4 do map.blocked['0,' .. y] = nil end
+    resetSiege()
+    local archer = siege('ENEMY', -4.5, true)
+    match:steps(21)
+    check(archer.attack:GetProjectileCount() == 1 and battle.PlayerCastleHP == 800,
+        'a projectile leaves the right army without damaging the castle at launch')
+    match:steps(60)
+    check(battle.PlayerCastleHP == 793, 'the projectile damages only the opposing building on arrival')
+    resetSiege()
+    archer = siege('PLAYER', 5.5, true)
+    match:steps(22)
+    archer.unit:ApplyResolvedDamage(100, nil, false, '')
+    match:steps(90)
+    check(archer.attack:GetProjectileCount() == 0 and battle.EnemyCastleHP == 800 and battle:IsBattleActive(),
+        'killing the shooter cancels the in-flight hit and does not end an empty round')
+    resetSiege()
+    for _, outcome in ipairs({'WIN', 'LOSE', 'DRAW'}) do
+        battle.PlayerCastleHP, battle.EnemyCastleHP = 1, 1
+        if outcome ~= 'LOSE' then siege('PLAYER', 6.5) end
+        if outcome ~= 'WIN' then siege('ENEMY', -5.5) end
+        match:steps(21)
+        check(battle.Result == outcome and battle.Phase == 'RESULT' and battle.SecondsLeft > 0,
+            'resolve both sides of the same damage batch before declaring ' .. outcome)
+        check(battle.PlayerCastleHP == (outcome == 'WIN' and 1 or 0)
+            and battle.EnemyCastleHP == (outcome == 'LOSE' and 1 or 0)
+            and battle.ResultDeaths == '{"PLAYER":{},"ENEMY":{}}', 'no castle overkill or monster deaths')
+        local serial = battle.EventSerial
+        match:steps(90)
+        check(battle.EventSerial == serial and battle.LastEvent == 'RESULT', 'no second result or attacks after ' .. outcome)
+        resetSiege()
+    end
+    local displaced = siege('PLAYER', 6.5)
+    match:steps(5)
+    displaced.position.x = 3
+    match:steps(18)
+    check(displaced.unit.AttackSerial == 1 and battle.EnemyCastleHP == 800, 'recheck range at impact after displacement')
+    resetSiege()
+    local oldCastle = battle:OpposingCastle('ENEMY')
+    archer = siege('ENEMY', -4.5, true)
+    match:steps(21)
+    battle.PlayerCastleHP = 0
+    battle:StepSimulation(0.05)
+    check(archer.attack:GetProjectileCount() == 0 and battle.Result == 'LOSE', 'invalid building discards incoming shots')
+    resetSiege()
+    local runner = siege('ENEMY', 4)
+    battle:QueueCastleHit(runner.entity, oldCastle)
+    battle:QueueCastleHit(runner.entity, battle:OpposingCastle('PLAYER'))
+    battle:QueueCastleHit(owner, battle:OpposingCastle('PLAYER'))
+    match:steps(1)
+    check(battle.PlayerCastleHP == 800 and battle.EnemyCastleHP == 800, 'reject old buildings, friendly fire and player damage')
+    battle.EnemyCastleHP = 1
+    battle:StepSimulation(180)
+    local stoppedX = runner.position.x
+    match:steps(20)
+    check(battle.Result == 'DRAW' and runner.position.x == stoppedX, '1 vs 800 is a draw and movement stops')
+    resetSiege()
+    battle:StepSimulation(179.7)
+    battle.EnemyCastleHP = 1
+    siege('PLAYER', 6.5)
+    for i = 1, 18 do battle:StepSimulation(1 / 60) end
+    check(battle.Result == 'WIN' and battle.SecondsLeft == 0, 'frame-stepped melee impact exactly at the deadline')
+    resetSiege()
+    for _, late in ipairs({false, true}) do
+        battle:StepSimulation(178.7)
+        battle.EnemyCastleHP = 1
+        local shot = siege('PLAYER', late and 5.48 or 5.5, true)
+        battle:StepSimulation(0.5)
+        check(battle.EnemyCastleHP == 1 and shot.attack:GetProjectileCount() == 1, 'deadline shot in flight')
+        battle:StepSimulation(2)
+        check(battle.Result == (late and 'DRAW' or 'WIN') and battle.SecondsLeft == 0
+            and battle.EnemyCastleHP == (late and 1 or 0), 'include only flight through second 180')
+        check(shot.attack:GetProjectileCount() == 0 and shot.unit.CombatState == 'RESULT_STOP', 'stop outstanding work')
+        resetSiege()
+    end
     roster = {}
     battle:EndManualSimulation()
     command('STOP')

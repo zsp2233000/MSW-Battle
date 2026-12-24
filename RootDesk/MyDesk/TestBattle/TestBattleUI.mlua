@@ -179,11 +179,27 @@ script TestBattleUI extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method void RenderCastle(Entity castle, number x, string side, integer hp)
+    method void RenderCastle(Entity castle, number x, number y, string side, integer hp)
         -- Project the building center through the active camera, including viewport resizing.
-        local screen = _UILogic:WorldToScreenPosition(Vector2(x, 0.5))
+        local screen = _UILogic:WorldToScreenPosition(Vector2(x, y))
         castle.UITransformComponent.anchoredPosition = _UILogic:ScreenToUIPosition(screen)
-        _BattleUIController:SetText(castle:GetChildByName("Health"), side .. "主堡  " .. tostring(hp) .. " HP")
+        local health = castle:GetChildByName("Health")
+        _BattleUIController:SetText(health, side .. "主堡  " .. tostring(hp) .. " HP")
+        -- Flash only on an authoritative HP drop, never on wind-up or projectile launch.
+        local label = health.TextGUIRendererComponent
+        local state = self._T[castle.Name]
+        if state == nil then
+            state = { hp = hp, color = label.FontColor }
+            self._T[castle.Name] = state
+        end
+        if hp < state.hp then
+            label.FontColor = Color(1, 0.5, 0.3, 1)
+            state.untilTime = _UtilLogic.ElapsedSeconds + 0.25
+        elseif state.untilTime ~= nil and (hp > state.hp or _UtilLogic.ElapsedSeconds >= state.untilTime) then
+            label.FontColor = state.color
+            state.untilTime = nil
+        end
+        state.hp = hp
     end
 
     @ExecSpace("ClientOnly")
@@ -263,8 +279,8 @@ script TestBattleUI extends Logic
         if self._T.hand ~= battle.PlayerHand then
             self:RenderHand(battle)
         end
-        self:RenderCastle(self.realtimeHud:GetChildByName("PlayerCastle"), -6.5, "玩家", battle.PlayerCastleHP)
-        self:RenderCastle(self.realtimeHud:GetChildByName("EnemyCastle"), 7.5, "電腦", battle.EnemyCastleHP)
+        self:RenderCastle(self.realtimeHud:GetChildByName("PlayerCastle"), battle.PlayerCastleX, battle.CastleY, "玩家", battle.PlayerCastleHP)
+        self:RenderCastle(self.realtimeHud:GetChildByName("EnemyCastle"), battle.EnemyCastleX, battle.CastleY, "電腦", battle.EnemyCastleHP)
         _BattleUIController:SetText(self.realtimeHud:GetChildByName("Clock"), "即時出兵  ·  " .. tostring(battle.SecondsLeft) .. " 秒")
     end
 

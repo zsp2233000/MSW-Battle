@@ -69,20 +69,26 @@ script BattleAttackComposition extends Component
     @ExecSpace("ServerOnly")
     method void TryEngage(Entity target, boolean targetInRange)
         -- Accept a delayed strike through the same lifecycle for every monster type.
-        if not isvalid(self:GetActiveSession()) then return end
+        local session = self:GetActiveSession()
+        if not isvalid(session) or targetInRange ~= true then return end
         local profile = self._T.profile
-        if targetInRange ~= true or not isvalid(target) then return end
         local unit = self.Entity:GetComponent("script.BattleUnit")
-        if unit.AttackPoiseActive or self._T.pendingTarget ~= nil or (self._T.cooldownRemaining or 0) > 0 then return end
-        local direction = self:GetTargetDirection(target)
-        if not self:IsTargetInRange(target, direction) then return end
+        if unit.AttackPoiseActive or self._T.pendingStrike ~= nil or (self._T.cooldownRemaining or 0) > 0 then return end
+        -- No monster target: lock the opposing building, not a fake BattleUnit.
+        local castle = nil
+        if target == nil and session.Realtime then
+            castle = session:OpposingCastle(unit.Faction)
+            if castle == nil or not self:CastleReach(castle, unit:GetFacing()).inRange then return end
+        elseif not isvalid(target) or not self:IsTargetInRange(target, self:GetTargetDirection(target)) then
+            return
+        end
         if self._T.openingDelayPending == true then
             self._T.openingDelayPending = false
             self._T.cooldownRemaining = self._T.openingDelay
             return
         end
         self._T.adapter:ResetTarget()
-        self._T.pendingTarget = target
+        self._T.pendingStrike = { target = target, castle = castle }
         local resolveDelay = profile.ImpactDelaySeconds
         if self:UsesProjectile() then resolveDelay = profile.AttackEffectDelaySeconds or 0 end
         self._T.impactRemaining = resolveDelay
@@ -113,13 +119,26 @@ script BattleAttackComposition extends Component
                 self:DispatchAttackEffect()
             end
         end
-        if self._T.pendingTarget ~= nil then
+        local strike = self._T.pendingStrike
+        if strike ~= nil then
             self._T.impactRemaining = self._T.impactRemaining - delta
-            if self._T.impactRemaining <= 0 then
-                local target = self._T.pendingTarget
-                self._T.pendingTarget = nil
-                -- A departed or dead target whiffs after committing the animation and interval.
-                self._T.adapter:ResolveImpact(target)
+            -- Match the round clock's tolerance when the last impact falls on a frame boundary.
+            local tolerance = strike.castle ~= nil and 0.0000001 or 0
+            if self._T.impactRemaining <= tolerance then
+                self._T.pendingStrike = nil
+                local target, castle = strike.target, strike.castle
+                if castle ~= nil then
+                    local session = self:GetActiveSession()
+                    if castle == session:OpposingCastle(unit.Faction) and self:CastleReach(castle, self:GetStrikeDirection()).inRange then
+                        if self:UsesProjectile() then
+                            self:LaunchShot(nil, castle)
+                        else
+                            session:QueueCastleHit(self.Entity, castle)
+                        end
+                    end
+                else
+                    self._T.adapter:ResolveImpact(target)
+                end
                 self._T.impactRemaining = -1
                 log("[VRF][BattleAttack] IMPACT owner=" .. self.Entity.Name)
             end
@@ -152,10 +171,10 @@ script BattleAttackComposition extends Component
         ---@type BattleUnit
         local unit = self.Entity:GetComponent("script.BattleUnit")
         if isvalid(unit) then unit.AttackPoiseActive = false end
-        local pending = self._T.pendingTarget ~= nil
+        local pending = self._T.pendingStrike ~= nil
         self._T.poiseRemaining = 0
         self._T.attackDirection = nil
-        self._T.pendingTarget = nil
+        self._T.pendingStrike = nil
         self._T.impactRemaining = -1
         self._T.effectRemaining = -1
         if isvalid(self._T.adapter) then self._T.adapter:ResetTarget() end
@@ -181,9 +200,13 @@ script BattleAttackComposition extends Component
 
     @ExecSpace("ServerOnly")
     method void LaunchProjectile(Entity target)
-        -- Start one ball at the shooter's body centre; it is owned by this actor and flies at the locked target.
+        if isvalid(target) then self:LaunchShot(target, nil) end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void LaunchShot(Entity target, table castle)
         local profile = self._T.profile
-        if profile == nil or not isvalid(target) then return end
+        if profile == nil then return end
         local body = self:GetBodyCenter(self.Entity)
         -- The registered ball offset moves only the launch point; the flight toward the target is unchanged.
         local start = Vector2(body.x + (profile.ProjectileOffsetX or 0), body.y + (profile.ProjectileOffsetY or 0))
@@ -191,13 +214,17 @@ script BattleAttackComposition extends Component
         local id = self.Entity.Name .. "#" .. tostring(self._T.projectileSerial)
         if self._T.projectiles == nil then self._T.projectiles = {} end
         -- The pending deadline's overrun is the part of this frame after launch.
-        table.insert(self._T.projectiles, { id = id, target = target, x = start.x, y = start.y, speed = profile.ProjectileSpeed,
+        table.insert(self._T.projectiles, { id = id, target = target, castle = castle, x = start.x, y = start.y, speed = profile.ProjectileSpeed,
             firstDelta = math.max(0, -self._T.impactRemaining) })
         local presentation = self.Entity:GetComponent("script.BattleProjectilePresentation")
         if isvalid(presentation) then
-            presentation:LaunchProjectile(id, profile.ProjectileRUID, target, start.x, start.y, profile.ProjectileSpeed)
+            if castle ~= nil then
+                presentation:LaunchCastleProjectile(id, profile.ProjectileRUID, Vector2(castle.x, castle.y), start.x, start.y, profile.ProjectileSpeed)
+            else
+                presentation:LaunchProjectile(id, profile.ProjectileRUID, target, start.x, start.y, profile.ProjectileSpeed)
+            end
         end
-        log("[VRF][BattleProjectile] LAUNCH id=" .. id .. " target=" .. target.Name .. " speed=" .. tostring(profile.ProjectileSpeed))
+        log("[VRF][BattleProjectile] LAUNCH id=" .. id .. " target=" .. (castle and castle.side or target.Name) .. " speed=" .. tostring(profile.ProjectileSpeed))
     end
 
     @ExecSpace("ServerOnly")
@@ -208,19 +235,32 @@ script BattleAttackComposition extends Component
         local remaining = {}
         for _, shot in ipairs(flying) do
             local target = shot.target
-            local targetUnit = isvalid(target) and target:GetComponent("script.BattleUnit") or nil
-            if not isvalid(targetUnit) or not targetUnit:IsAlive() then
+            local center = nil
+            local session = self:GetActiveSession()
+            if shot.castle ~= nil then
+                local unit = self.Entity:GetComponent("script.BattleUnit")
+                if isvalid(session) and shot.castle == session:OpposingCastle(unit.Faction) then center = shot.castle end
+            elseif isvalid(target) then
+                local targetUnit = target:GetComponent("script.BattleUnit")
+                if isvalid(targetUnit) and targetUnit:IsAlive() then center = self:GetBodyCenter(target) end
+            end
+            if center == nil then
                 self:EndProjectile(shot, "LOST")
             else
-                local center = self:GetBodyCenter(target)
                 local dx = center.x - shot.x
                 local dy = center.y - shot.y
                 local distance = math.sqrt(dx * dx + dy * dy)
                 local step = shot.speed * (shot.firstDelta or delta)
                 shot.firstDelta = nil
-                if distance <= step or distance <= 0.0001 then
+                local arrived = distance <= step or distance <= 0.0001
+                if shot.castle ~= nil then arrived = distance <= step + shot.speed * 0.0000001 end
+                if arrived then
                     self:EndProjectile(shot, "ARRIVE")
-                    if isvalid(self._T.adapter) then self._T.adapter:ResolveProjectileArrival(target) end
+                    if shot.castle ~= nil then
+                        session:QueueCastleHit(self.Entity, shot.castle)
+                    elseif isvalid(self._T.adapter) then
+                        self._T.adapter:ResolveProjectileArrival(target)
+                    end
                 else
                     shot.x = shot.x + dx / distance * step
                     shot.y = shot.y + dy / distance * step
@@ -294,7 +334,7 @@ script BattleAttackComposition extends Component
         local unit = self.Entity:GetComponent("script.BattleUnit")
         local session = self:GetActiveSession()
         if not isvalid(unit) or not isvalid(session) then return end
-        unit:FaceTarget(target)
+        if isvalid(target) then unit:FaceTarget(target) end
         self._T.attackDirection = unit:GetFacing()
         self._T.poiseRemaining = unit.AttackAnimationDuration
         unit.AttackPoiseActive = self._T.poiseRemaining > 0
@@ -347,15 +387,27 @@ script BattleAttackComposition extends Component
     end
 
     @ExecSpace("ServerOnly")
-    method any GetAttackShape(number direction)
-        -- Build the sole frontal rectangle from the actor's actual hit collider centre.
+    method table AttackRectangle(number direction)
         local transform = self.Entity.TransformComponent
         local position = transform.WorldPosition
         local scale = transform.Scale
         local offset = self.Entity.HitComponent.ColliderOffset
         local profile = self._T.profile
-        local rect = _AttackGeometry:Rectangle(position.x, position.y, offset.x * math.abs(scale.x), offset.y * scale.y,
+        return _AttackGeometry:Rectangle(position.x, position.y, offset.x * math.abs(scale.x), offset.y * scale.y,
             direction, profile.AttackRange, profile.AttackRangeY)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table CastleReach(table castle, number direction)
+        local session = self:GetActiveSession()
+        local rect = self:AttackRectangle(direction)
+        local aligned = math.abs(rect.x - castle.x) <= (rect.w + session.CastleWidth) / 2
+        return { aligned = aligned, inRange = aligned and math.abs(rect.y - castle.y) <= (rect.h + session.CastleHeight) / 2 }
+    end
+
+    @ExecSpace("ServerOnly")
+    method any GetAttackShape(number direction)
+        local rect = self:AttackRectangle(direction)
         return BoxShape(Vector2(rect.x, rect.y), Vector2(rect.w, rect.h), 0)
     end
 

@@ -896,6 +896,17 @@ do
     local ui, battle = _TestBattleUI, h.battle
     local oldColor = Color
     Color = function(r,g,b,a) return { r=r, g=g, b=b, a=a } end
+    local castle = makeEntity("EnemyCastle", { uiTransform = {} })
+    local base = Color(1,1,1,1)
+    local label = castle:AddChild(makeEntity("Health", { text = { FontColor = base } })).TextGUIRendererComponent
+    _UtilLogic.ElapsedSeconds = 10
+    ui:RenderCastle(castle, 7.5, 0.5, "電腦", 800)
+    ui:RenderCastle(castle, 7.5, 0.5, "電腦", 793)
+    assertEqual(label.Text, "電腦主堡  793 HP", "show the server's remaining HP")
+    assertTrue(label.FontColor ~= base, "a castle hit highlights the remaining HP")
+    _UtilLogic.ElapsedSeconds = 10.3
+    ui:RenderCastle(castle, 7.5, 0.5, "電腦", 793)
+    assertEqual(label.FontColor, base, "no continued flash without another hit")
     local cancels, requests = 0, {}
     _PlayerSkillInput = { CancelAiming = function() cancels = cancels + 1 end }
     function h.room:CheckSummonPoint(_, faction, x, y) return x < 0.5 and "" or "WRONG_HALF" end
