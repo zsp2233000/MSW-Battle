@@ -785,6 +785,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean StartRealtimeBattle(table deck)
+        -- Start or replay a realtime trial round with fresh shuffles, empty field, full castles, and 180s clock.
         if not self:ModePolicy().test or self._T.rebuilding then return false end
         if self.Realtime and self.Phase == "RESULT" then
             deck = self._T.realtimeDeck

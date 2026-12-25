@@ -140,6 +140,7 @@ local function makeHarness(options)
         end,
     }
     Environment = { IsMakerPlay = function() return true end }
+    _UtilLogic = _UtilLogic or { ElapsedSeconds = 0, ServerElapsedSeconds = 0 }
 
     local uiRoot = makeEntity("TestBattleGroup", { enable = true })
     local hud = uiRoot:AddChild(makeEntity("Hud", { enable = false }))
@@ -998,7 +999,8 @@ do
     local realtimeBtn = h.deployment:GetChildByName("Realtime")
     local toggleEnt = ui.toggleCatalogButton.Entity
 
-    -- 1) Formation result keeps original labels ("重打" / "返回配置") and returns to formation deployment on Edit.
+    -- 1) Formation result keeps original labels ("重打" / "返回配置"), replays normally, and returns to formation deployment on Edit.
+    _UtilLogic.ElapsedSeconds = 10
     battle.Realtime = false
     battle.Phase = "RESULT"
     battle.Result = "WIN"
@@ -1007,10 +1009,20 @@ do
     assertEqual(replayEnt.TextGUIRendererComponent.Text, "重打", "#175 formation result keeps Replay label")
     assertEqual(editEnt.TextGUIRendererComponent.Text, "返回配置", "#175 formation result keeps Edit label")
     assertEqual(leaveEnt.TextGUIRendererComponent.Text, "離開測試戰場", "#175 formation result keeps Leave label")
+    replayEnt:SendEvent(ButtonClickEvent())
+    replayEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 1, "#175 duplicate formation Replay click sends only one RPC")
+    assertEqual(roundActions[1].action, "REPLAY", "#175 formation Replay sends REPLAY")
+    -- If server drops/ignores a round action, lock recovers after ActionLockSeconds so buttons are never stuck.
+    ui:OnUpdate(0.05)
+    assertEqual(replayEnt.ButtonComponent.Enable, false, "#175 round action lock disables repeat click while in flight")
+    _UtilLogic.ElapsedSeconds = _UtilLogic.ElapsedSeconds + ui.ActionLockSeconds + 0.1
+    ui:OnUpdate(0.05)
+    assertEqual(editEnt.ButtonComponent.Enable, true, "#175 round action lock recovers after ActionLockSeconds")
     editEnt:SendEvent(ButtonClickEvent())
     editEnt:SendEvent(ButtonClickEvent())
-    assertEqual(#roundActions, 1, "#175 duplicate Edit click sends only one RPC")
-    assertEqual(roundActions[1].action, "EDIT", "#175 formation Edit sends EDIT")
+    assertEqual(#roundActions, 2, "#175 duplicate Edit click sends only one RPC")
+    assertEqual(roundActions[2].action, "EDIT", "#175 formation Edit sends EDIT")
     battle.SessionGeneration = 2
     battle.Phase = "DEPLOYMENT"
     battle.Result = ""
@@ -1040,9 +1052,9 @@ do
     replayEnt:SendEvent(ButtonClickEvent())
     replayEnt:SendEvent(ButtonClickEvent())
     editEnt:SendEvent(ButtonClickEvent())
-    assertEqual(#roundActions, 2, "#175 duplicate Replay and conflicting Edit send only one RPC")
-    assertEqual(roundActions[2].action, "REPLAY", "#175 first click wins as REPLAY")
-    assertEqual(roundActions[2].generation, 3, "#175 REPLAY targets current generation")
+    assertEqual(#roundActions, 3, "#175 duplicate Replay and conflicting Edit send only one RPC")
+    assertEqual(roundActions[3].action, "REPLAY", "#175 first click wins as REPLAY")
+    assertEqual(roundActions[3].generation, 3, "#175 REPLAY targets current generation")
 
     -- Server transitions to fresh realtime round 4; UI resets realtime HUD and castle flash color.
     battle.SessionGeneration = 4
@@ -1063,9 +1075,9 @@ do
     ui:OnUpdate(0.05)
     editEnt:SendEvent(ButtonClickEvent())
     editEnt:SendEvent(ButtonClickEvent())
-    assertEqual(#roundActions, 3, "#175 duplicate 重新選牌 click sends only one EDIT RPC")
-    assertEqual(roundActions[3].action, "EDIT", "#175 重新選牌 sends EDIT")
-    assertEqual(roundActions[3].generation, 4, "#175 重新選牌 targets generation 4")
+    assertEqual(#roundActions, 4, "#175 duplicate 重新選牌 click sends only one EDIT RPC")
+    assertEqual(roundActions[4].action, "EDIT", "#175 重新選牌 sends EDIT")
+    assertEqual(roundActions[4].generation, 4, "#175 重新選牌 targets generation 4")
 
     battle.SessionGeneration = 5
     battle.Phase = "DEPLOYMENT"
@@ -1100,13 +1112,19 @@ do
     assertEqual(#realtimeRequests, 1, "#175 duplicate Start click in deck picker sends only one RequestRealtime")
     assertEqual(realtimeRequests[1].generation, 5, "#175 RequestRealtime targets reopened generation 5")
 
-    -- Server rejection (INVALID_DECK) unlocks submission after updating feedback.
+    -- Server rejection (INVALID_DECK) unlocks submission; updating a card and resubmitting keeps duplicate-click lock and does not flash stale error on next frame.
     room.DeploymentFeedback = "INVALID_DECK"
     ui:OnUpdate(0.05)
+    local feedbackEnt = h.deployment:GetChildByName("Feedback")
+    assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.INVALID_DECK, "#175 INVALID_DECK feedback displayed")
     cardNodes[6]:SendEvent(ButtonClickEvent())
     cardNodes[7]:SendEvent(ButtonClickEvent())
     startEnt:SendEvent(ButtonClickEvent())
-    assertEqual(#realtimeRequests, 2, "#175 changing a card after rejection allows starting with the updated 6-card deck")
+    ui:OnUpdate(0.05)
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 2, "#175 resubmission after INVALID_DECK stays locked across frames before server reply")
+    assertTrue(feedbackEnt.TextGUIRendererComponent.Text ~= ui.DeploymentMessages.INVALID_DECK,
+        "#175 stale INVALID_DECK does not flash while updated deck is in flight")
 
     -- 4) Leaving from realtime result clears pending deck-reopen state; re-entering a fresh room opens clean deployment.
     battle.SessionGeneration = 6

@@ -2250,8 +2250,21 @@ do
     _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
     local sharedVars = {}
     local persistentWrites = 0
-    local oldRoom, oldGM, oldEntities, oldTransfer, oldReturnEvt, oldService, oldHttp =
-        _RoomService, _GMCommandService, _EntityService, _MatchTransfer, TestBattleReturnEvent, _TestBattleService, _HttpService
+    local settledBefore = #settled
+    local docsBefore = 0
+    for _ in pairs(documents) do docsBefore = docsBefore + 1 end
+    local oldStorage, oldRoom, oldGM, oldEntities, oldTransfer, oldReturnEvt, oldService, oldHttp, oldWar, oldLanding =
+        _DataStorageService, _RoomService, _GMCommandService, _EntityService, _MatchTransfer, TestBattleReturnEvent, _TestBattleService, _HttpService, _FactionWar, _FactionWarLanding
+    _DataStorageService = setmetatable({}, {
+        __index = function(_, key)
+            return function()
+                persistentWrites = persistentWrites + 1
+                error('unexpected DataStorage call during test battle: ' .. tostring(key))
+            end
+        end,
+    })
+    _FactionWar = { IsTown = function(_, mapName) return mapName == 'zuoying' end }
+    _FactionWarLanding = { ResolveTownReturn = function(_, _, _, origin) return { reliable = true, destination = origin } end }
     SharedMemoryResultCode = { OK = 0, NotFound = 1 }
     SendEventRequestResultCode = { OK = 0 }
     TestBattleReturnEvent = function() return {} end
@@ -2286,7 +2299,7 @@ do
         end,
     }
 
-    local function openTrialRoom(roomKey)
+    local function openTrialRoom(roomKey, originMap)
         local match = newMatch({ matched = false })
         local battle, map = match.session, match.map
         battle.SessionGeneration = 0
@@ -2303,7 +2316,7 @@ do
         sharedVars['session_' .. roomKey] = jsonEncode({
             sessionId = 's-' .. roomKey, roomKey = roomKey,
             ownerUserId = 'gm-user', ownerProfile = 'gm-profile',
-            originMap = 'formationlobby', originRoomKey = 'static-1',
+            originMap = originMap or 'formationlobby', originRoomKey = 'static-1',
             skillLoadout = _PlayerSkillLoadout:EncodeLoadout({ 'skill_field_damage', 'skill_point_stun', 'skill_point_knockback', 'skill_point_damage' }),
         })
         local mem = {
@@ -2389,11 +2402,15 @@ do
     room1:RequestRealtime(deckB, deployGen)
     check(battle1.SessionGeneration == round1Gen and sideOrder(battle1, 'PLAYER') == round1PlayerOrder, '#175 duplicate RequestRealtime at same generation does not start a second round')
 
-    -- Rotate player hand & alter resources/castles/time during round 1, then finish by empty-field timeout via controllable clock.
+    -- Rotate BOTH sides' hands & alter resources/castles/time during round 1, then finish by timeout via controllable clock.
     check(battle1:BeginManualSimulation(), '#175 acquire manual clock for round 1')
-    local firstCard = battle1:RealtimeSide('PLAYER').hand[1]
-    room1:RequestSummon(firstCard, -2, 0, round1Gen, battle1.SummonSequence)
-    check(battle1.PlayerAlive == 1 and sideOrder(battle1, 'PLAYER') ~= round1PlayerOrder, '#175 playing a card rotates hand and queue in round 1')
+    local firstPlayerCard = battle1:RealtimeSide('PLAYER').hand[1]
+    local firstEnemyCard = battle1:RealtimeSide('ENEMY').hand[1]
+    room1:RequestSummon(firstPlayerCard, -2, 0, round1Gen, battle1.SummonSequence)
+    check(room1:Summon('gm-user', 'ENEMY', firstEnemyCard, 2, 0, round1Gen, 0) == 'ADDED', '#175 enemy plays a card in round 1')
+    check(battle1.PlayerAlive == 1 and battle1.EnemyAlive == 1
+        and sideOrder(battle1, 'PLAYER') ~= round1PlayerOrder and sideOrder(battle1, 'ENEMY') ~= round1EnemyOrder,
+        '#175 both sides rotate hand and queue in round 1')
     battle1:AdvanceForTest(1.5)
     battle1.PlayerCastleHP = 520
     battle1.EnemyCastleHP = 410
@@ -2462,28 +2479,58 @@ do
     check(battle1.PlayerHand:find('monster_dark_centaur', 1, true) ~= nil or sideOrder(battle1, 'PLAYER'):find('monster_dark_centaur', 1, true) ~= nil,
         '#175 round 3 uses the newly selected deckB')
 
-    -- Leaving during round 3 uses the return flow, reclaims room, discards deck/round state, and rejects post-leave requests.
+    -- Finish round 3 at RESULT, then leave directly from the RESULT screen (town return flow) without persistent writes.
+    battle1:AdvanceForTest(180)
     battle1:EndManualSimulation()
+    check(battle1.Phase == 'RESULT' and battle1.Result == 'DRAW', '#175 round 3 settles before result-screen leave')
     local movesBefore = #_MatchTransfer.moves
     room1:RequestLeave()
     check(#_MatchTransfer.moves == movesBefore + 1 and _MatchTransfer.moves[#_MatchTransfer.moves].dest == 'formationlobby',
-        '#175 leave uses original lobby return flow')
+        '#175 leave from RESULT uses original lobby return flow')
     check(room1.SessionState == 'RECLAIMED' and sharedVars['session_t8-room-1'] == nil, '#175 leave reclaims room metadata')
-    check(battle1.Phase == 'ABORTED' and not battle1.Realtime and battle1._T.realtimeDeck == nil
-        and battle1.PlayerHand == '' and battle1.PlayerLeaves == 0 and battle1.SecondsLeft == 0, '#175 leave aborts active round and discards trial state')
+    check(not battle1.Realtime and battle1._T.realtimeDeck == nil and battle1.Result == ''
+        and battle1.PlayerHand == '' and battle1.PlayerLeaves == 0 and battle1.SecondsLeft == 0, '#175 leave from RESULT discards trial deck and round state')
     room1:RequestSummon('monster_tank', -2, 0, round3Gen, 0)
     room1:RequestRoundAction('REPLAY', round3Gen)
+    room1:RequestRoundAction('EDIT', round3Gen)
     room1:RequestRealtime(deckA, round3Gen)
-    check(battle1.PlayerAlive == 0 and battle1.Phase == 'ABORTED' and persistentWrites == 0, '#175 post-leave requests are rejected with zero persistent writes')
+    local docsAfter = 0
+    for _ in pairs(documents) do docsAfter = docsAfter + 1 end
+    check(battle1.PlayerAlive == 0 and battle1.Result == '' and persistentWrites == 0
+        and docsAfter == docsBefore and #settled == settledBefore,
+        '#175 post-leave requests are rejected with zero persistent writes or formal settlement')
 
-    -- Re-entering opens a brand-new room with clean deployment state and no leftover deck.
-    local _, battle2, room2 = openTrialRoom('t8-room-2')
+    -- Re-entering from a Faction War town opens a clean room; verify formation replay/edit unchanged and town return on leave.
+    local _, battle2, room2 = openTrialRoom('t8-room-2', 'zuoying')
     check(battle2:IsDeploymentOpen() and not battle2.Realtime and battle2.SessionGeneration == 1
         and battle2._T.realtimeDeck == nil and battle2.PlayerHand == '' and battle2.PlayerLeaves == 0
         and battle2.PlayerAlive == 0 and battle2.EnemyAlive == 0 and room2.SessionState == 'READY',
         '#175 re-entry opens a fresh room with no leftover trial deck or round data')
+    -- Original formation trial replay and edit behavior remains unchanged.
+    room2:RequestDeployment('ADD', 'PLAYER', 'monster_warrior', 0, -4, 0, battle2.SessionGeneration)
+    room2:RequestDeployment('ADD', 'ENEMY', 'monster_warrior', 0, 4, 0, battle2.SessionGeneration)
+    room2:RequestDeployment('START', '', '', 0, 0, 0, battle2.SessionGeneration)
+    check(battle2:IsBattleActive() and not battle2.Realtime and battle2.PlayerAlive == 1 and battle2.EnemyAlive == 1, '#175 formation trial starts normally')
+    battle2:QueueDamage(battle2:GetLivingUnits('ENEMY')[1], 100, battle2:GetLivingUnits('PLAYER')[1])
+    battle2:StepSimulation(1 / 60)
+    check(battle2.Phase == 'RESULT' and battle2.Result == 'WIN', '#175 formation trial settles normally')
+    local formGen = battle2.SessionGeneration
+    room2:RequestRoundAction('REPLAY', formGen)
+    check(battle2:IsBattleActive() and not battle2.Realtime and battle2.SessionGeneration == formGen + 1
+        and battle2.PlayerAlive == 1 and battle2.EnemyAlive == 1, '#175 formation replay restarts with original roster')
+    battle2:QueueDamage(battle2:GetLivingUnits('ENEMY')[1], 100, battle2:GetLivingUnits('PLAYER')[1])
+    battle2:StepSimulation(1 / 60)
+    room2:RequestRoundAction('EDIT', battle2.SessionGeneration)
+    check(battle2:IsDeploymentOpen() and not battle2.Realtime and battle2.PlayerAlive == 1 and battle2.EnemyAlive == 1,
+        '#175 formation edit restores editable roster')
+    local townMovesBefore = #_MatchTransfer.moves
+    room2:RequestLeave()
+    check(#_MatchTransfer.moves == townMovesBefore + 1 and _MatchTransfer.moves[#_MatchTransfer.moves].dest == 'zuoying'
+        and room2.SessionState == 'RECLAIMED' and persistentWrites == 0, '#175 leave from town-origin room returns to town without persistent writes')
 
     senderUserId = nil
+    _DataStorageService = oldStorage
+    _FactionWar, _FactionWarLanding = oldWar, oldLanding
     TestBattleReturnEvent = oldReturnEvt
     _TestBattleService = oldService
     _HttpService = oldHttp
