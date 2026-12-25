@@ -4,11 +4,11 @@
 
 - **完整驗收與對局紀錄**：[`docs/Issue-176-Realtime-Acceptance.md`](../docs/Issue-176-Realtime-Acceptance.md)（包含同種子對照對局、Maker 實機三局紀錄、實測結果與調整建議區分、以及列為「待確認」的玩家實機體驗評估）。
 - **離線整合與對照對局**：
-  - `node tests/realtime_trial_integration_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`（107 checks）：載入正式 `MonsterData.csv`／`SkillData.csv`，以同種子（`20261225`）比較留費援軍、留費＋技能、前後排反推與資源不足四種策略並輸出 AC5 數據，另驗證攻堡中援軍攔截與存活推進、空場不敗、2 葉出兵／技能競用、電腦隱藏手牌獨立性、破堡／同批雙破／180 秒邊界／逾時投射物取消，以及重打／離場零殘留與零存檔寫入。
+  - `node tests/realtime_trial_integration_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -`（104 checks）：載入正式 `MonsterData.csv`／`SkillData.csv`，以同種子（`20261225`）比較留費援軍、留費＋技能、前後排反推與資源不足四種策略並輸出 AC5 數據，另驗證出手中攻堡援軍攔截（轉向後零追加主堡傷害）與存活推進、雙方合法出兵落點、空場不敗、2 葉出兵／技能競用、電腦隱藏手牌獨立性、破堡／同批雙破／180 秒邊界／逾時投射物取消，以及重打／離場零殘留與零存檔寫入。
   - 回歸：`node --test tests/test_battle_contract.test.cjs tests/player_skill_contract.test.cjs tests/match_flow_contract.test.cjs tests/match_queue_contract.test.cjs tests/matched_absent_contract.test.cjs tests/formation_contract.test.cjs tests/gm_panel_contract.test.cjs tests/town_skill_loadout_contract.test.cjs tests/player_skill_data_contract.test.cjs`（80/80）與 12 個 Fengari 套件（原布陣試打、正式配對、守衛戰、國戰、技能與經濟）全數通過。
 - **Maker Play 探針**：
   - 試玩前後於 `server_main` 執行 [`test_battle_deployment_storage_runtime_probe.lua`](test_battle_deployment_storage_runtime_probe.lua)（`STEP='BEFORE'`／`'AFTER'`），已擴充涵蓋編隊、技能配置（`PlayerSkillLoadoutV1`）、怪物等級、經濟與技能等級（`PlayerEconomyV1`）、交接、缺席與國戰盤面。
-  - 以 `node tests/test_battle_probe.cjs realtime --step=ENTER`／`--step=PLAY` 組合 [`test_battle_realtime_client_runtime_probe.lua`](test_battle_realtime_client_runtime_probe.lua)，於實機驗證選牌（0/6→6/6）、右半場阻擋、取消、左半場出兵、技能瞄準／取消／施放、援軍攔截、攻堡演出、結果頁（`同牌組重打`／`重新選牌`／`離開測試戰場`）與實例房回收。
+  - 以 `node tests/test_battle_probe.cjs realtime --step=ENTER`／`--step=ROUND1`／`--step=ROUND2_3` 組合 [`test_battle_realtime_client_runtime_probe.lua`](test_battle_realtime_client_runtime_probe.lua)，於實機依序驗證選牌（0/6→6/6）、右半場阻擋、Esc 取消、左半場出兵與原位補牌、技能瞄準／取消／對敵堡施放免疫、援軍攔截、攻堡演出、結果頁（`同牌組重打`／`重新選牌`／`離開測試戰場`）、第二局無操作對照、第三局重新選牌與離場實例房回收。
   - 本輪實機驗收已捕捉並修正 `TestBattleRoom:CheckSummonPoint` 誤標 `@ExecSpace("ServerOnly")` 導致實機客戶端點地出兵被靜默擋下的缺陷；Build 0 Error，三局實機流程 0 `LEA-` Runtime Error，前後存檔比對 `AFTER_PASS`。
 
 ## 配對封存技能等級與測試戰場 Lv1（#166）

@@ -1,8 +1,9 @@
 // Maker-free integration & balance comparison suite for GM Realtime Trial (#176 / #167). Run:
 //   node tests/realtime_trial_integration_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
 // Loads shipped MonsterData.csv + SkillData.csv and runs production BattleSession, TestBattleRoom,
-// BattleUnit, BattleUnitMotion, BattleAttackComposition, PlayerSkillCaster, PlayerSkillInput,
-// PlayerSkillBarState, and TestBattleUI across comparative reserve-vs-starved matches and full lifecycle checks.
+// BattleUnit, BattleUnitMotion, BattleAttackComposition, and PlayerSkillCaster across comparative
+// reserve-vs-starved matches and full server lifecycle checks. (Frame delays approximate 1/60s per
+// frame before the impact/effect frame; real Maker clip frame delays are verified in Maker Play.)
 const fs = require('node:fs');
 const path = require('node:path');
 const { chunk } = require('./player_skill_lowering.cjs');
@@ -29,8 +30,9 @@ function monsterDataPrelude() {
   const rows = parseMonsterCsv(path.join(root, 'RootDesk/MyDesk/Data/MonsterData.csv'));
   const lines = ['SHIPPED_MONSTERS = {'];
   for (const row of rows) {
-    const impactSec = Number(row.AttackDamageFrame || 1) / 60;
-    const effectSec = Number(row.AttackEffectFrame || 1) / 60;
+    // Match MonsterCatalog.mlua: frame 1 is 0s delay; frames 1..(frame-1) accumulate before impact/effect.
+    const impactSec = Math.max(0, Number(row.AttackDamageFrame || 1) - 1) / 60;
+    const effectSec = Math.max(0, Number(row.AttackEffectFrame || 1) - 1) / 60;
     lines.push(`  [${luaString(row.MonsterId)}] = {`
       + ` ModelId = ${luaString(row.ModelId)},`
       + ` MonsterId = ${luaString(row.MonsterId)},`

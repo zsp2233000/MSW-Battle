@@ -450,13 +450,16 @@ test('card deployment helper and three Maker client probes share UI deployment w
     'deployment probe retains illegal placement, spacing, and team cap checks');
 
   const composer = require(path.join(root, 'tests/test_battle_probe.cjs'));
-  for (const key of ['deployment', 'skills', 'rounds', 'realtime']) {
+  const probeMarkers = {
+    deployment: 'TestBattleDeploymentProbe',
+    skills: 'TestBattleSkillsProbe',
+    rounds: 'TestBattleRoundsProbe',
+    realtime: 'RealtimeProbe',
+  };
+  for (const [key, marker] of Object.entries(probeMarkers)) {
     const composed = composer.composeProbe(key);
     assert.ok(composed.includes('_probeDeployHelper'), `${key} composed script embeds helper`);
-    assert.ok(composed.includes(key === 'deployment' ? 'TestBattleDeploymentProbe'
-      : key === 'skills' ? 'TestBattleSkillsProbe'
-        : key === 'rounds' ? 'TestBattleRoundsProbe' : 'RealtimeProbe'),
-    `${key} composed script embeds target probe`);
+    assert.ok(composed.includes(marker), `${key} composed script embeds target probe`);
   }
 
   const storageProbe = read('tests/test_battle_deployment_storage_runtime_probe.lua');

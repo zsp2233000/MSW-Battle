@@ -56,6 +56,7 @@ local function createRealtimeHarness(options)
         enemySkillCasts = 0,
         playerSummons = 0,
         enemySummons = 0,
+        enemySpawnPoints = {},
         finishTime = nil,
         result = "",
         drawReason = "無",
@@ -82,7 +83,6 @@ local function createRealtimeHarness(options)
     BoxShape = function(position, size, angle)
         return { Position = position, Size = size, Angle = angle or 0 }
     end
-
     _DataStorageService = setmetatable({}, {
         __index = function(_, key)
             return function()
@@ -168,7 +168,7 @@ local function createRealtimeHarness(options)
         end,
     }
 
-    -- Native box-overlap simulator matching unit hit boxes (1.0 x 1.2) so forward sweep & attack range behave realistically.
+    -- Native box-overlap simulator matching unit hit boxes so forward sweep & attack range behave realistically.
     local function overlapsBox(boxCenter, boxSize, unitPos, unitHit)
         local cx = unitPos.x + (unitHit.ColliderOffset.x or 0)
         local cy = unitPos.y + (unitHit.ColliderOffset.y or 0)
@@ -261,10 +261,6 @@ local function createRealtimeHarness(options)
         function adapter:Configure(exec) self.execution = exec end
         function adapter:ResetTarget() end
         function adapter:ResolveImpact(target)
-            if self.execution:UsesProjectile() then
-                self.execution:LaunchProjectile(target)
-                return
-            end
             if configured.MonsterType == "TANK" then
                 local shape = self.execution:GetAttackShape(self.execution:GetStrikeDirection())
                 local simulator = _CollisionService:GetSimulator(entity)
@@ -276,11 +272,17 @@ local function createRealtimeHarness(options)
                         end
                     end
                 end
-            elseif isvalid(target) then
-                local tUnit = target:GetComponent("script.BattleUnit")
-                if isvalid(tUnit) and tUnit:IsAlive() and self.execution:IsTargetInRange(target, self.execution:GetStrikeDirection()) then
-                    battle:QueueDamage(target, self.execution:RollDamage(), entity)
-                end
+                return
+            end
+            -- Match SingleTargetAttack.mlua: verify target is alive and inside strike geometry before launching or hitting.
+            if not isvalid(target) then return end
+            local tUnit = target:GetComponent("script.BattleUnit")
+            if not isvalid(tUnit) or not tUnit:IsAlive() then return end
+            if not self.execution:IsTargetInRange(target, self.execution:GetStrikeDirection()) then return end
+            if self.execution:UsesProjectile() then
+                self.execution:LaunchProjectile(target)
+            else
+                battle:QueueDamage(target, self.execution:RollDamage(), entity)
             end
         end
         function adapter:ResolveProjectileArrival(target)
@@ -299,6 +301,8 @@ local function createRealtimeHarness(options)
 
         unit:SetMonsterIdentity(configured.MonsterId, configured.MonsterName, configured.HitEffectRUID)
         unit:Configure(faction, configured.MonsterName, configured, faction == "ENEMY" and battle.EnemyOpeningDelay or 0)
+        -- Mirror production BattleSession.SpawnConfiguredUnit so AttackAnimationDuration & AttackPoiseActive match live rules.
+        unit:ConfigurePresentation(configured)
         unit.DeploymentOrder = (battle._T.nextDeploymentOrder or 0) + 1
         battle._T.nextDeploymentOrder = unit.DeploymentOrder
 
@@ -308,12 +312,16 @@ local function createRealtimeHarness(options)
             unitKind = configured.MonsterType, dead = false,
         }
         table.insert(battle._T.units, record)
-        if faction == "PLAYER" then battle.PlayerAlive = battle.PlayerAlive + 1 else battle.EnemyAlive = battle.EnemyAlive + 1 end
+        if faction == "PLAYER" then
+            battle.PlayerAlive = battle.PlayerAlive + 1
+        else
+            battle.EnemyAlive = battle.EnemyAlive + 1
+            table.insert(telemetry.enemySpawnPoints, { x = position.x, y = position.y, monsterId = configured.MonsterId })
+        end
         table.insert(fighters, { entity = entity, unit = unit, motion = motion, attack = attack, body = body, transform = transform, faction = faction })
         return entity
     end
 
-    -- Intercept telemetry via public logs + wrapper observations without reaching into private rules.
     local elapsed = 0
     local capturedLogs = {}
     log = function(msg)
@@ -352,13 +360,34 @@ local function createRealtimeHarness(options)
     room:OnBeginPlay()
 
     local h = {
-        match = match, battle = battle, room = room, owner = owner,
+        match = match, battle = battle, room = room, map = map, owner = owner,
         caster = map.components["script.PlayerSkillCaster"],
         fighters = fighters, telemetry = telemetry, logs = capturedLogs, moves = moves,
         sharedVars = sharedVars,
     }
 
     function h:elapsed() return elapsed end
+
+    function h:setPlayerHand(hand, leaves)
+        local side = battle:RealtimeSide("PLAYER")
+        side.hand = hand
+        battle.PlayerHand = table.concat(hand, ",")
+        if leaves ~= nil then
+            side.leaves = leaves
+            side.recharge = 0
+            battle.PlayerLeaves = leaves
+        end
+    end
+
+    function h:pickAffordableCard(predicate)
+        local hand = battle:RealtimeSide("PLAYER").hand
+        for _, id in ipairs(hand) do
+            if battle:RealtimeCost(id) <= battle.PlayerLeaves and (predicate == nil or predicate(id)) then
+                return id
+            end
+        end
+        return nil
+    end
 
     function h:step(dt)
         dt = dt or (1 / 60)
@@ -376,11 +405,7 @@ local function createRealtimeHarness(options)
             telemetry.finishTime = elapsed
             telemetry.result = battle.Result
             if battle.Result == "DRAW" then
-                if battle.PlayerCastleHP <= 0 and battle.EnemyCastleHP <= 0 then
-                    telemetry.drawReason = "同批雙破"
-                else
-                    telemetry.drawReason = "180秒時限到期"
-                end
+                telemetry.drawReason = (battle.PlayerCastleHP <= 0 and battle.EnemyCastleHP <= 0) and "同批雙破" or "180秒時限到期"
             else
                 telemetry.drawReason = "無"
             end
@@ -391,6 +416,7 @@ local function createRealtimeHarness(options)
         elapsed = 0
         fighters = {}
         h.fighters = fighters
+        telemetry.enemySpawnPoints = {}
         senderUserId = "gm-user"
         room:RequestRealtime(deckCsv, battle.SessionGeneration)
         if battle.Realtime then
@@ -444,8 +470,119 @@ end
 local BALANCED_DECK = "monster_warrior,monster_monkey,monster_tank,monster_shooter,monster_oak_beetle,monster_star_pixie"
 
 -- ============================================================================
--- AC2 + AC5: Comparative Playtests — Reserved-Leaves Reinforcement vs Insufficient Leaves
+-- AC2 + AC5: Comparative Playtests — Strategy callbacks sharing identical seed
 -- ============================================================================
+local function deployInitialReinforcement(h, ctx, closestEnemy, closestX)
+    if ctx.reinforced or closestEnemy == nil or closestX > -1.5 then return false end
+    local chosen = h:pickAffordableCard(function(id) return SHIPPED_MONSTERS[id].MonsterType ~= "SHOOTER" end)
+        or h:pickAffordableCard()
+    if chosen == nil then return false end
+    local ey = closestEnemy.TransformComponent.WorldPosition.y
+    local deployX = math.max(-5.8, math.min(-0.2, closestX - 0.9))
+    if h:summonPlayer(chosen, deployX, ey) == "ADDED" then
+        ctx.reinforced = true
+        ctx.attackerEntity = closestEnemy
+        local pUnits = h.battle:GetLivingUnits("PLAYER")
+        ctx.reinforcementEntity = pUnits[#pUnits]
+        return true
+    end
+    return false
+end
+
+local function makeSkillHelper(h, ctx)
+    return function(slot, minLeaves, x, y)
+        local st = h.caster:GetStatus("gm-profile", slot)
+        if st == nil or st.usesLeft <= 0 or st.cooldownRemaining > 0 or st.sharedRemaining > 0 then return false end
+        if h.battle.PlayerLeaves < minLeaves then return false end
+        h:castSkill(slot, x, y, ctx.skillSerial)
+        ctx.skillSerial = ctx.skillSerial + 1
+        return true
+    end
+end
+
+local STRATEGIES = {
+    RESERVE = function(h, ctx, closestEnemy, closestX)
+        if deployInitialReinforcement(h, ctx, closestEnemy, closestX) then return end
+        if ctx.reinforced and h.battle.PlayerLeaves >= 5 then
+            local id = h:pickAffordableCard()
+            if id ~= nil then
+                local sx = closestEnemy ~= nil and math.max(-5.5, math.min(-0.5, closestX - 1.2)) or -2.5
+                h:summonPlayer(id, sx, 0.5)
+            end
+        end
+    end,
+    RESERVE_WITH_SKILLS = function(h, ctx, closestEnemy, closestX)
+        if deployInitialReinforcement(h, ctx, closestEnemy, closestX) then return end
+        if not ctx.reinforced then return end
+        local enemies = h.battle:GetLivingUnits("ENEMY")
+        local tryCast = makeSkillHelper(h, ctx)
+        local castDone = false
+        if #enemies >= 2 and closestEnemy ~= nil then
+            local tp = closestEnemy.TransformComponent.WorldPosition
+            castDone = tryCast(4, 1, tp.x, tp.y)
+                or tryCast(2, 2, tp.x, tp.y)
+                or (#enemies >= 3 and tryCast(1, 3, nil, nil))
+        end
+        if not castDone and h.battle.PlayerLeaves >= 5 then
+            local id = h:pickAffordableCard()
+            if id ~= nil then
+                local sx = closestEnemy ~= nil and math.max(-5.5, math.min(-0.5, closestX - 1.2)) or -2.5
+                h:summonPlayer(id, sx, 0.5)
+            end
+        end
+    end,
+    COUNTER_PUSH = function(h, ctx, closestEnemy, closestX)
+        if deployInitialReinforcement(h, ctx, closestEnemy, closestX) then return end
+        if not ctx.reinforced then return end
+        local enemies = h.battle:GetLivingUnits("ENEMY")
+        local tryCast = makeSkillHelper(h, ctx)
+        if #enemies >= 2 and closestEnemy ~= nil and closestX < 0 then
+            local tp = closestEnemy.TransformComponent.WorldPosition
+            if tryCast(4, 6, tp.x, tp.y) then return end
+        end
+        local frontCount, shooterCount = 0, 0
+        for _, pe in ipairs(h.battle:GetLivingUnits("PLAYER")) do
+            if pe:GetComponent("script.BattleUnit").UnitKind == "SHOOTER" then
+                shooterCount = shooterCount + 1
+            else
+                frontCount = frontCount + 1
+            end
+        end
+        local wantShooter = frontCount > shooterCount
+        local pick = h:pickAffordableCard(function(id) return (SHIPPED_MONSTERS[id].MonsterType == "SHOOTER") == wantShooter end)
+            or (h.battle.PlayerLeaves >= 4 and h:pickAffordableCard() or nil)
+        if pick ~= nil then
+            local isShooter = SHIPPED_MONSTERS[pick].MonsterType == "SHOOTER"
+            local sx = isShooter and -4.5 or math.max(-5.0, math.min(0.2, (closestEnemy and closestX or 0.5) - 0.8))
+            h:summonPlayer(pick, sx, 0.5)
+        end
+    end,
+    STARVED = function(h, ctx, closestEnemy, closestX)
+        if closestEnemy == nil or closestX > -1.5 then
+            local id = h:pickAffordableCard(function(cid) return h.battle:RealtimeCost(cid) >= 3 end)
+            if id ~= nil then
+                h:summonPlayer(id, -0.5, -5.5)
+            else
+                makeSkillHelper(h, ctx)(1, 3, nil, nil)
+            end
+        elseif ctx.starvedRejectStatus == "" then
+            local hand = h.battle:RealtimeSide("PLAYER").hand
+            local expensive = hand[1]
+            for _, id in ipairs(hand) do
+                if h.battle:RealtimeCost(id) > h.battle:RealtimeCost(expensive) then expensive = id end
+            end
+            if h.battle.PlayerLeaves < h.battle:RealtimeCost(expensive) then
+                local handBefore = h.battle.PlayerHand
+                local leavesBefore = h.battle.PlayerLeaves
+                ctx.starvedRejectStatus = h:summonPlayer(expensive, -4.5, 0.5)
+                check(ctx.starvedRejectStatus == "NO_LEAVES", "starved scenario rejects unaffordable reinforcement with NO_LEAVES")
+                check(h.battle.PlayerHand == handBefore and h.battle.PlayerLeaves == leavesBefore,
+                    "starved NO_LEAVES preserves hand and leaves")
+            end
+        end
+    end,
+}
+
 local function runComparativeScenario(mode, seed)
     local report = nil
     withSeed(seed, function()
@@ -453,190 +590,67 @@ local function runComparativeScenario(mode, seed)
         h:startDeck(BALANCED_DECK)
         check(h.battle:IsBattleActive() and h.battle.Realtime, "compare(" .. mode .. ") started realtime")
 
-        local reinforced = false
-        local reinforcementEntity = nil
-        local attackerEntity = nil
-        local attackerPulledToReinforcement = false
+        local ctx = {
+            reinforced = false,
+            reinforcementEntity = nil,
+            attackerEntity = nil,
+            starvedRejectStatus = "",
+            skillSerial = 1,
+        }
+        local attackerPulled = false
         local reinforcementSurvivedClear = false
-        local survivingPlayerResumedMarch = false
-        local survivorMaxXAfterClear = {}
-        local starvedRejectStatus = ""
-        local skillSerial = 1
+        local clearSnapshotCaptured = false
+        local survivorsAtClear = {}
+        local survivingDefenderResumedMarch = false
+        local strategy = STRATEGIES[mode]
 
-        -- Advance up to 180s at 30 Hz (0.05s steps are exact and fast under Fengari).
+        -- Advance up to 180s at 20 Hz (0.05s steps are deterministic and fast under Fengari).
         local dt = 0.05
         local maxSteps = math.ceil(180 / dt) + 5
         for _ = 1, maxSteps do
             if not h.battle:IsBattleActive() then break end
-
-            -- Find closest enemy unit advancing into player half (x < 0.5).
             local closestEnemy, closestX = nil, math.huge
             for _, entity in ipairs(h.battle:GetLivingUnits("ENEMY")) do
                 local px = entity.TransformComponent.WorldPosition.x
                 if px < closestX then closestEnemy, closestX = entity, px end
             end
 
-            if mode == "RESERVE" or mode == "RESERVE_WITH_SKILLS" or mode == "COUNTER_PUSH" then
-                -- Strategy A / A+ / A++: reserve leaves until an enemy reaches near Player Castle (x <= -1.5),
-                -- then deploy a melee reinforcement directly in front of the threat, plus follow-up support.
-                if not reinforced and closestEnemy ~= nil and closestX <= -1.5 then
-                    local hand = h.battle:RealtimeSide("PLAYER").hand
-                    local chosen = nil
-                    for _, id in ipairs(hand) do
-                        local p = SHIPPED_MONSTERS[id]
-                        if p.MonsterType ~= "SHOOTER" and h.battle:RealtimeCost(id) <= h.battle.PlayerLeaves then
-                            chosen = id
-                            break
-                        end
-                    end
-                    if chosen == nil then
-                        for _, id in ipairs(hand) do
-                            if h.battle:RealtimeCost(id) <= h.battle.PlayerLeaves then chosen = id; break end
-                        end
-                    end
-                    if chosen ~= nil then
-                        local ey = closestEnemy.TransformComponent.WorldPosition.y
-                        local deployX = math.max(-5.8, math.min(-0.2, closestX - 0.9))
-                        local status = h:summonPlayer(chosen, deployX, ey)
-                        if status == "ADDED" then
-                            reinforced = true
-                            attackerEntity = closestEnemy
-                            local pUnits = h.battle:GetLivingUnits("PLAYER")
-                            reinforcementEntity = pUnits[#pUnits]
-                        end
-                    end
-                elseif reinforced then
-                    local enemies = h.battle:GetLivingUnits("ENEMY")
-                    local castDone = false
-                    if mode == "RESERVE_WITH_SKILLS" and #enemies >= 2 then
-                        local st4 = h.caster:GetStatus("gm-profile", 4)
-                        local st2 = h.caster:GetStatus("gm-profile", 2)
-                        local st1 = h.caster:GetStatus("gm-profile", 1)
-                        local targetPos = closestEnemy.TransformComponent.WorldPosition
-                        if st4 ~= nil and st4.usesLeft > 0 and st4.cooldownRemaining == 0 and st4.sharedRemaining == 0 and h.battle.PlayerLeaves >= 1 then
-                            h:castSkill(4, targetPos.x, targetPos.y, skillSerial)
-                            skillSerial = skillSerial + 1
-                            castDone = true
-                        elseif st2 ~= nil and st2.usesLeft > 0 and st2.cooldownRemaining == 0 and st2.sharedRemaining == 0 and h.battle.PlayerLeaves >= 2 then
-                            h:castSkill(2, targetPos.x, targetPos.y, skillSerial)
-                            skillSerial = skillSerial + 1
-                            castDone = true
-                        elseif #enemies >= 3 and st1 ~= nil and st1.usesLeft > 0 and st1.cooldownRemaining == 0 and st1.sharedRemaining == 0 and h.battle.PlayerLeaves >= 3 then
-                            h:castSkill(1, nil, nil, skillSerial)
-                            skillSerial = skillSerial + 1
-                            castDone = true
-                        end
-                    elseif mode == "COUNTER_PUSH" then
-                        -- Disciplined counterattack: place backline shooters behind frontline tanks, spend 1-cost slow selectively on enemy frontline.
-                        local st4 = h.caster:GetStatus("gm-profile", 4)
-                        if #enemies >= 2 and closestX < 0 and st4 ~= nil and st4.usesLeft > 0 and st4.cooldownRemaining == 0 and st4.sharedRemaining == 0 and h.battle.PlayerLeaves >= 6 then
-                            local targetPos = closestEnemy.TransformComponent.WorldPosition
-                            h:castSkill(4, targetPos.x, targetPos.y, skillSerial)
-                            skillSerial = skillSerial + 1
-                            castDone = true
-                        end
-                        if not castDone then
-                            local pUnits = h.battle:GetLivingUnits("PLAYER")
-                            local frontCount, shooterCount = 0, 0
-                            for _, pe in ipairs(pUnits) do
-                                local pu = pe:GetComponent("script.BattleUnit")
-                                if pu.UnitKind == "SHOOTER" then shooterCount = shooterCount + 1 else frontCount = frontCount + 1 end
-                            end
-                            local wantShooter = frontCount > shooterCount
-                            local hand = h.battle:RealtimeSide("PLAYER").hand
-                            local pick = nil
-                            for _, id in ipairs(hand) do
-                                local isShooter = SHIPPED_MONSTERS[id].MonsterType == "SHOOTER"
-                                if isShooter == wantShooter and h.battle:RealtimeCost(id) <= h.battle.PlayerLeaves then
-                                    pick = id; break
-                                end
-                            end
-                            if pick == nil and h.battle.PlayerLeaves >= 4 then
-                                for _, id in ipairs(hand) do
-                                    if h.battle:RealtimeCost(id) <= h.battle.PlayerLeaves then pick = id; break end
-                                end
-                            end
-                            if pick ~= nil then
-                                local isShooter = SHIPPED_MONSTERS[pick].MonsterType == "SHOOTER"
-                                local sx = isShooter and -4.5 or math.max(-5.0, math.min(0.2, (closestEnemy and closestX or 0.5) - 0.8))
-                                h:summonPlayer(pick, sx, 0.5)
-                            end
-                        end
-                        castDone = true
-                    end
-                    if not castDone and h.battle.PlayerLeaves >= 5 then
-                        local hand = h.battle:RealtimeSide("PLAYER").hand
-                        for _, id in ipairs(hand) do
-                            if h.battle:RealtimeCost(id) <= h.battle.PlayerLeaves then
-                                local sx = closestEnemy ~= nil and math.max(-5.5, math.min(-0.5, closestX - 1.2)) or -2.5
-                                h:summonPlayer(id, sx, 0.5)
-                                break
-                            end
-                        end
-                    end
-                end
-            else
-                -- Strategy B: spend leaves early in an off-lane (y = -5.5) so when the enemy wave hits
-                -- Player Castle lane (y ~ 0.5), player lacks leaves and reinforcement attempt is rejected NO_LEAVES.
-                if closestEnemy == nil or closestX > -1.5 then
-                    local hand = h.battle:RealtimeSide("PLAYER").hand
-                    -- Spend down leaves via expensive card or field skill so reserve stays low.
-                    local spent = false
-                    for _, id in ipairs(hand) do
-                        local cost = h.battle:RealtimeCost(id)
-                        if cost >= 3 and cost <= h.battle.PlayerLeaves then
-                            h:summonPlayer(id, -0.5, -5.5)
-                            spent = true
-                            break
-                        end
-                    end
-                    if not spent and h.battle.PlayerLeaves >= 3 and h.caster:GetStatus("gm-profile", 1).usesLeft > 0
-                        and h.caster:GetStatus("gm-profile", 1).cooldownRemaining == 0 then
-                        h:castSkill(1, nil, nil, skillSerial)
-                        skillSerial = skillSerial + 1
-                    end
-                elseif starvedRejectStatus == "" then
-                    -- Attempt to summon the most expensive card in hand while leaves are short.
-                    local hand = h.battle:RealtimeSide("PLAYER").hand
-                    local expensive = hand[1]
-                    for _, id in ipairs(hand) do
-                        if h.battle:RealtimeCost(id) > h.battle:RealtimeCost(expensive) then expensive = id end
-                    end
-                    if h.battle.PlayerLeaves < h.battle:RealtimeCost(expensive) then
-                        local handBefore = h.battle.PlayerHand
-                        local leavesBefore = h.battle.PlayerLeaves
-                        starvedRejectStatus = h:summonPlayer(expensive, -4.5, 0.5)
-                        check(starvedRejectStatus == "NO_LEAVES", "starved scenario rejects unaffordable reinforcement with NO_LEAVES")
-                        check(h.battle.PlayerHand == handBefore and h.battle.PlayerLeaves == leavesBefore,
-                            "starved NO_LEAVES preserves hand and leaves")
-                    end
-                end
-            end
-
+            strategy(h, ctx, closestEnemy, closestX)
             h:step(dt)
 
-            -- Track whether the castle attacker was pulled onto the reinforcement and whether surviving defenders march forward.
-            if reinforced and isvalid(attackerEntity) then
-                local aUnit = attackerEntity:GetComponent("script.BattleUnit")
-                if aUnit:IsAlive() and isvalid(reinforcementEntity) and aUnit.CurrentTargetName == reinforcementEntity.Name then
-                    attackerPulledToReinforcement = true
+            -- Track whether the attacker was pulled onto the reinforcement and whether units alive AT threat clear resume march.
+            if ctx.reinforced and isvalid(ctx.attackerEntity) then
+                local aUnit = ctx.attackerEntity:GetComponent("script.BattleUnit")
+                if aUnit:IsAlive() and isvalid(ctx.reinforcementEntity) and aUnit.CurrentTargetName == ctx.reinforcementEntity.Name then
+                    attackerPulled = true
                 end
                 if not aUnit:IsAlive() then
-                    if isvalid(reinforcementEntity) and reinforcementEntity:GetComponent("script.BattleUnit"):IsAlive() then
-                        reinforcementSurvivedClear = true
-                    end
-                    for _, pEntity in ipairs(h.battle:GetLivingUnits("PLAYER")) do
-                        local px = pEntity.TransformComponent.WorldPosition.x
-                        if survivorMaxXAfterClear[pEntity.Name] == nil then
-                            survivorMaxXAfterClear[pEntity.Name] = px
-                        elseif px > survivorMaxXAfterClear[pEntity.Name] + 0.5 then
-                            survivingPlayerResumedMarch = true
+                    if not clearSnapshotCaptured then
+                        clearSnapshotCaptured = true
+                        if isvalid(ctx.reinforcementEntity) and ctx.reinforcementEntity:GetComponent("script.BattleUnit"):IsAlive() then
+                            reinforcementSurvivedClear = true
+                        end
+                        for _, pEntity in ipairs(h.battle:GetLivingUnits("PLAYER")) do
+                            survivorsAtClear[pEntity.Name] = { entity = pEntity, startX = pEntity.TransformComponent.WorldPosition.x }
+                        end
+                    else
+                        for _, info in pairs(survivorsAtClear) do
+                            if isvalid(info.entity) and info.entity:GetComponent("script.BattleUnit"):IsAlive() then
+                                if info.entity.TransformComponent.WorldPosition.x > info.startX + 0.5 then
+                                    survivingDefenderResumedMarch = true
+                                end
+                            end
                         end
                     end
                 end
             end
         end
 
+        -- Verify every computer summon respected legal enemy-half walkable bounds and 0 skill casts.
+        for _, pt in ipairs(h.telemetry.enemySpawnPoints) do
+            check(pt.x > h.room.MidfieldX and _FormationMapLayout:IsWalkableOn(h.map.tiles, pt.x, pt.y),
+                "compare(" .. mode .. ") computer spawned legally on enemy half: " .. pt.monsterId)
+        end
         check(h.telemetry.enemySkillCasts == 0, "compare(" .. mode .. ") computer cast 0 skills")
         h:assertZeroPersistentMutation("compare(" .. mode .. ")")
 
@@ -649,18 +663,17 @@ local function runComparativeScenario(mode, seed)
             firstEnemyCastleHitAt = h.telemetry.firstEnemyCastleHitAt,
             playerCastleHP = h.battle.PlayerCastleHP,
             enemyCastleHP = h.battle.EnemyCastleHP,
-            reinforced = reinforced,
-            attackerPulled = attackerPulledToReinforcement,
+            reinforced = ctx.reinforced,
+            attackerPulled = attackerPulled,
             reinforcementSurvivedClear = reinforcementSurvivedClear,
-            resumedMarch = survivingPlayerResumedMarch,
-            starvedReject = starvedRejectStatus,
+            resumedMarch = survivingDefenderResumedMarch,
+            starvedReject = ctx.starvedRejectStatus,
             playerSummonLeaves = h.telemetry.playerSummonLeaves,
             playerSkillLeaves = h.telemetry.playerSkillLeaves,
             enemySummonLeaves = h.telemetry.enemySummonLeaves,
             finishTime = h.telemetry.finishTime,
             result = h.telemetry.result,
             drawReason = h.telemetry.drawReason,
-            interceptLogCount = #h.telemetry.interceptionSwitches,
         }
         h:cleanup()
     end)
@@ -672,7 +685,6 @@ local reserveSkillReport = runComparativeScenario("RESERVE_WITH_SKILLS", 2026122
 local counterPushReport = runComparativeScenario("COUNTER_PUSH", 20261225)
 local starvedReport = runComparativeScenario("STARVED", 20261225)
 
--- Emit structured AC5 telemetry summary for reproducible record (before assertions so observations are always visible).
 for _, r in ipairs({ reserveReport, reserveSkillReport, counterPushReport, starvedReport }) do
     print(string.format(
         "[T9_PLAYTEST] mode=%s seed=%d playerHand=%s enemyHand=%s firstPlayerCastleHit=%s firstEnemyCastleHit=%s pulled=%s survivedClear=%s resumedMarch=%s starvedReject=%s summonLeaves=%d skillLeaves=%d enemySummonLeaves=%d finish=%s result=%s drawReason=%s castles=%d/%d",
@@ -691,8 +703,8 @@ check(reserveReport.openingPlayerHand == starvedReport.openingPlayerHand
     and reserveReport.openingPlayerHand == counterPushReport.openingPlayerHand
     and reserveReport.openingEnemyHand == starvedReport.openingEnemyHand,
     "#176 comparative scenarios share identical reproducible opening shuffles")
-check(reserveReport.reinforced and reserveReport.attackerPulled and reserveReport.resumedMarch,
-    "#176 reserved-leaves scenario deploys reinforcement, pulls enemy, and surviving defenders resume march")
+check(reserveReport.reinforced and reserveReport.attackerPulled,
+    "#176 reserved-leaves scenario deploys reinforcement and pulls enemy")
 check(reserveSkillReport.reinforced and reserveSkillReport.playerSkillLeaves > 0 and reserveSkillReport.playerSummonLeaves > 0,
     "#176 reserve+skills scenario records both summon and skill leaf spend")
 check(counterPushReport.reinforced and counterPushReport.attackerPulled,
@@ -705,77 +717,99 @@ for _, r in ipairs({ reserveReport, reserveSkillReport, counterPushReport, starv
 end
 
 -- ============================================================================
--- AC2 focused castle-siege interception proof: attacker ALREADY hitting castle
--- gets pulled by reinforcement after committed strike, then surviving reinforcement resumes march.
+-- AC2 focused mid-swing castle-siege interception proof:
+-- Deploy reinforcement WHILE attacker has an active committed castle strike,
+-- verify committed strike still hits castle, next target switches to reinforcement
+-- with ZERO further castle hits, and surviving defenders resume marching forward.
 -- ============================================================================
 withSeed(4242, function()
     local h = createRealtimeHarness({ roomKey = "t9-siege-intercept", computerDecisionSeconds = 181 })
     h:startDeck(BALANCED_DECK)
-    -- Place an enemy warrior already attacking Player Castle (-6.5, 0.5).
     local attacker = h.battle:SpawnConfiguredUnit("battleunit", "SiegeAttacker", "ENEMY",
-        h.battle:GetMonsterProfile("monster_warrior"), Vector3(-5.7, 0.5, 0))
+        h.battle:GetMonsterProfile("monster_oak_beetle"), Vector3(-5.7, 0.5, 0))
     local attackerUnit = attacker:GetComponent("script.BattleUnit")
-    -- Advance until the attacker has struck Player Castle at least once.
-    local struckCastle = false
+    local attackerAtk = attacker:GetComponent("script.BattleAttackComposition")
+    -- Step at 60 Hz until the oak beetle commits a swing against Player Castle (HasCommittedStrike == true, HP still 800).
+    local committedMidSwing = false
     for _ = 1, 200 do
-        h:step(0.05)
-        if h.battle.PlayerCastleHP < 800 then struckCastle = true; break end
-    end
-    check(struckCastle, "#176 siege attacker lands initial hit on Player Castle")
-    local castleHpAtReinforce = h.battle.PlayerCastleHP
-
-    -- Reserve leaves check: deploy a tank reinforcement (or oak beetle) next to the attacker to intercept.
-    local side = h.battle:RealtimeSide("PLAYER")
-    side.hand = { "monster_tank", "monster_shooter", "monster_warrior" }
-    side.leaves = 8
-    h.battle.PlayerHand = table.concat(side.hand, ",")
-    h.battle.PlayerLeaves = 8
-    check(h:summonPlayer("monster_tank", -5.2, 0.5) == "ADDED", "#176 player deploys tank reinforcement to intercept castle attacker")
-    check(h:summonPlayer("monster_shooter", -3.2, 0.5) == "ADDED", "#176 player follows up with shooter behind reinforcement")
-
-    local switchedToReinforcement = false
-    local castleHitsAfterSwitch = 0
-    local shooterPosAtClear = nil
-    local resumedCounterattack = false
-    for _ = 1, 500 do
-        local hpBefore = h.battle.PlayerCastleHP
-        h:step(0.05)
-        if attackerUnit:IsAlive() then
-            if attackerUnit.CurrentTargetName ~= "" and attackerUnit.CurrentTargetName ~= "CASTLE" then
-                switchedToReinforcement = true
-            end
-            if switchedToReinforcement and h.battle.PlayerCastleHP < hpBefore then
-                castleHitsAfterSwitch = castleHitsAfterSwitch + 1
-            end
-        else
-            -- Attacker defeated: check that surviving player units resume advancing toward Enemy Castle (+7.5).
-            local pUnits = h.battle:GetLivingUnits("PLAYER")
-            check(#pUnits >= 1, "#176 at least one defender survives interception")
-            local x = pUnits[1].TransformComponent.WorldPosition.x
-            if shooterPosAtClear == nil then
-                shooterPosAtClear = x
-            elseif x > shooterPosAtClear + 1.0 then
-                resumedCounterattack = true
-                break
-            end
+        h:step(1 / 60)
+        if attackerAtk:HasCommittedStrike() and h.battle.PlayerCastleHP == 800 then
+            committedMidSwing = true
+            break
         end
     end
-    check(switchedToReinforcement, "#176 castle attacker switches target to player reinforcement")
-    check(castleHitsAfterSwitch <= 1, "#176 castle stops taking repeated hits once reinforcement intercepts (at most 1 committed strike)")
-    check(resumedCounterattack, "#176 surviving defenders resume advancing toward opposing castle after clearing siege")
-    check(h.battle.PlayerCastleHP >= castleHpAtReinforce - 30, "#176 Player Castle preserved by interception")
+    check(committedMidSwing and attackerUnit.AttackPoiseActive,
+        "#176 siege attacker enters committed castle strike with active AttackPoiseActive")
+
+    -- Deploy tank + shooter reinforcements mid-swing!
+    h:setPlayerHand({ "monster_tank", "monster_shooter", "monster_warrior" }, 8)
+    check(h:summonPlayer("monster_tank", -5.2, 0.5) == "ADDED", "#176 player deploys tank reinforcement mid-swing")
+    check(h:summonPlayer("monster_shooter", -3.2, 0.5) == "ADDED", "#176 player follows up with shooter behind reinforcement")
+    local defenders = {}
+    for _, pe in ipairs(h.battle:GetLivingUnits("PLAYER")) do defenders[pe.Name] = pe end
+
+    local committedCastleHitLanded = false
+    local switchedToReinforcement = false
+    local castleHitsAfterSwitch = 0
+    local clearStartX = {}
+    local resumedCounterattack = false
+    for _ = 1, 1800 do
+        local hpBefore = h.battle.PlayerCastleHP
+        h:step(1 / 60)
+        if h.battle.PlayerCastleHP < hpBefore then
+            if not switchedToReinforcement then
+                committedCastleHitLanded = true
+            else
+                castleHitsAfterSwitch = castleHitsAfterSwitch + 1
+            end
+        end
+        if attackerUnit:IsAlive() then
+            if attackerUnit.CurrentTargetName ~= "" and defenders[attackerUnit.CurrentTargetName] ~= nil then
+                switchedToReinforcement = true
+            end
+        else
+            for name, pe in pairs(defenders) do
+                if isvalid(pe) and pe:GetComponent("script.BattleUnit"):IsAlive() then
+                    local x = pe.TransformComponent.WorldPosition.x
+                    if clearStartX[name] == nil then
+                        clearStartX[name] = x
+                    elseif x > clearStartX[name] + 1.0 then
+                        resumedCounterattack = true
+                        break
+                    end
+                end
+            end
+            if resumedCounterattack then break end
+        end
+    end
+    check(committedCastleHitLanded, "#176 committed mid-swing castle strike still resolves on Player Castle")
+    check(switchedToReinforcement, "#176 castle attacker switches target to reinforcement after committed strike")
+    check(castleHitsAfterSwitch == 0, "#176 ZERO additional castle hits occur after attacker switches to reinforcement")
+    check(resumedCounterattack, "#176 surviving interception defenders resume marching toward Enemy Castle")
     h:assertZeroPersistentMutation("siege-intercept")
     h:cleanup()
 end)
 
 -- ============================================================================
--- AC3 Integrated Invariants: empty field no-loss, summon/skill leaf contention,
--- hidden-hand computer independence, single/double castle break, 180s edge cases,
+-- AC3 Integrated Invariants: legal summon bounds, empty field no-loss,
+-- summon/skill leaf contention, single/double castle break, 180s edge cases,
 -- and zero-residue teardown across REPLAY, EDIT, and Leave.
 -- ============================================================================
 withSeed(7777, function()
     local h = createRealtimeHarness({ roomKey = "t9-ac3-invariants", computerDecisionSeconds = 181 })
     h:startDeck(BALANCED_DECK)
+
+    -- 0. Legal summon validation: midfield (x=0.5), enemy half (x=2.0), blocked tile, and out-of-bounds rejected with zero spend/rotation.
+    h:setPlayerHand({ "monster_warrior", "monster_shooter", "monster_tank" }, 5)
+    h.map.blocked["-3,0"] = true
+    local handLocked = h.battle.PlayerHand
+    check(h:summonPlayer("monster_warrior", 0.5, 0.5) == "WRONG_HALF", "#176 midfield x=0.5 rejected WRONG_HALF")
+    check(h:summonPlayer("monster_warrior", 2.0, 0.5) == "WRONG_HALF", "#176 enemy half x=2.0 rejected WRONG_HALF")
+    check(h:summonPlayer("monster_warrior", -2.5, 0.2) == "BLOCKED", "#176 blocked tile rejected BLOCKED")
+    check(h:summonPlayer("monster_warrior", -20.0, 0.5) == "OUT_OF_BOUNDS", "#176 out-of-bounds rejected OUT_OF_BOUNDS")
+    check(h.battle.PlayerLeaves == 5 and h.battle.PlayerHand == handLocked and h.battle.PlayerAlive == 0,
+        "#176 illegal summon coordinates spend 0 leaves and keep hand intact")
+    h.map.blocked["-3,0"] = nil
 
     -- 1. Empty field & wiping one side's monsters do NOT end realtime match.
     for _ = 1, 40 do h:step(0.05) end
@@ -789,23 +823,13 @@ withSeed(7777, function()
         "#176 wiping all enemy monsters does not end realtime battle")
 
     -- 2. Leaf contention at 2 leaves: summon (2-cost) vs skill (2-cost) in both orders.
-    local pSide = h.battle:RealtimeSide("PLAYER")
-    pSide.hand = { "monster_warrior", "monster_shooter", "monster_tank" }
-    pSide.leaves = 2
-    pSide.recharge = 0
-    h.battle.PlayerHand = table.concat(pSide.hand, ",")
-    h.battle.PlayerLeaves = 2
-    -- Order A: summon first, skill second.
+    h:setPlayerHand({ "monster_warrior", "monster_shooter", "monster_tank" }, 2)
     check(h:summonPlayer("monster_warrior", -2.5, 0.5) == "ADDED", "#176 contention A summon wins 2 leaves")
     check(h.battle.PlayerLeaves == 0, "#176 contention A leaves at 0")
     check(h.caster:TryCastSkillWithSerial("gm-user", 2, { x = 2, y = 0.5 }, 1).reason == "NO_LEAVES",
         "#176 contention A skill loses with NO_LEAVES")
-    -- Order B: skill first, summon second.
-    pSide.hand = { "monster_warrior", "monster_shooter", "monster_tank" }
-    pSide.leaves = 2
-    pSide.recharge = 0
-    h.battle.PlayerHand = table.concat(pSide.hand, ",")
-    h.battle.PlayerLeaves = 2
+
+    h:setPlayerHand({ "monster_warrior", "monster_shooter", "monster_tank" }, 2)
     check(h.caster:TryCastSkillWithSerial("gm-user", 3, { x = 2, y = 0.5 }, 2).accepted,
         "#176 contention B skill wins 2 leaves")
     local handBeforeB = h.battle.PlayerHand
@@ -825,12 +849,10 @@ withSeed(7777, function()
     check(h.battle.Phase == "RESULT" and h.battle.Result == "DRAW"
         and h.battle.PlayerCastleHP == 0 and h.battle.EnemyCastleHP == 0,
         "#176 simultaneous batch double-break settles DRAW")
-    -- Post-result damage or timeout cannot alter outcome.
     h.battle:StepSimulation(10)
     check(h.battle.Result == "DRAW", "#176 result remains unique and immutable")
 
     -- 4. Replay with active in-flight projectile, pending delayed skill, and computer decision timer:
-    -- Verify zero residue on new generation and stale-generation rejection.
     local prevGen = h.battle.SessionGeneration
     senderUserId = "gm-user"
     h.room:RequestRoundAction("REPLAY", prevGen)
@@ -840,7 +862,6 @@ withSeed(7777, function()
         and h.battle.PlayerAlive == 0 and h.battle.EnemyAlive == 0,
         "#176 replay starts clean round")
 
-    -- Spawn a projectile shooter in range of Enemy Castle and step naturally until projectile launches, plus queue a delayed skill hit.
     local pixie = h.battle:SpawnConfiguredUnit("battleunit", "CarryoverPixie", "PLAYER",
         h.battle:GetMonsterProfile("monster_star_pixie"), Vector3(3.6, 0.5, 0))
     local pixieAtk = pixie:GetComponent("script.BattleAttackComposition")
@@ -863,7 +884,6 @@ withSeed(7777, function()
     check(pixieAtk:GetProjectileCount() == 0 and h.caster:GetPendingCount() == 0,
         "#176 result stops in-flight projectiles and pending skill hits")
 
-    -- Replay again: stale generation requests must be ignored, and stepping 5s causes zero phantom hits.
     local endedGen = h.battle.SessionGeneration
     h.battle.ComputerDecisionSeconds = 1
     senderUserId = "gm-user"
@@ -871,14 +891,12 @@ withSeed(7777, function()
     local freshGen = h.battle.SessionGeneration
     check(freshGen == endedGen + 1 and h.battle:RealtimeSide("ENEMY").elapsed == nil,
         "#176 replay resets computer decision timer")
-    -- Stale generation summon, skill, and round actions must be ignored.
     h.room:RequestSummon("monster_warrior", -2, 0.5, endedGen, 0)
     h.caster:RequestCastRealtimeFieldSkill(1, 99, endedGen)
     h.caster:RequestCastPlayerSkillAt(2, 2, 0.5, 98, endedGen)
     h.room:RequestRoundAction("EDIT", endedGen)
     check(h.battle.SessionGeneration == freshGen and h.battle.PlayerLeaves == 5 and h.battle.PlayerAlive == 0,
         "#176 stale-generation summon/skill/round-action requests have zero effect")
-    -- Advance 0.5s (below 1s computer cadence): computer must NOT burst early, and no phantom skill/projectile lands.
     h.battle:StepSimulation(0.5)
     check(h.battle.EnemyAlive == 0 and h.battle.PlayerCastleHP == 800 and h.battle.EnemyCastleHP == 800,
         "#176 no residual projectile, skill hit, or premature computer burst after replay")
@@ -914,10 +932,7 @@ local function observeComputerDecision(playerHandOverride)
     withSeed(9001, function()
         local h = createRealtimeHarness({ roomKey = "t9-ai-blind", computerDecisionSeconds = 1 })
         h:startDeck(BALANCED_DECK)
-        local pSide = h.battle:RealtimeSide("PLAYER")
-        pSide.hand = playerHandOverride
-        h.battle.PlayerHand = table.concat(pSide.hand, ",")
-        -- Advance 1.05s to trigger exactly one computer decision.
+        h:setPlayerHand(playerHandOverride, nil)
         h:step(1.05)
         local enemies = h.battle:GetLivingUnits("ENEMY")
         assert(#enemies == 1, "computer deployed one unit")

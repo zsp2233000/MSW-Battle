@@ -12,7 +12,7 @@
 ### 1.1 離線整合與對照對局（無須 Maker）
 
 ```sh
-# T9 完整對局對照、援軍攔截、核心不變量與零寫檔整合驗證（107 checks）
+# T9 完整對局對照、援軍攔截、核心不變量與零寫檔整合驗證（104 checks）
 node tests/realtime_trial_integration_local.cjs | npm exec --yes --package=fengari-node-cli@0.1.0 -- fengari -
 
 # 相關靜態與 UI 契約測試（80 tests）
@@ -29,20 +29,23 @@ done
 1. 確認 Edit Mode → `maker_refresh_workspace` → `maker_build_logs`（要求 **0 Error**）→ `play`。
 2. 在 `server_main` 執行 [`tests/test_battle_deployment_storage_runtime_probe.lua`](../tests/test_battle_deployment_storage_runtime_probe.lua)（`STEP = 'BEFORE'`），記錄預存編隊、技能配置、怪物養成、楓幣與技能等級、配對交接、缺席結算與國戰盤面快照（期待 `[VRF][TestBattleStorageProbe] BEFORE_PASS`）。
 3. 在 `client` 執行 `node tests/test_battle_probe.cjs realtime --step=ENTER`，由 GM 面板按鈕進入 `testbattle` 個人實例房。
-4. 在 `client` 執行 `node tests/test_battle_probe.cjs realtime --step=PLAY`（或手動操作）：
+4. 在 `client` 執行 `node tests/test_battle_probe.cjs realtime --step=ROUND1`（或手動操作）：
    - 開啟即時出兵選牌器（0/6 → 5/6 開始停用 → 6/6 啟用）→ 開局洗牌空場（5 葉、雙堡 800 HP、180 秒）。
-   - 選手牌 → 點右半場被擋顯示「請改選左側地面」且零扣費零換牌 → Esc／右鍵取消且零扣費零換牌 → 點左半場可行走地面成功生成、扣費並僅補原位。
-   - 玩家技能瞄準 → 取消（零扣費）→ 確認施放（共用楓葉扣費、不換怪物手牌、主堡免疫）。
-   - 進行即時攻防至自然 `RESULT`，驗證結果頁按鈕（`同牌組重打`、`重新選牌`、`離開測試戰場`）。
-   - 點 `同牌組重打` 打第二局比較策略；結果頁點 `重新選牌` 確認自動重開 `已選 0 / 6` 並更換六張開第三局；點 `離開測試戰場` 回到出發地並確認 `list_contexts` 無殘留 `testbattle` 實例。
-5. 在 `server_main` 執行 [`tests/test_battle_deployment_storage_runtime_probe.lua`](../tests/test_battle_deployment_storage_runtime_probe.lua)（`STEP = 'AFTER'`），驗證所有持久存檔與盤面位元組完全一致（期待 `AFTER_PASS`）。
-6. 檢查 `maker_console_logs`（server / client 皆為 **0 `LEA-` Runtime Error**）後執行 `stop`。
+   - 選手牌 → 點右半場被擋顯示「請改選左側地面」且零扣費零換牌 → Esc 取消且零扣費零換牌 → 點左半場可行走地面成功生成、扣費並僅補原位（保留第 2、3 格）。
+   - 玩家技能瞄準 → Esc 取消（零扣費）→ 對敵方主堡座標確認施放（共用楓葉扣費、不換怪物手牌、主堡血量維持 800 免疫）。
+   - 進行即時援軍攻防至自然 `RESULT`，驗證結果頁按鈕（`同牌組重打`、`重新選牌`、`離開測試戰場`）並輸出 AC5 數據（`R1_PASS`）。
+5. 在 `client` 執行 `node tests/test_battle_probe.cjs realtime --step=ROUND2_3`：
+   - 點 `同牌組重打` 打第二局（無防禦基準）至自然 `RESULT`（`R2_PASS`）；
+   - 點 `重新選牌` 確認自動重開 `已選 0 / 6` 並更換另一組六張開第三局（`R3_OPEN`）；
+   - 點 `離開測試戰場` 回到出發地並確認 `list_contexts` 無殘留 `testbattle` 實例（`LEAVE_PASS`）。
+6. 在 `server_main` 執行 [`tests/test_battle_deployment_storage_runtime_probe.lua`](../tests/test_battle_deployment_storage_runtime_probe.lua)（`STEP = 'AFTER'`），驗證所有持久存檔與盤面位元組完全一致（期待 `AFTER_PASS`）。
+7. 檢查 `maker_console_logs`（server / client 皆為 **0 `LEA-` Runtime Error**）後執行 `stop`。
 
 ---
 
 ## 2. 實測紀錄（區分「實測結果」與「調整建議」）
 
-### 2.1 離線對照對局實測（同隨機種子 `seed=20261225`，正式 Lv.1 `MonsterData.csv`／`SkillData.csv`）
+### 2.1 離線對照對局實測（同隨機種子 `seed=20261225`，正式 Lv.1 `MonsterData.csv`／`SkillData.csv`，含完整 `AttackPoiseActive`）
 
 共用起手洗牌：
 - 玩家起手：`monster_warrior`（短刃龍戰士）、`monster_star_pixie`（星光精靈）、`monster_oak_beetle`（橡木甲蟲）
@@ -50,11 +53,11 @@ done
 
 | 情境 | 玩家起手 | 首次攻堡（我方／敵方） | 援軍攔截與前進觀察 | 出兵支出 | 技能支出 | 電腦出兵支出／施法 | 終局時間 | 結果（雙堡 HP） | 平手原因 |
 | --- | --- | --- | --- | ---: | ---: | --- | ---: | --- | --- |
-| `RESERVE`（留費援軍，純出兵） | 短刃、星光、橡木 | `53.85s`／無 | 成功部署並引開敵軍（`pulled=true`），存活防線恢復推進（`resumedMarch=true`） | 33 葉 | 0 葉 | 35 葉／0 次 | `63.95s` | `LOSE`（0 / 800） | 無 |
-| `RESERVE_WITH_SKILLS`（留費＋高頻施法） | 短刃、星光、橡木 | `15.10s`／無 | 成功部署並引開首波（`pulled=true`），但過量投資低傷 Lv.1 技能導致場上單位不足、未轉入反推（`resumedMarch=false`） | 7 葉 | 13 葉 | 24 葉／0 次 | `38.05s` | `LOSE`（0 / 800） | 無 |
-| `COUNTER_PUSH`（留費援軍＋前後排反推） | 短刃、星光、橡木 | `67.50s`／無 | 成功部署並引開攻勢（`pulled=true`），存活防線恢復推進（`resumedMarch=true`），首次受攻堡較資源不足延後 59.35 秒 | 41 葉 | 0 葉 | 44 葉／0 次 | `78.90s` | `LOSE`（0 / 800） | 無 |
-| `STARVED`（前期錯路耗費、資源不足） | 短刃、星光、橡木 | `8.15s`／無 | 危機時嘗試出兵遭拒 `NO_LEAVES`（未扣費、未換牌），無法引開攻堡者（`pulled=false`、`resumedMarch=false`） | 4 葉 | 0 葉 | 22 葉／0 次 | `35.70s` | `LOSE`（0 / 800） | 無 |
-| 專項攻堡攔截驗證（`seed=4242`） | 固定測試場景 | 攻堡已開打後部署 | 正在攻堡的敵兵於當下出手結束後轉向援軍（轉向後至多補完當下 1 擊），清敵後存活援軍恢復朝敵堡前進（`x` 推進 `> 1.0`） | 7 葉 | 0 葉 | 固定攻堡者／0 次 | 攔截驗證完成 | 主堡保住（`>= 攔截時 HP - 30`） | 無 |
+| `RESERVE`（留費援軍，純出兵） | 短刃、星光、橡木 | `52.30s`／無 | 成功部署並引開敵軍（`pulled=true`），清敵當下存活的防線單位恢復推進（`resumedMarch=true`） | 33 葉 | 0 葉 | 35 葉／0 次 | `63.50s` | `LOSE`（0 / 800） | 無 |
+| `RESERVE_WITH_SKILLS`（留費＋高頻施法） | 短刃、星光、橡木 | `15.00s`／無 | 成功部署並引開首波（`pulled=true`），但過量投資低傷 Lv.1 技能導致場上單位不足、未轉入反推（`resumedMarch=false`） | 7 葉 | 13 葉 | 24 葉／0 次 | `39.50s` | `LOSE`（0 / 800） | 無 |
+| `COUNTER_PUSH`（留費援軍＋前後排反推） | 短刃、星光、橡木 | `66.55s`／無 | 成功部署並引開攻勢（`pulled=true`），清敵當下存活防線恢復推進（`resumedMarch=true`），首次受攻堡較資源不足延後 58.40 秒 | 43 葉 | 0 葉 | 44 葉／0 次 | `81.25s` | `LOSE`（0 / 800） | 無 |
+| `STARVED`（前期錯路耗費、資源不足） | 短刃、星光、橡木 | `8.15s`／無 | 危機時嘗試出兵遭拒 `NO_LEAVES`（未扣費、未換牌），無法引開攻堡者（`pulled=false`、`resumedMarch=false`） | 4 葉 | 0 葉 | 22 葉／0 次 | `36.25s` | `LOSE`（0 / 800） | 無 |
+| 專項攻堡出手中攔截驗證（`seed=4242`） | 固定測試場景 | 攻堡已出手途中部署 | 正在出手中（`HasCommittedStrike=true`、`AttackPoiseActive=true`）的敵兵先完成該記攻堡，隨即轉向援軍且轉向後對主堡傷害為 **0**；清敵後參與攔截的存活單位恢復朝敵堡前進（`x` 推進 `> 1.0`） | 7 葉 | 0 葉 | 固定攻堡者／0 次 | 攔截驗證完成 | 主堡僅受該記已出手傷害 | 無 |
 
 ### 2.2 Maker Play 實機實測紀錄（2026-12-25，Build 0 Error，Runtime 0 `LEA-`）
 
@@ -69,7 +72,7 @@ done
 ### 2.3 實測觀察摘要 vs 調整建議（明確區分）
 
 **實測結果（已觀察的事實）**：
-1. **留費援軍對守堡有效**：無論離線同種子對照（`8.15s → 53.85s / 67.50s`）或 Maker 實機對照（`8s → 46s`），預留楓葉並於攻勢路徑部署援軍確實能引開攻堡者並大幅延後主堡受損；清掉威脅後，存活單位會自動恢復朝敵方主堡推進。
+1. **留費援軍對守堡有效**：無論離線同種子對照（`8.15s → 52.30s / 66.55s`）或 Maker 實機對照（`8s → 46s`），預留楓葉並於攻勢路徑部署援軍確實能引開攻堡者並大幅延後主堡受損；清掉威脅後，存活單位會自動恢復朝敵方主堡推進。
 2. **資源不足時防守會明顯斷檔**：前期誤花楓葉時，危機下出兵被拒 `NO_LEAVES`（不扣費不換牌），敵軍在 `8s` 左右即可開始攻堡並於 `30s–36s` 破堡。
 3. **電腦節奏與 Lv.1 技能成本現象**：電腦每秒檢查一次、從第 1 秒起即持續把楓葉轉化為場上怪物；若玩家等敵兵深入我方半場才出手，容易在 10 葉上限溢流或場上累積量落後。此外，頻繁使用 Lv.1 技能（`RESERVE_WITH_SKILLS` 支出 13 葉技能、7 葉出兵）會因單次 Lv.1 技能傷害（10–20）相對 Lv.1 怪物血量（220–520）較低，反而更快失去前排。
 

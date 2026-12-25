@@ -30,7 +30,7 @@ function composeProbe(name, options = {}) {
 if (require.main === module) {
     const [, , name, ...flags] = process.argv;
     if (!name) {
-        console.error("Usage: node tests/test_battle_probe.cjs <deployment|skills|rounds|loadouts|realtime> [--step=ENTER|INPUT|BATTLE|CUSTOM|EMPTY|PLAY] [--use-keys]");
+        console.error("Usage: node tests/test_battle_probe.cjs <deployment|skills|rounds|loadouts|realtime> [--step=ENTER|INPUT|BATTLE|CUSTOM|EMPTY|ROUND1|ROUND2_3] [--use-keys]");
         process.exit(1);
     }
     const options = {};
