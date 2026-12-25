@@ -145,18 +145,21 @@ local function makeHarness(options)
     local hud = uiRoot:AddChild(makeEntity("Hud", { enable = false }))
     local leaveEnt = hud:AddChild(makeEntity("Leave", { enable = true, button = { Enable = true }, text = { Text = "離開測試戰場" } }))
     local statusEnt = hud:AddChild(makeEntity("Status", { enable = true, text = { Text = "測試戰場" } }))
-    local stopEnt = hud:AddChild(makeEntity("Stop", { enable = false, button = { Enable = true } }))
-    local replayEnt = hud:AddChild(makeEntity("Replay", { enable = false, button = { Enable = true } }))
-    local editEnt = hud:AddChild(makeEntity("Edit", { enable = false, button = { Enable = true } }))
+    local stopEnt = hud:AddChild(makeEntity("Stop", { enable = false, button = { Enable = true }, text = { Text = "停止測試" } }))
+    local replayEnt = hud:AddChild(makeEntity("Replay", { enable = false, button = { Enable = true }, text = { Text = "重打" } }))
+    local editEnt = hud:AddChild(makeEntity("Edit", { enable = false, button = { Enable = true }, text = { Text = "返回配置" } }))
     local cursorPreview = uiRoot:AddChild(makeEntity("CursorPreview", { enable = false, uiTransform = { anchoredPosition = Vector2(0, 0) }, sprite = { ImageRUID = DataRef("") } }))
     local deployment = uiRoot:AddChild(makeEntity("Deployment", { enable = false }))
     deployment:AddChild(makeEntity("Summary", { enable = true, text = { Text = "" } }))
     deployment:AddChild(makeEntity("Feedback", { enable = true, text = { Text = "" } }))
-    deployment:AddChild(makeEntity("Left", { enable = true, button = { Enable = true } }))
-    deployment:AddChild(makeEntity("Right", { enable = true, button = { Enable = true } }))
-    deployment:AddChild(makeEntity("Start", { enable = true, button = { Enable = false } }))
+    deployment:AddChild(makeEntity("DeckCount", { enable = false, text = { Text = "已選 0 / 6" } }))
+    deployment:AddChild(makeEntity("Left", { enable = true, button = { Enable = true }, text = { Text = "左方" } }))
+    deployment:AddChild(makeEntity("Right", { enable = true, button = { Enable = true }, text = { Text = "右方" } }))
+    deployment:AddChild(makeEntity("Realtime", { enable = true, button = { Enable = true }, text = { Text = "即時出兵" } }))
+    deployment:AddChild(makeEntity("Start", { enable = true, button = { Enable = false }, text = { Text = "開始戰鬥" } }))
     local cards = deployment:AddChild(makeEntity("Cards", { enable = true, scroll = { ResetScrollPosition = function() end } }))
     local template = cards:AddChild(makeEntity("Template", { enable = false, button = { Enable = true }, text = { Text = "" } }))
+    template:AddChild(makeEntity("Level", { enable = true, sprite = {}, text = { Text = "Lv.1" } }))
     template:AddChild(makeEntity("Portrait", { enable = true, sprite = { ImageRUID = DataRef("") } }))
     template:AddChild(makeEntity("Selected", { enable = false, sprite = {}, text = { Text = "" } }))
 
@@ -335,6 +338,11 @@ local function makeHarness(options)
     local realtime = uiRoot:AddChild(makeEntity("RealtimeHud", { enable = false }))
     _TestBattleUI.realtimeHud = realtime
     realtime:AddChild(makeEntity("Leaves", { enable = true, text = { Text = "" } }))
+    realtime:AddChild(makeEntity("Clock", { enable = true, text = { Text = "" } }))
+    for _, cname in ipairs({ "PlayerCastle", "EnemyCastle" }) do
+        local castle = realtime:AddChild(makeEntity(cname, { enable = true, uiTransform = { anchoredPosition = Vector2(0, 0) } }))
+        castle:AddChild(makeEntity("Health", { enable = true, text = { Text = "", FontColor = { r = 1, g = 1, b = 1, a = 1 } } }))
+    end
     for i = 1, 3 do
         local card = realtime:AddChild(makeEntity("Hand"..i, { enable = false, button = { Enable = true }, sprite = {} }))
         card:AddChild(makeEntity("Label", { enable = true, text = { Text = "" } }))
@@ -947,6 +955,189 @@ do
     selectCard()
     ui:HandleBattlefieldClick(-1,0)
     assertEqual(#requests, 3, "a new round does not wait for the previous reply")
+    Color = oldColor
+end
+
+-- #175 (T8): realtime result actions (same-deck replay, re-select deck, leave), duplicate-click guards, and clean re-entry.
+do
+    local oldColor = Color
+    Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+    local fullCatalog = {
+        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p1", cost = 2 },
+        { id = "monster_monkey", label = "猴子", portrait = "p2", cost = 2 },
+        { id = "monster_tank", label = "菇菇寶貝", portrait = "p3", cost = 3 },
+        { id = "monster_sun_pixie", label = "日光精靈", portrait = "p4", cost = 3 },
+        { id = "monster_moon_pixie", label = "月光精靈", portrait = "p5", cost = 3 },
+        { id = "monster_oak_beetle", label = "橡木甲蟲", portrait = "p6", cost = 4 },
+        { id = "monster_shooter", label = "血腥哈維", portrait = "p7", cost = 4 },
+    }
+    local h = makeHarness({ catalog = fullCatalog })
+    local ui, battle, room = _TestBattleUI, h.battle, h.room
+    battle.PlayerCastleX, battle.EnemyCastleX, battle.CastleY = -6.5, 7.5, 0.5
+    battle.PlayerCastleHP, battle.EnemyCastleHP, battle.SecondsLeft = 800, 800, 180
+    battle.PlayerLeaves, battle.PlayerHand, battle.SummonSequence = 5, "monster_warrior,monster_monkey,monster_tank", 0
+
+    local roundActions, realtimeRequests, leaveRequests = {}, {}, 0
+    function room:RequestRoundAction(action, generation)
+        table.insert(roundActions, { action = action, generation = generation })
+    end
+    function room:RequestRealtime(selection, generation)
+        table.insert(realtimeRequests, { selection = selection, generation = generation })
+    end
+    function room:RequestLeave()
+        leaveRequests = leaveRequests + 1
+    end
+
+    local replayEnt = ui.replayButton.Entity
+    local editEnt = ui.editButton.Entity
+    local leaveEnt = ui.leaveButton.Entity
+    local startEnt = h.deployment:GetChildByName("Start")
+    local deckCountEnt = h.deployment:GetChildByName("DeckCount")
+    local leftEnt = h.deployment:GetChildByName("Left")
+    local rightEnt = h.deployment:GetChildByName("Right")
+    local realtimeBtn = h.deployment:GetChildByName("Realtime")
+    local toggleEnt = ui.toggleCatalogButton.Entity
+
+    -- 1) Formation result keeps original labels ("重打" / "返回配置") and returns to formation deployment on Edit.
+    battle.Realtime = false
+    battle.Phase = "RESULT"
+    battle.Result = "WIN"
+    _BattleUIController.OwnResult = "WIN"
+    ui:OnUpdate(0.05)
+    assertEqual(replayEnt.TextGUIRendererComponent.Text, "重打", "#175 formation result keeps Replay label")
+    assertEqual(editEnt.TextGUIRendererComponent.Text, "返回配置", "#175 formation result keeps Edit label")
+    assertEqual(leaveEnt.TextGUIRendererComponent.Text, "離開測試戰場", "#175 formation result keeps Leave label")
+    editEnt:SendEvent(ButtonClickEvent())
+    editEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 1, "#175 duplicate Edit click sends only one RPC")
+    assertEqual(roundActions[1].action, "EDIT", "#175 formation Edit sends EDIT")
+    battle.SessionGeneration = 2
+    battle.Phase = "DEPLOYMENT"
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    ui:OnUpdate(0.05)
+    assertEqual(deckCountEnt.Enable, false, "#175 formation Edit stays in formation deployment, not deck picker")
+    assertEqual(leftEnt.Enable, true, "#175 formation Edit keeps Left side selector enabled")
+
+    -- 2) Realtime result exposes "同牌組重打", "重新選牌", and "離開測試戰場"; double-clicking Replay sends one RPC and blocks conflicting Edit.
+    battle.Realtime = true
+    battle.Phase = "BATTLE"
+    battle.SessionGeneration = 3
+    battle.PlayerCastleHP, battle.EnemyCastleHP = 800, 800
+    ui:OnUpdate(0.05)
+    -- Trigger castle hit flash before result.
+    _UtilLogic.ElapsedSeconds = 20
+    battle.EnemyCastleHP = 750
+    ui:OnUpdate(0.05)
+    battle.Phase = "RESULT"
+    battle.Result = "DRAW"
+    _BattleUIController.OwnResult = "DRAW"
+    ui:OnUpdate(0.05)
+    assertTrue(replayEnt.Enable and editEnt.Enable and leaveEnt.Enable, "#175 realtime result shows all three actions")
+    assertEqual(replayEnt.TextGUIRendererComponent.Text, "同牌組重打", "#175 realtime result labels Replay as 同牌組重打")
+    assertEqual(editEnt.TextGUIRendererComponent.Text, "重新選牌", "#175 realtime result labels Edit as 重新選牌")
+    assertEqual(leaveEnt.TextGUIRendererComponent.Text, "離開測試戰場", "#175 realtime result keeps Leave label")
+    replayEnt:SendEvent(ButtonClickEvent())
+    replayEnt:SendEvent(ButtonClickEvent())
+    editEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 2, "#175 duplicate Replay and conflicting Edit send only one RPC")
+    assertEqual(roundActions[2].action, "REPLAY", "#175 first click wins as REPLAY")
+    assertEqual(roundActions[2].generation, 3, "#175 REPLAY targets current generation")
+
+    -- Server transitions to fresh realtime round 4; UI resets realtime HUD and castle flash color.
+    battle.SessionGeneration = 4
+    battle.Phase = "BATTLE"
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    battle.PlayerCastleHP, battle.EnemyCastleHP, battle.SecondsLeft, battle.PlayerLeaves = 800, 800, 180, 5
+    ui:OnUpdate(0.05)
+    assertTrue(ui.realtimeHud.Enable and not replayEnt.Enable and not editEnt.Enable, "#175 replay returns to active realtime HUD")
+    local enemyCastleHealth = ui.realtimeHud:GetChildByName("EnemyCastle"):GetChildByName("Health").TextGUIRendererComponent
+    assertEqual(enemyCastleHealth.Text, "電腦主堡  800 HP", "#175 replay resets castle HP text")
+    assertEqual(enemyCastleHealth.FontColor.g, 1, "#175 replay clears previous castle flash color")
+
+    -- 3) Round 4 finishes -> clicking "重新選牌" sends one EDIT RPC and reopens the deck picker at 0 / 6.
+    battle.Phase = "RESULT"
+    battle.Result = "DRAW"
+    _BattleUIController.OwnResult = "DRAW"
+    ui:OnUpdate(0.05)
+    editEnt:SendEvent(ButtonClickEvent())
+    editEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 3, "#175 duplicate 重新選牌 click sends only one EDIT RPC")
+    assertEqual(roundActions[3].action, "EDIT", "#175 重新選牌 sends EDIT")
+    assertEqual(roundActions[3].generation, 4, "#175 重新選牌 targets generation 4")
+
+    battle.SessionGeneration = 5
+    battle.Phase = "DEPLOYMENT"
+    battle.Realtime = false
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    ui:OnUpdate(0.05)
+    assertTrue(h.deployment.Enable and deckCountEnt.Enable, "#175 重新選牌 automatically reopens deck picker")
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 0 / 6", "#175 reopened deck picker starts at 0 / 6")
+    assertEqual(leftEnt.Enable, false, "#175 reopened deck picker hides Left side button")
+    assertEqual(rightEnt.Enable, false, "#175 reopened deck picker hides Right side button")
+    assertEqual(toggleEnt.Enable, false, "#175 reopened deck picker hides catalog toggle immediately")
+    assertEqual(realtimeBtn.TextGUIRendererComponent.Text, "返回布陣", "#175 reopened deck picker allows returning to formation mode")
+    assertEqual(startEnt.ButtonComponent.Enable, false, "#175 Start disabled at 0 / 6")
+
+    -- Select 5 cards -> Start still disabled; 6th card enables Start; double-click Start sends only one RequestRealtime.
+    local cardNodes = {}
+    for _, child in ipairs(h.cards.Children:ToTable()) do
+        if child.Name ~= "Template" then table.insert(cardNodes, child) end
+    end
+    for i = 1, 5 do cardNodes[i]:SendEvent(ButtonClickEvent()) end
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 5 / 6", "#175 5 cards selected")
+    assertEqual(startEnt.ButtonComponent.Enable, false, "#175 Start stays disabled with 5 cards")
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 0, "#175 clicking disabled Start with 5 cards sends nothing")
+
+    cardNodes[6]:SendEvent(ButtonClickEvent())
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 6 / 6", "#175 6 cards selected")
+    assertEqual(startEnt.ButtonComponent.Enable, true, "#175 Start enabled at 6 distinct cards")
+    startEnt:SendEvent(ButtonClickEvent())
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 1, "#175 duplicate Start click in deck picker sends only one RequestRealtime")
+    assertEqual(realtimeRequests[1].generation, 5, "#175 RequestRealtime targets reopened generation 5")
+
+    -- Server rejection (INVALID_DECK) unlocks submission after updating feedback.
+    room.DeploymentFeedback = "INVALID_DECK"
+    ui:OnUpdate(0.05)
+    cardNodes[6]:SendEvent(ButtonClickEvent())
+    cardNodes[7]:SendEvent(ButtonClickEvent())
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 2, "#175 changing a card after rejection allows starting with the updated 6-card deck")
+
+    -- 4) Leaving from realtime result clears pending deck-reopen state; re-entering a fresh room opens clean deployment.
+    battle.SessionGeneration = 6
+    battle.Phase = "RESULT"
+    battle.Realtime = true
+    battle.Result = "DRAW"
+    _BattleUIController.OwnResult = "DRAW"
+    ui:OnUpdate(0.05)
+    editEnt:SendEvent(ButtonClickEvent())
+    leaveEnt:SendEvent(ButtonClickEvent())
+    leaveEnt:SendEvent(ButtonClickEvent())
+    assertEqual(leaveRequests, 1, "#175 duplicate Leave click sends only one RequestLeave")
+    -- Leave room (player moved to lobby) then re-enter fresh room.
+    local lobbyMap = makeEntity("formationlobby", { enable = true })
+    function lobbyMap:GetComponent() return nil end
+    _UserService.LocalPlayer.CurrentMap = lobbyMap
+    ui:OnUpdate(0.05)
+    assertEqual(ui.hud.Enable, false, "#175 leaving hides test battle HUD")
+    assertEqual(ui.realtimeHud.Enable, false, "#175 leaving hides realtime HUD")
+    _UserService.LocalPlayer.CurrentMap = h.map
+    battle.SessionGeneration = 1
+    battle.Phase = "DEPLOYMENT"
+    battle.Realtime = false
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    room.SessionState = "READY"
+    room.DeploymentFeedback = ""
+    ui:OnUpdate(0.05)
+    assertTrue(h.deployment.Enable and not deckCountEnt.Enable and leftEnt.Enable,
+        "#175 re-entering a fresh room starts clean in ordinary deployment without stale reopenDeck")
+
     Color = oldColor
 end
 

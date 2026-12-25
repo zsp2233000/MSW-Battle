@@ -63,8 +63,9 @@ script TestBattleUI extends Logic
                 local deck = self._T.deck
                 if deck == nil then
                     room:RequestDeployment("START", "", "", 0, 0, 0, battle.SessionGeneration)
-                elseif deck.generation == battle.SessionGeneration and #deck.ids == 6 then
+                elseif deck.generation == battle.SessionGeneration and #deck.ids == 6 and not deck.submitted then
                     if deck.feedback == "INVALID_DECK" then deck.feedback = nil end
+                    deck.submitted = true
                     room:RequestRealtime(table.concat(deck.ids, ","), battle.SessionGeneration)
                 end
             end,
@@ -110,8 +111,9 @@ script TestBattleUI extends Logic
         self._T.deployButtons.Left.entity:SetEnable(deck == nil)
         self._T.deployButtons.Right.entity:SetEnable(deck == nil)
         self.deployment:GetChildByName("DeckCount"):SetEnable(deck ~= nil)
+        if isvalid(self.toggleCatalogButton) then self.toggleCatalogButton.Entity:SetEnable(deck == nil) end
         _BattleUIController:SetText(self._T.deployButtons.Realtime.entity, deck and "返回布陣" or "即時出兵")
-        for _, card in ipairs(self._T.cards) do
+        for _, card in ipairs(self._T.cards or {}) do
             local cost = self._T.optionsById[card.id].cost
             local badge = card.entity:GetChildByName("Level")
             badge.SpriteGUIRendererComponent.Color = Color(0.10, 0.14, 0.20, deck and 0.96 or 0)
@@ -136,6 +138,8 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void ToggleDeckCard(Entity card, string id)
+        -- Toggle one monster in the 6-card trial deck and unlock resubmission after any change.
+        self._T.deck.submitted = nil
         local ids = self._T.deck.ids
         for index, selected in ipairs(ids) do
             if selected == id then
@@ -153,28 +157,76 @@ script TestBattleUI extends Logic
 
     @ExecSpace("ClientOnly")
     method void BindRoundAction(ButtonComponent button, string action)
-        -- Keep the subscription alive and send the action for the currently displayed round only.
+        -- Keep the subscription alive and send at most one action per displayed round generation.
         if not isvalid(button) then return end
         local entity = button.Entity
         self.roundBindings[action] = { entity = entity, callback = entity:ConnectEvent(ButtonClickEvent, function()
             if not entity.EnabledInHierarchy or not button.Enable then return end
             local battle = self:CurrentBattle()
             local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
-            if not self._T.leaving and isvalid(room) and battle:SkillSideForPlayer(_UserService.LocalPlayer) ~= "" then
-                room:RequestRoundAction(action, battle.SessionGeneration)
+            if self._T.leaving or not isvalid(room) or battle:SkillSideForPlayer(_UserService.LocalPlayer) == "" then return end
+            local pending = self._T.pendingRoundAction
+            if pending ~= nil and pending.generation == battle.SessionGeneration and pending.phase == battle.Phase then return end
+            self._T.pendingRoundAction = { generation = battle.SessionGeneration, phase = battle.Phase }
+            if action == "EDIT" and battle.Realtime == true then
+                self._T.reopenDeck = { generation = battle.SessionGeneration }
+            else
+                self._T.reopenDeck = nil
             end
+            room:RequestRoundAction(action, battle.SessionGeneration)
+            log("[VRF][TestBattleUI] roundAction=" .. action .. " generation=" .. tostring(battle.SessionGeneration)
+                .. " realtime=" .. tostring(battle.Realtime == true))
         end) }
     end
 
     @ExecSpace("ClientOnly")
     method void RenderRoundActions(any room)
-        -- Offer stop during combat and replay/edit only with the visible natural result.
+        -- Offer stop during combat and mode-appropriate replay/edit actions only with the visible natural result.
         local battle = not self._T.leaving and isvalid(room) and room.Entity:GetComponent("script.BattleSession") or nil
         local inBattle = isvalid(battle) and battle:IsBattleActive()
         local hasResult = isvalid(battle) and battle.Phase == "RESULT" and _BattleUIController.OwnResult ~= ""
+        local pending = self._T.pendingRoundAction
+        if pending ~= nil and (not isvalid(battle) or battle.SessionGeneration ~= pending.generation or battle.Phase ~= pending.phase) then
+            self._T.pendingRoundAction = nil
+            pending = nil
+        end
+        if not isvalid(battle) or inBattle then
+            self._T.reopenDeck = nil
+        end
+        local realtime = isvalid(battle) and battle.Realtime == true
         for action, binding in pairs(self.roundBindings or {}) do
             local enabled = (action == "STOP" and inBattle) or (action ~= "STOP" and hasResult)
-            if isvalid(binding.entity) and binding.entity.Enable ~= enabled then binding.entity:SetEnable(enabled) end
+            if isvalid(binding.entity) then
+                if binding.entity.Enable ~= enabled then binding.entity:SetEnable(enabled) end
+                if action == "REPLAY" then
+                    _BattleUIController:SetText(binding.entity, realtime and "同牌組重打" or "重打")
+                elseif action == "EDIT" then
+                    _BattleUIController:SetText(binding.entity, realtime and "重新選牌" or "返回配置")
+                end
+                local btn = binding.entity.ButtonComponent
+                if isvalid(btn) then
+                    local clickable = enabled and pending == nil
+                    if btn.Enable ~= clickable then btn.Enable = clickable end
+                end
+            end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ResetCastleFlash()
+        -- Restore castle HP text color and drop prior round HP memory before a new round begins.
+        if not isvalid(self.realtimeHud) then return end
+        for _, name in ipairs({ "PlayerCastle", "EnemyCastle" }) do
+            local state = self._T[name]
+            if state ~= nil then
+                local castle = self.realtimeHud:GetChildByName(name)
+                local health = isvalid(castle) and castle:GetChildByName("Health") or nil
+                if state.untilTime ~= nil and isvalid(health) and isvalid(health.TextGUIRendererComponent) then
+                    health.TextGUIRendererComponent.FontColor = state.color
+                end
+                state.untilTime = nil
+                state.hp = 0
+            end
         end
     end
 
@@ -260,9 +312,18 @@ script TestBattleUI extends Logic
         end
         if not show then
             self:CancelSummon()
+            self:ResetCastleFlash()
             self._T.sentSummon = nil
             self._T.hand = nil
+            self._T.realtimeGeneration = nil
             return
+        end
+        if self._T.realtimeGeneration ~= battle.SessionGeneration then
+            self._T.realtimeGeneration = battle.SessionGeneration
+            self:CancelSummon()
+            self:ResetCastleFlash()
+            self._T.sentSummon = nil
+            self._T.hand = nil
         end
         local leaves = "楓葉  " .. tostring(battle.PlayerLeaves) .. " / 10"
         if self:SummonPending(battle) then
@@ -485,11 +546,20 @@ script TestBattleUI extends Logic
             self._T.monsterId = options[1] and options[1].id or ""
             self:BuildCards(options)
         end
+        local reopen = self._T.reopenDeck
+        if reopen ~= nil and isvalid(battle) and battle.SessionGeneration > reopen.generation then
+            self._T.reopenDeck = nil
+            self._T.catalogCollapsed = false
+            if not self.deployment.Enable then self.deployment:SetEnable(true) end
+            self:SetDeckPicker({ generation = battle.SessionGeneration, ids = {}, feedback = room.DeploymentFeedback })
+            log("[VRF][TestBattleUI] reopenDeck generation=" .. tostring(battle.SessionGeneration))
+        end
         local deck = self._T.deck
         if deck ~= nil then
             -- Don't replace selection hints with feedback from a previous deployment.
             if deck.feedback ~= room.DeploymentFeedback then
                 deck.feedback = room.DeploymentFeedback
+                deck.submitted = nil
                 local message = self.DeploymentMessages[deck.feedback]
                 if message ~= nil then _BattleUIController:SetText(self.deployment:GetChildByName("Feedback"), message) end
             end
@@ -658,6 +728,8 @@ script TestBattleUI extends Logic
         if not authorized then
             self._T.leaving = false
             self._T.lastState = ""
+            self._T.reopenDeck = nil
+            self._T.pendingRoundAction = nil
             if isvalid(self.hud) and self.hud.Enable then self.hud:SetEnable(false) end
             self:RenderRoundActions(nil)
             return
@@ -693,6 +765,8 @@ script TestBattleUI extends Logic
         local room = isvalid(battle) and battle:GetTestBattleRoom() or nil
         if not isvalid(room) or battle:ViewerSide(_UserService.LocalPlayer) == "" or room.SessionState == "LEAVING" then return end
         self._T.leaving = true
+        self._T.reopenDeck = nil
+        self._T.pendingRoundAction = nil
         if isvalid(self.leaveButton) then self.leaveButton.Enable = false end
         if isvalid(self.statusText) then self.statusText.Text = "返回中…" end
         room:RequestLeave()
@@ -702,6 +776,8 @@ script TestBattleUI extends Logic
     @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Disconnect bound controls and hide all panels on session shutdown.
+        self._T.reopenDeck = nil
+        self._T.pendingRoundAction = nil
         self:RenderDeployment(nil)
         self:RenderRealtime(nil)
         for _, buttons in ipairs({ self._T.deployButtons or {}, self.roundBindings or {} }) do

@@ -797,6 +797,7 @@ script BattleSession extends Component
         for _, id in ipairs(computer) do
             if self:GetMonsterProfile(id) == nil then return false end
         end
+        self._T.rebuilding = true
         self.Phase = "RESETTING"
         self:ResetRosterState()
         self.SessionGeneration = self.SessionGeneration + 1
@@ -814,8 +815,12 @@ script BattleSession extends Component
         }
         self._T.timeLeft = 180
         self.SecondsLeft = self._T.timeLeft
-        log("[VRF][Realtime] castles=" .. tostring(self.CastleMaxHP) .. " seconds=" .. tostring(self.SecondsLeft))
-        return self:EnterBattle()
+        log("[VRF][Realtime] generation=" .. tostring(self.SessionGeneration)
+            .. " castles=" .. tostring(self.CastleMaxHP) .. " seconds=" .. tostring(self.SecondsLeft)
+            .. " hand=" .. self.PlayerHand)
+        local started = self:EnterBattle()
+        self._T.rebuilding = false
+        return started
     end
 
     @ExecSpace("ServerOnly")

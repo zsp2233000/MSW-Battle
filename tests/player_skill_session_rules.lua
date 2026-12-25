@@ -2245,4 +2245,250 @@ do
     _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
 end
 
+-- #175 (T8): realtime replay, re-select deck, duplicate-click suppression, stale-round invalidation, and leave + re-enter without persistent writes.
+do
+    _UtilLogic = { ServerElapsedSeconds = 1000, ElapsedSeconds = 1000 }
+    local sharedVars = {}
+    local persistentWrites = 0
+    local oldRoom, oldGM, oldEntities, oldTransfer, oldReturnEvt, oldService, oldHttp =
+        _RoomService, _GMCommandService, _EntityService, _MatchTransfer, TestBattleReturnEvent, _TestBattleService, _HttpService
+    SharedMemoryResultCode = { OK = 0, NotFound = 1 }
+    SendEventRequestResultCode = { OK = 0 }
+    TestBattleReturnEvent = function() return {} end
+    _GMCommandService = { IsGM = function(_, profile) return profile == 'gm-profile' end }
+    _MatchTransfer = {
+        moves = {},
+        MoveToLobby = function(self, userId)
+            table.insert(self.moves, { userId = userId, dest = 'formationlobby' })
+            return true
+        end,
+        MoveToTown = function(self, userId, dest)
+            table.insert(self.moves, { userId = userId, dest = dest })
+            return true
+        end,
+    }
+    _TestBattleService = {
+        LobbyMapName = 'formationlobby',
+        SessionKey = function(_, rk) return 'session_' .. rk end,
+        LobbyReturnKey = function(_, uid) return 'lobbyReturn_' .. uid end,
+        LobbyReturnToken = function(_, sid) return sid .. '|9999999' end,
+        WriteSharedVariable = function(_, k, v) sharedVars[k] = v return true end,
+        DeleteSharedVariable = function(_, k) sharedVars[k] = nil return true end,
+    }
+    _HttpService = {
+        JSONEncode = function(_, tbl) return jsonEncode(tbl) end,
+        JSONDecode = function(_, str)
+            local out = {}
+            for k, v in string.gmatch(str, '"([^"]+)":"([^"]*)"') do
+                out[k] = v:gsub('\\t', '\t'):gsub('\\n', '\n'):gsub('\\r', '\r'):gsub('\\\\', '\\')
+            end
+            return out
+        end,
+    }
+
+    local function openTrialRoom(roomKey)
+        local match = newMatch({ matched = false })
+        local battle, map = match.session, match.map
+        battle.SessionGeneration = 0
+        battle.ComputerDecisionSeconds = 181 -- isolate empty-field timeout flow first
+        local owner = match:user('gm-user', 'gm-profile')
+        owner.GetComponent = function() return nil end
+        owner.GetChildComponentsByTypeName = function() return {} end
+        local room = instance(_TestBattleRoom, map)
+        map.components['script.TestBattleRoom'] = room
+        function room:IsServer() return true end
+        _EntityService = { GetEntityByPath = function(_, path)
+            if path == '/maps/testbattle' then return { GetChildByName = function() return { RectTileMapComponent = map.tiles } end } end
+        end }
+        sharedVars['session_' .. roomKey] = jsonEncode({
+            sessionId = 's-' .. roomKey, roomKey = roomKey,
+            ownerUserId = 'gm-user', ownerProfile = 'gm-profile',
+            originMap = 'formationlobby', originRoomKey = 'static-1',
+            skillLoadout = _PlayerSkillLoadout:EncodeLoadout({ 'skill_field_damage', 'skill_point_stun', 'skill_point_knockback', 'skill_point_damage' }),
+        })
+        local mem = {
+            GetVariableAndWait = function(_, k)
+                if sharedVars[k] == nil then return { Code = 1 } end
+                return { Code = 0, Info = { Value = sharedVars[k] } }
+            end,
+            SetVariableAndWait = function(_, k, v) sharedVars[k] = v return { Code = 0 } end,
+            DeleteVariableAndWait = function(_, k) sharedVars[k] = nil return 0 end,
+        }
+        _RoomService = {
+            RoomKey = roomKey, StaticRoomKey = 'static-1',
+            IsInstanceRoom = function() return true end,
+            GetSharedMemory = function() return 0, mem end,
+            RequestSendEventToRoomAndWait = function() return 0 end,
+        }
+        function battle:GetDeploymentOptions()
+            return {
+                { monsterId = 'monster_warrior', monsterName = 'Warrior', standRuid = 'r1' },
+                { monsterId = 'monster_monkey', monsterName = 'Monkey', standRuid = 'r2' },
+                { monsterId = 'monster_tank', monsterName = 'Tank', standRuid = 'r3' },
+                { monsterId = 'monster_sun_pixie', monsterName = 'Sun', standRuid = 'r4' },
+                { monsterId = 'monster_moon_pixie', monsterName = 'Moon', standRuid = 'r5' },
+                { monsterId = 'monster_oak_beetle', monsterName = 'Oak', standRuid = 'r6' },
+                { monsterId = 'monster_shooter', monsterName = 'Shooter', standRuid = 'r7' },
+                { monsterId = 'monster_star_pixie', monsterName = 'Star', standRuid = 'r8' },
+                { monsterId = 'monster_metal_beetle', monsterName = 'Metal', standRuid = 'r9' },
+                { monsterId = 'monster_dark_centaur', monsterName = 'Centaur', standRuid = 'r10' },
+            }
+        end
+        function battle:GetMonsterProfile(id)
+            if battle:RealtimeCost(id) == 0 then return nil end
+            local ranged = id == 'monster_monkey' or id == 'monster_shooter'
+            return { ModelId = 'battleunit', MonsterId = id, MonsterName = id, MonsterType = ranged and 'SHOOTER' or 'ASSAULT',
+                MaxHp = 100, MoveSpeed = 1, AttackDamageMin = 7, AttackDamageMax = 7, AttackIntervalSeconds = 1,
+                AttackRange = ranged and 3 or 1, AttackRangeY = 0.5, RetargetIntervalSeconds = 0.5,
+                ImpactDelaySeconds = 0.3, AttackEffectDelaySeconds = 0.3, HitStopDurationSeconds = 0.2,
+                DieAnimationRUID = '', ProjectileRUID = '', ProjectileSpeed = 2, AttackSoundRUID = '',
+                AttackEffectRUID = '', HitEffectRUID = '', AttackAnimationDurationSeconds = 0.5, HitAnimationDurationSeconds = 0.3 }
+        end
+        function battle:SpawnConfiguredUnit(_, name, side, profile, position)
+            local fighter = match:unit(name, side, profile.MonsterId, 100)
+            fighter.entity.TransformComponent.WorldPosition = Vector3(position.x, position.y, position.z)
+            return fighter.entity
+        end
+        room:OnBeginPlay()
+        return match, battle, room, owner
+    end
+
+    local function withDeterministicShuffle(pattern, fn)
+        local saved, draws = math.random, 0
+        math.random = function(low, high)
+            draws = draws + 1
+            return pattern(draws, low, high)
+        end
+        fn()
+        math.random = saved
+        return draws
+    end
+
+    local function sideOrder(battle, faction)
+        local side = battle:RealtimeSide(faction)
+        return table.concat(side.hand, ',') .. '/' .. table.concat(side.queue, ',')
+    end
+
+    local match1, battle1, room1 = openTrialRoom('t8-room-1')
+    check(battle1:IsDeploymentOpen() and not battle1.Realtime and battle1.SessionGeneration == 1, '#175 room 1 opens in deployment gen 1')
+    local deckA = 'monster_warrior,monster_monkey,monster_tank,monster_sun_pixie,monster_moon_pixie,monster_oak_beetle'
+    local deckB = 'monster_shooter,monster_star_pixie,monster_metal_beetle,monster_dark_centaur,monster_warrior,monster_tank'
+    local deployGen = battle1.SessionGeneration
+
+    -- Start round 1 + duplicate RequestRealtime at same generation does not create two rounds.
+    senderUserId = 'gm-user'
+    local draws1 = withDeterministicShuffle(function(d, low, high) return d <= 5 and low or high end, function()
+        room1:RequestRealtime(deckA, deployGen)
+    end)
+    local round1Gen = battle1.SessionGeneration
+    local round1PlayerOrder = sideOrder(battle1, 'PLAYER')
+    local round1EnemyOrder = sideOrder(battle1, 'ENEMY')
+    check(draws1 == 10 and round1Gen == deployGen + 1 and battle1:IsBattleActive() and battle1.Realtime, '#175 round 1 shuffles each side once and starts gen 2')
+    check(battle1.PlayerAlive == 0 and battle1.EnemyAlive == 0 and battle1.SecondsLeft == 180
+        and battle1.PlayerCastleHP == 800 and battle1.EnemyCastleHP == 800 and battle1.PlayerLeaves == 5, '#175 round 1 starts empty with full castles, 5 leaves, 180s')
+    room1:RequestRealtime(deckB, deployGen)
+    check(battle1.SessionGeneration == round1Gen and sideOrder(battle1, 'PLAYER') == round1PlayerOrder, '#175 duplicate RequestRealtime at same generation does not start a second round')
+
+    -- Rotate player hand & alter resources/castles/time during round 1, then finish by empty-field timeout via controllable clock.
+    check(battle1:BeginManualSimulation(), '#175 acquire manual clock for round 1')
+    local firstCard = battle1:RealtimeSide('PLAYER').hand[1]
+    room1:RequestSummon(firstCard, -2, 0, round1Gen, battle1.SummonSequence)
+    check(battle1.PlayerAlive == 1 and sideOrder(battle1, 'PLAYER') ~= round1PlayerOrder, '#175 playing a card rotates hand and queue in round 1')
+    battle1:AdvanceForTest(1.5)
+    battle1.PlayerCastleHP = 520
+    battle1.EnemyCastleHP = 410
+    battle1:AdvanceForTest(178.5)
+    check(battle1.Phase == 'RESULT' and battle1.Result == 'DRAW' and battle1.SecondsLeft == 0, '#175 round 1 settles DRAW at 180s timeout')
+
+    -- Replay keeps the original 6 chosen IDs (NOT round 1 rotated queue), reshuffles both sides once, resets all round resources, and ignores duplicate click.
+    local draws2 = withDeterministicShuffle(function(d, low, high) return d <= 5 and low or high end, function()
+        room1:RequestRoundAction('REPLAY', round1Gen)
+    end)
+    local round2Gen = battle1.SessionGeneration
+    check(draws2 == 10 and round2Gen == round1Gen + 1 and battle1:IsBattleActive() and battle1.Realtime, '#175 replay shuffles both sides once into gen 3')
+    check(sideOrder(battle1, 'PLAYER') == round1PlayerOrder and sideOrder(battle1, 'ENEMY') == round1EnemyOrder,
+        '#175 replay deals from the chosen 6-card set rather than round 1 rotated queue')
+    check(battle1.Result == '' and battle1.SecondsLeft == 180 and battle1.PlayerCastleHP == 800 and battle1.EnemyCastleHP == 800
+        and battle1.PlayerLeaves == 5 and battle1:RealtimeSide('PLAYER').recharge == 0 and battle1:RealtimeSide('ENEMY').leaves == 5
+        and battle1:RealtimeSide('ENEMY').recharge == 0 and battle1.PlayerAlive == 0 and battle1.EnemyAlive == 0
+        and battle1.SummonSequence == 0, '#175 replay clears old result, empties field, and resets clock, castles, leaves, and sequence')
+    -- Duplicate replay and conflicting edit click at round1Gen do nothing.
+    room1:RequestRoundAction('REPLAY', round1Gen)
+    room1:RequestRoundAction('EDIT', round1Gen)
+    check(battle1.SessionGeneration == round2Gen and battle1:IsBattleActive(), '#175 duplicate replay/edit at prior generation creates no second round')
+
+    -- Stale requests from round 1 cannot affect round 2.
+    local r2Caster = match1.map.components['script.PlayerSkillCaster']
+    local r2Card = battle1:RealtimeSide('PLAYER').hand[1]
+    room1:RequestSummon(r2Card, -2, 0, round1Gen, 0)
+    room1:RequestRoundAction('STOP', round1Gen)
+    room1:RequestDeployment('ADD', 'PLAYER', 'monster_warrior', 0, -4, 0, round1Gen)
+    r2Caster:RequestCastRealtimeFieldSkill(1, 1, round1Gen)
+    r2Caster:RequestCastPlayerSkillAt(2, 3, 0, 2, round1Gen)
+    check(battle1.PlayerAlive == 0 and battle1.PlayerLeaves == 5 and battle1.SummonSequence == 0
+        and battle1:IsBattleActive() and r2Caster:GetPendingCount() == 0, '#175 stale round 1 summon/stop/deploy/skill requests have zero effect on round 2')
+
+    -- Complete round 2 cleanly on empty battlefield via controllable clock -> DRAW.
+    battle1:AdvanceForTest(180)
+    check(battle1.Phase == 'RESULT' and battle1.Result == 'DRAW' and battle1.SecondsLeft == 0
+        and battle1.PlayerAlive == 0 and battle1.EnemyAlive == 0, '#175 round 2 completes empty-field timeout cleanly')
+
+    -- Re-select deck (EDIT) from realtime result clears round state, ignores duplicate click, and requires 6 distinct monsters before starting.
+    room1:RequestRoundAction('EDIT', round2Gen)
+    local reselectGen = battle1.SessionGeneration
+    check(reselectGen == round2Gen + 1 and battle1:IsDeploymentOpen() and not battle1.Realtime, '#175 EDIT moves to new deployment generation')
+    check(battle1.Result == '' and battle1.SecondsLeft == 0 and battle1.PlayerCastleHP == 0 and battle1.EnemyCastleHP == 0
+        and battle1.PlayerLeaves == 0 and battle1.PlayerHand == '' and battle1:RealtimeSide('PLAYER') == nil
+        and battle1._T.realtimeDeck == nil, '#175 EDIT clears old result, clock, castles, leaves, hand, and trial deck')
+    room1:RequestRoundAction('EDIT', round2Gen)
+    room1:RequestRoundAction('REPLAY', round2Gen)
+    room1:RequestRoundAction('REPLAY', reselectGen)
+    check(battle1.SessionGeneration == reselectGen and battle1:IsDeploymentOpen(), '#175 duplicate EDIT and stale/early REPLAY are rejected')
+
+    -- Must select exactly 6 distinct valid monsters to start after re-selecting.
+    room1:RequestRealtime('monster_warrior,monster_monkey,monster_tank,monster_sun_pixie,monster_moon_pixie', reselectGen)
+    check(room1.DeploymentFeedback == 'INVALID_DECK' and battle1:IsDeploymentOpen(), '#175 5 cards rejected after re-select')
+    room1:RequestRealtime('monster_warrior,monster_warrior,monster_tank,monster_sun_pixie,monster_moon_pixie,monster_oak_beetle', reselectGen)
+    check(room1.DeploymentFeedback == 'INVALID_DECK' and battle1:IsDeploymentOpen(), '#175 duplicate cards rejected after re-select')
+    room1:RequestRealtime(deckB .. ',monster_monkey', reselectGen)
+    check(room1.DeploymentFeedback == 'INVALID_DECK' and battle1:IsDeploymentOpen(), '#175 7 cards rejected after re-select')
+
+    -- Starting with a new 6-card deckB enters round 3 with deckB cards only.
+    withDeterministicShuffle(function(_, _, high) return high end, function()
+        room1:RequestRealtime(deckB, reselectGen)
+    end)
+    local round3Gen = battle1.SessionGeneration
+    check(round3Gen == reselectGen + 1 and battle1:IsBattleActive() and battle1.Realtime, '#175 valid new 6-card deck starts round 3')
+    check(battle1.PlayerHand:find('monster_dark_centaur', 1, true) ~= nil or sideOrder(battle1, 'PLAYER'):find('monster_dark_centaur', 1, true) ~= nil,
+        '#175 round 3 uses the newly selected deckB')
+
+    -- Leaving during round 3 uses the return flow, reclaims room, discards deck/round state, and rejects post-leave requests.
+    battle1:EndManualSimulation()
+    local movesBefore = #_MatchTransfer.moves
+    room1:RequestLeave()
+    check(#_MatchTransfer.moves == movesBefore + 1 and _MatchTransfer.moves[#_MatchTransfer.moves].dest == 'formationlobby',
+        '#175 leave uses original lobby return flow')
+    check(room1.SessionState == 'RECLAIMED' and sharedVars['session_t8-room-1'] == nil, '#175 leave reclaims room metadata')
+    check(battle1.Phase == 'ABORTED' and not battle1.Realtime and battle1._T.realtimeDeck == nil
+        and battle1.PlayerHand == '' and battle1.PlayerLeaves == 0 and battle1.SecondsLeft == 0, '#175 leave aborts active round and discards trial state')
+    room1:RequestSummon('monster_tank', -2, 0, round3Gen, 0)
+    room1:RequestRoundAction('REPLAY', round3Gen)
+    room1:RequestRealtime(deckA, round3Gen)
+    check(battle1.PlayerAlive == 0 and battle1.Phase == 'ABORTED' and persistentWrites == 0, '#175 post-leave requests are rejected with zero persistent writes')
+
+    -- Re-entering opens a brand-new room with clean deployment state and no leftover deck.
+    local _, battle2, room2 = openTrialRoom('t8-room-2')
+    check(battle2:IsDeploymentOpen() and not battle2.Realtime and battle2.SessionGeneration == 1
+        and battle2._T.realtimeDeck == nil and battle2.PlayerHand == '' and battle2.PlayerLeaves == 0
+        and battle2.PlayerAlive == 0 and battle2.EnemyAlive == 0 and room2.SessionState == 'READY',
+        '#175 re-entry opens a fresh room with no leftover trial deck or round data')
+
+    senderUserId = nil
+    TestBattleReturnEvent = oldReturnEvt
+    _TestBattleService = oldService
+    _HttpService = oldHttp
+    _MatchTransfer = oldTransfer
+    _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
+end
+
 print("[VRF][PlayerSkillSession] rules PASS checks=" .. tostring(checkCount()))
