@@ -301,8 +301,8 @@ script TestBattleRoom extends Component
         return nil
     end
 
-    @ExecSpace("ServerOnly")
     method string CheckSummonPoint(any battle, string faction, number x, number y)
+        -- Validate half-field and walkable ground on both client click preview and authoritative server summon.
         if (faction == "PLAYER" and x >= self.MidfieldX) or (faction == "ENEMY" and x <= self.MidfieldX) then return "WRONG_HALF" end
         if not _FormationMapLayout:IsWalkableOn(battle:GetRectTileMapComponent(), x, y) then return "BLOCKED" end
         return ""

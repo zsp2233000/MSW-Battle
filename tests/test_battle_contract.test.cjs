@@ -115,6 +115,10 @@ test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms
   assert.match(realtime, /battle\.SessionGeneration ~= generation/);
   assert.match(realtime, /not battle:IsDeploymentOpen\(\)/);
   assert.match(realtime, /battle:ValidateRealtimeDeck\(selection\)/);
+  assert.doesNotMatch(src, /@ExecSpace\("ServerOnly"\)\s+method string CheckSummonPoint\(/,
+    'CheckSummonPoint runs on both client preview and server validation');
+  assert.doesNotMatch(src, /@ExecSpace\("ServerOnly"\)\s+method string CheckDeploymentPoint\(/,
+    'CheckDeploymentPoint runs on both client preview and server validation');
   assert.doesNotMatch(src, /IsMakerPlay|IsMakerEdit|IsPublishedPlay|_DataStorageService|_FormationStorage|_MonsterLevelStorage/);
 
   assert.match(body(src, 'EnsureSessionLoaded'), /not self\._T\.loadingSession or self\._T\.sessionLoaded == true/);
@@ -446,11 +450,25 @@ test('card deployment helper and three Maker client probes share UI deployment w
     'deployment probe retains illegal placement, spacing, and team cap checks');
 
   const composer = require(path.join(root, 'tests/test_battle_probe.cjs'));
-  for (const key of ['deployment', 'skills', 'rounds']) {
+  for (const key of ['deployment', 'skills', 'rounds', 'realtime']) {
     const composed = composer.composeProbe(key);
     assert.ok(composed.includes('_probeDeployHelper'), `${key} composed script embeds helper`);
     assert.ok(composed.includes(key === 'deployment' ? 'TestBattleDeploymentProbe'
-      : key === 'skills' ? 'TestBattleSkillsProbe' : 'TestBattleRoundsProbe'),
+      : key === 'skills' ? 'TestBattleSkillsProbe'
+        : key === 'rounds' ? 'TestBattleRoundsProbe' : 'RealtimeProbe'),
     `${key} composed script embeds target probe`);
+  }
+
+  const storageProbe = read('tests/test_battle_deployment_storage_runtime_probe.lua');
+  for (const storageKey of [
+    '_FormationService.StorageKey',
+    '_PlayerSkillLoadout.StorageKey',
+    '_MonsterLevelStorage.StorageKey',
+    '_PlayerEconomyStorage.StorageKey',
+    '_FormationHandoff.StorageKey',
+    '_AbsentResult.StorageKey',
+    '_FactionWarTownDocument:ReadTownsRaw',
+  ]) {
+    assert.ok(storageProbe.includes(storageKey), `storage probe snapshots ${storageKey}`);
   }
 });
