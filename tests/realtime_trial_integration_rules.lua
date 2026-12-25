@@ -428,7 +428,7 @@ local function createRealtimeHarness(options)
     function h:summonPlayer(monsterId, x, y)
         senderUserId = "gm-user"
         room:RequestSummon(monsterId, x, y, battle.SessionGeneration, battle.SummonSequence)
-        return room.DeploymentFeedback
+        return room.SummonFeedback
     end
 
     function h:castSkill(slot, x, y, serial)
@@ -648,7 +648,7 @@ local function runComparativeScenario(mode, seed)
 
         -- Verify every computer summon respected legal enemy-half walkable bounds and 0 skill casts.
         for _, pt in ipairs(h.telemetry.enemySpawnPoints) do
-            check(pt.x > h.room.MidfieldX and _FormationMapLayout:IsWalkableOn(h.map.tiles, pt.x, pt.y),
+            check(pt.x > _FormationMapLayout:MidfieldX() and _FormationMapLayout:IsWalkableOn(h.map.tiles, pt.x, pt.y),
                 "compare(" .. mode .. ") computer spawned legally on enemy half: " .. pt.monsterId)
         end
         check(h.telemetry.enemySkillCasts == 0, "compare(" .. mode .. ") computer cast 0 skills")
@@ -805,6 +805,7 @@ withSeed(7777, function()
     local handLocked = h.battle.PlayerHand
     check(h:summonPlayer("monster_warrior", 0.5, 0.5) == "WRONG_HALF", "#176 midfield x=0.5 rejected WRONG_HALF")
     check(h:summonPlayer("monster_warrior", 2.0, 0.5) == "WRONG_HALF", "#176 enemy half x=2.0 rejected WRONG_HALF")
+    check(h.room:CheckSummonPoint(h.battle, "SPECTATOR", -2.0, 0.5) == "WRONG_HALF", "#176 unknown faction rejected WRONG_HALF")
     check(h:summonPlayer("monster_warrior", -2.5, 0.2) == "BLOCKED", "#176 blocked tile rejected BLOCKED")
     check(h:summonPlayer("monster_warrior", -20.0, 0.5) == "OUT_OF_BOUNDS", "#176 out-of-bounds rejected OUT_OF_BOUNDS")
     check(h.battle.PlayerLeaves == 5 and h.battle.PlayerHand == handLocked and h.battle.PlayerAlive == 0,

@@ -288,5 +288,7 @@ test('#174 realtime skill costs stay isolated to TestBattle, spend before cooldo
   const input = source(INPUT);
   assert.match(body(input, 'TriggerRejectFeedback'), /reason == "SHARED_COOLDOWN" or reason == "STALE"/);
   assert.match(body(input, 'PresentResult'), /caster:RequestCastRealtimeFieldSkill\(request\.slot, request\.serial, session\.SessionGeneration\)/);
-  assert.match(body(input, 'SendIntent'), /result\.cancelSummon == true[^]*CancelSummon\(\)/);
+  assert.match(body(input, 'SetSummonCanceller'), /self\._T\.cancelSummonCallback = callback/);
+  assert.match(body(input, 'SendIntent'), /result\.cancelSummon == true[^]*cancelSummon\(\)/);
+  assert.doesNotMatch(input, /_TestBattleUI/, 'Combat/PlayerSkillInput must stay decoupled from TestBattle UI');
 });

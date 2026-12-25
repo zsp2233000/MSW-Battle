@@ -10,7 +10,7 @@
 const { chunk } = require('./player_skill_lowering.cjs');
 
 const modules = [
-  ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['SkillWireCodec'], ['PlayerSkillBarState'], ['PlayerSkillInput'], ['PlayerSkillLoadout'], ['MonsterProgression'], ['MonsterLevelStorage'], ['PlayerEconomyRules'], ['PlayerEconomyStorage'], ['BattleSession'], ['TestBattleRoom', 'TestBattle'], ['MatchedBattle', 'Matchmaking'], ['BattleUnit'], ['BattleUnitMotion'], ['AttackGeometry'], ['BattleAttackComposition'], ['BattleView'], ['FormationMapLayout', 'Formations'], ['FormationSchema', 'Formations'], ['FormationHandoff', 'Formations'],
+  ['PlayerSkillCatalog'], ['PlayerSkillCaster'], ['SkillWireCodec'], ['PlayerSkillBarState'], ['PlayerSkillInput'], ['PlayerSkillLoadout'], ['MonsterProgression'], ['MonsterLevelStorage'], ['PlayerEconomyRules'], ['PlayerEconomyStorage'], ['BattleSession'], ['RealtimeTrialConfig', 'TestBattle'], ['RealtimeTrialAI', 'TestBattle'], ['TestBattleRoom', 'TestBattle'], ['MatchedBattle', 'Matchmaking'], ['BattleUnit'], ['BattleUnitMotion'], ['AttackGeometry'], ['BattleAttackComposition'], ['BattleView'], ['FormationMapLayout', 'Formations'], ['FormationSchema', 'Formations'], ['FormationHandoff', 'Formations'],
 ];
 
 function run(rules, selectedModules = modules) {

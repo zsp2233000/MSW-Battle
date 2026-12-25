@@ -5,7 +5,8 @@ const { lowerMlua } = require('./test_battle_local.cjs');
 
 const scripts = [
   'Combat/BattleSession', 'Combat/BattleView', 'Combat/BattleHPBar', 'Combat/BattleHitEffectPresentation',
-  'Combat/BattleProjectilePresentation', 'TestBattle/TestBattleRoom', 'Formations/FormationMapLayout',
+  'Combat/BattleProjectilePresentation', 'TestBattle/RealtimeTrialConfig', 'TestBattle/RealtimeTrialAI',
+  'TestBattle/TestBattleRoom', 'Formations/FormationMapLayout',
 ];
 const prelude = `
 function Vector2(x, y) return { x = x, y = y } end

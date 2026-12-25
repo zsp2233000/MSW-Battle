@@ -798,6 +798,15 @@ do
     end
     resetSiege()
     do
+        -- Diagonal alert boundary with Float32 rounding error (dx=0.7, dy=2.4 -> exact 2.5, float32 adds +7.45e-9).
+        local attacker = siege('PLAYER', 0.1, false, 0.1)
+        local diag = guard('diag-f32', 0.8 + 1e-9, 2.5 + 1e-9)
+        match:steps(1)
+        check(attacker.unit.CurrentTargetName == 'diag-f32',
+            'diagonal alert boundary tolerates Float32 rounding error')
+    end
+    resetSiege()
+    do
         local shooter = siege('PLAYER', 4.5, true)
         local fallen = guard('fallen', 2)
         shooter.unit:FaceDirection(-1)
@@ -1050,8 +1059,9 @@ do
     battle:StepSimulation(181)
     check(battle.Result == 'DRAW' and battle.SecondsLeft == 0, 'a long frame cannot extend the clock')
     command('EDIT')
-    checkFresh(-5)
-    check(#settled == 0 and next(documents) == nil, 'realtime preserves the trial roster without rewards or saves')
+    check(battle:IsDeploymentOpen() and not battle.Realtime and battle.PlayerAlive == 0 and battle.EnemyAlive == 0,
+        'realtime EDIT returns to clean empty deployment without restoring stale formation units')
+    check(#settled == 0 and next(documents) == nil, 'realtime preserves clean state without rewards or saves')
     senderUserId = nil
     _RoomService, _GMCommandService, _EntityService = oldRoom, oldGM, oldEntities
 end
@@ -2025,9 +2035,11 @@ do
     rpcCaster:RequestCastPlayerSkillAt(1, 3, 0, 11, battle.SessionGeneration)
     senderUserId = 'gm-user'
     local seqBeforeB = battle.SummonSequence
+    local deployFeedbackBeforeB = room.DeploymentFeedback
     room:RequestSummon('monster_warrior', -2, 0, battle.SessionGeneration, battle.SummonSequence)
     check(#replies == repliesBeforeB + 1 and replies[#replies].accepted and battle.PlayerLeaves == 0 and battle.PlayerHand == handB, '#174 race B skill succeeds without rotating hand')
-    check(battle.PlayerAlive == 1 and battle.SummonSequence == seqBeforeB + 1 and room.DeploymentFeedback == 'NO_LEAVES', '#174 race B card fails NO_LEAVES without spawning or rotating')
+    check(battle.PlayerAlive == 1 and battle.SummonSequence == seqBeforeB + 1 and room.SummonFeedback == 'NO_LEAVES' and room.DeploymentFeedback == deployFeedbackBeforeB,
+        '#174 race B card fails NO_LEAVES in SummonFeedback without overwriting DeploymentFeedback or rotating')
 
     -- Field skill RPC resend dedup: unserialized RequestCastPlayerSkill is rejected in realtime; serialized field cast rejects duplicate serial even after 14s CD and leaf regen.
     match:steps(180)
@@ -2142,11 +2154,11 @@ do
     customSkill.SkillId = savedId
 
     -- Client HUD cost badges, affordability tint, tooltip cost, NO_LEAVES banner, and mutual exclusion with hand card selection.
-    local oldUi, oldUiLogic = _TestBattleUI, _UILogic
+    local oldUiLogic = _UILogic
     local summonCancels = 0
-    _TestBattleUI = { CancelSummon = function() summonCancels = summonCancels + 1 end }
     _UILogic = { ScreenToWorldPosition = function() return Vector2(0, 0) end }
     local rtInput, rtParts = skillBarClient()
+    rtInput:SetSummonCanceller(function() summonCancels = summonCancels + 1 end)
     rtParts.AimBanner = { TextGUIRendererComponent = {}, SpriteGUIRendererComponent = {}, SetEnable = function(self, e) self.Enable = e end }
     local aimTextNode = { TextGUIRendererComponent = {}, UITransformComponent = { anchoredPosition = Vector2(0, 0) } }
     function rtParts.AimBanner:GetChildByName(name) return name == 'AimText' and aimTextNode or nil end
@@ -2226,7 +2238,7 @@ do
     check(rtParts.Tooltip:GetChildByName('Title').TextGUIRendererComponent.Text == '天怒　Lv.1', '#174 traditional test battle tooltip omits leaf cost')
     rtInput:OnSlotHoverExit(3)
     check(rpcCaster:TryCastSkillForUser('gm-user', 3, nil).accepted, '#174 traditional test battle casts with 0 leaves')
-    _TestBattleUI, _UILogic = oldUi, oldUiLogic
+    _UILogic = oldUiLogic
 
     -- Formal match has NO leaf cost restriction and hides cost badges.
     local formal = newMatch()

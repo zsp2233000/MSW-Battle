@@ -647,19 +647,27 @@ script PlayerSkillInput extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method void SetSummonCanceller(any callback)
+        -- Allow a mode-specific HUD to register a summon-cancel callback without coupling Combat to TestBattle.
+        self._T.cancelSummonCallback = callback
+    end
+
+    @ExecSpace("ClientOnly")
     method void SendIntent(table intent)
         -- Buttons, keyboard, and ground touches use the same rules and effects.
         local session = self:GetCastableSession()
         local result = _PlayerSkillBarState:Intent(self:ReadBattle(session), intent, _UtilLogic.ElapsedSeconds, _UtilLogic.ServerElapsedSeconds)
         -- Only a skill press that aims or casts an affordable field skill replaces a pending ground selection.
         if intent.kind == "PRESS" and result.cancelSummon == true and isvalid(session) and session.Realtime then
-            _TestBattleUI:CancelSummon()
+            local cancelSummon = self._T.cancelSummonCallback
+            if cancelSummon ~= nil then cancelSummon() end
         end
         self:PresentResult(session, result)
     end
 
     @ExecSpace("ClientOnly")
     method void Cast(integer slot)
+        -- Convert a button or key press to a slot intent.
         self:SendIntent({ kind = "PRESS", slot = slot })
     end
 

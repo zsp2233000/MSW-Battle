@@ -79,6 +79,20 @@ script FormationMapLayout extends Logic
         return 1 - x
     end
 
+    method number MidfieldX()
+        -- Return the shared x=0.5 center dividing line derived from MirrorX.
+        return self:MirrorX(0) * 0.5
+    end
+
+    method boolean IsInFactionHalf(string faction, number x)
+        -- Validate that a continuous X coordinate sits strictly inside the requested faction's half-field.
+        if type(x) ~= "number" then return false end
+        local mirror = self:MirrorX(x)
+        if faction == "PLAYER" then return x < mirror end
+        if faction == "ENEMY" then return x > mirror end
+        return false
+    end
+
     method any BattlePosition(number x, number y, boolean away)
         -- Preserve exact saved coordinates and reflect the opponent about x=0.5.
         if not self:CanDeploy(x, y) then return nil end

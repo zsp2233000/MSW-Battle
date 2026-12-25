@@ -1,0 +1,303 @@
+@Logic
+script TestBattleRealtimeHUD extends Logic
+
+    property Entity realtimeHud = "a6e95860-9e24-4961-9995-f630835b4b10"
+    property number SummonConfirmTimeoutSeconds = 2
+
+    @ExecSpace("ClientOnly")
+    method void OnBeginPlay()
+        -- Initialize local realtime HUD state and register summon cancellation with PlayerSkillInput.
+        self._T.bound = false
+        self._T.handButtons = {}
+        self._T.summon = nil
+        self._T.sentSummon = nil
+        self._T.hand = nil
+        self._T.handOptions = {}
+        self._T.realtimeGeneration = nil
+        self:RegisterSkillCanceller()
+        log("[VRF][TestBattleRealtimeHUD] ready")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RegisterSkillCanceller()
+        -- Register a summon-cancel callback so PlayerSkillInput stays decoupled from TestBattle.
+        if _PlayerSkillInput ~= nil and _PlayerSkillInput.SetSummonCanceller ~= nil then
+            _PlayerSkillInput:SetSummonCanceller(function()
+                self:CancelSummon()
+            end)
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void EnsureBound()
+        -- Connect the three realtime hand card buttons once when the HUD hierarchy is valid.
+        self:RegisterSkillCanceller()
+        if self._T.bound or not isvalid(self.realtimeHud) then return end
+        local allValid = true
+        for index = 1, 3 do
+            local key = "Hand" .. tostring(index)
+            local card = self.realtimeHud:GetChildByName(key)
+            if not isvalid(card) then
+                allValid = false
+            elseif self._T.handButtons[key] == nil then
+                self._T.handButtons[key] = {
+                    entity = card,
+                    callback = card:ConnectEvent(ButtonClickEvent, function()
+                        if isvalid(card) and card.EnabledInHierarchy then self:SelectSummon(index, card) end
+                    end),
+                }
+            end
+        end
+        self._T.bound = allValid
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ResetCastleFlash()
+        -- Restore castle HP text color and drop prior round HP memory before a new round begins.
+        if not isvalid(self.realtimeHud) then return end
+        for _, name in ipairs({ "PlayerCastle", "EnemyCastle" }) do
+            local state = self._T[name]
+            if state ~= nil then
+                local castle = self.realtimeHud:GetChildByName(name)
+                local health = isvalid(castle) and castle:GetChildByName("Health") or nil
+                if state.untilTime ~= nil and isvalid(health) and isvalid(health.TextGUIRendererComponent) then
+                    health.TextGUIRendererComponent.FontColor = state.color
+                end
+                state.untilTime = nil
+                state.hp = 0
+            end
+        end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderCastle(Entity castle, number x, number y, string side, integer hp)
+        -- Project the building center through the active camera and flash only on authoritative HP drops.
+        if not isvalid(castle) then return end
+        local transform = castle.UITransformComponent
+        if isvalid(transform) then
+            local screen = _UILogic:WorldToScreenPosition(Vector2(x, y))
+            transform.anchoredPosition = _UILogic:ScreenToUIPosition(screen)
+        end
+        local health = castle:GetChildByName("Health")
+        if not isvalid(health) then return end
+        _BattleUIController:SetText(health, side .. "主堡  " .. tostring(hp) .. " HP")
+        local label = health.TextGUIRendererComponent
+        if not isvalid(label) then return end
+        local state = self._T[castle.Name]
+        if state == nil then
+            state = { hp = hp, color = label.FontColor }
+            self._T[castle.Name] = state
+        end
+        if hp < state.hp then
+            label.FontColor = Color(1, 0.5, 0.3, 1)
+            if state.untilTime == nil then log("[VRF][Castle] FLASH_START " .. castle.Name) end
+            state.untilTime = _UtilLogic.ElapsedSeconds + 0.25
+        elseif state.untilTime ~= nil and (hp > state.hp or _UtilLogic.ElapsedSeconds >= state.untilTime) then
+            label.FontColor = state.color
+            log("[VRF][Castle] FLASH_END " .. castle.Name)
+            state.untilTime = nil
+        end
+        state.hp = hp
+    end
+
+    @ExecSpace("ClientOnly")
+    method void CancelSummon()
+        -- Clear any armed summon card and restore its unhighlighted card color.
+        local aim = self._T.summon
+        if aim ~= nil and isvalid(aim.card) and isvalid(aim.card.SpriteGUIRendererComponent) then
+            aim.card.SpriteGUIRendererComponent.Color = aim.color
+        end
+        self._T.summon = nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean SummonPending(any battle)
+        -- Keep summon input locked until the server advances SummonSequence or the confirm timeout expires.
+        local sent = self._T.sentSummon
+        if sent == nil then return false end
+        local timedOut = sent.deadline ~= nil and _UtilLogic.ElapsedSeconds >= sent.deadline
+        if not timedOut and isvalid(battle) and battle == sent.battle and battle.SessionGeneration == sent.generation
+            and battle.SummonSequence == sent.sequence and battle:IsBattleActive() then return true end
+        if timedOut then
+            log("[VRF][TestBattleRealtimeHUD] summon confirm timed out seq=" .. tostring(sent.sequence))
+        end
+        self._T.sentSummon = nil
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
+    method void SelectSummon(integer index, Entity card)
+        -- Arm one realtime hand card for left-half ground placement, mutually exclusive with skill aiming.
+        local previous = self._T.summon
+        self:CancelSummon()
+        if not isvalid(card) or not isvalid(card.SpriteGUIRendererComponent) then return end
+        local battle = self:CurrentBattle()
+        if not isvalid(battle) or not battle.Realtime or not battle:IsBattleActive() or self._T.leaving == true
+            or battle:SkillSideForPlayer(_UserService.LocalPlayer) ~= "PLAYER" or self._T.hand ~= battle.PlayerHand then return end
+        if self:SummonPending(battle) or (previous ~= nil and previous.card == card) then return end
+        local option = self._T.handOptions ~= nil and self._T.handOptions[index] or nil
+        if option == nil then return end
+        if _PlayerSkillInput ~= nil then _PlayerSkillInput:CancelAiming() end
+        self._T.summon = {
+            battle = battle,
+            generation = battle.SessionGeneration,
+            sequence = battle.SummonSequence,
+            id = option.id,
+            cost = option.cost,
+            card = card,
+            color = card.SpriteGUIRendererComponent.Color,
+        }
+        card.SpriteGUIRendererComponent.Color = Color(0.12, 0.52, 0.39, 1)
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean HasSummon(any battle)
+        -- Report whether the armed summon card still matches the active realtime round and hand.
+        local aim = self._T.summon
+        if aim == nil then return false end
+        if isvalid(battle) and battle == aim.battle and battle.Realtime and battle:IsBattleActive()
+            and self._T.leaving ~= true and battle.SessionGeneration == aim.generation
+            and battle.SummonSequence == aim.sequence and battle.PlayerHand == self._T.hand then return true end
+        self:CancelSummon()
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean TryBattlefieldClick(any battle, number x, number y)
+        -- Handle a battlefield click when a summon card is armed; return true if consumed.
+        if not self:HasSummon(battle) then return false end
+        local aim = self._T.summon
+        local trial = isvalid(battle) and battle:GetTestBattleRoom() or nil
+        if not isvalid(trial) then return true end
+        if battle.PlayerLeaves < aim.cost then return true end
+        aim.blocked = trial:CheckSummonPoint(battle, "PLAYER", x, y) ~= ""
+        if aim.blocked then return true end
+        aim.deadline = _UtilLogic.ElapsedSeconds + self.SummonConfirmTimeoutSeconds
+        self:CancelSummon()
+        self._T.sentSummon = aim
+        trial:RequestSummon(aim.id, x, y, aim.generation, aim.sequence)
+        return true
+    end
+
+    @ExecSpace("ClientOnly")
+    method boolean HandleCancelKey(any key)
+        -- Cancel an armed summon card on Escape or right-click and report whether the key was consumed.
+        if self._T.summon ~= nil and (key == KeyboardKey.Mouse1 or key == KeyboardKey.Escape) then
+            self:CancelSummon()
+            return true
+        end
+        return false
+    end
+
+    @ExecSpace("ClientOnly")
+    method void ResetRealtimeState()
+        -- Clear client-side summon aim, pending acknowledgement, hand cache, and castle hit flash.
+        self:CancelSummon()
+        self:ResetCastleFlash()
+        self._T.sentSummon = nil
+        self._T.hand = nil
+        self._T.handOptions = {}
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderRealtime(any battle, boolean leaving)
+        -- Project the realtime HUD (leaves, hand, castles, clock) and reset client caches on hide or generation change.
+        self._T.leaving = leaving == true
+        self:EnsureBound()
+        if not isvalid(self.realtimeHud) then return end
+        local show = isvalid(battle) and battle.Realtime and not self._T.leaving
+            and (battle:IsBattleActive() or (battle.Phase == "RESULT" and _BattleUIController.OwnResult == ""))
+        if self.realtimeHud.Enable ~= show then
+            self.realtimeHud:SetEnable(show)
+            log("[VRF][TestBattleUI] realtime=" .. tostring(show))
+        end
+        local nextGeneration = show and battle.SessionGeneration or nil
+        if self._T.realtimeGeneration ~= nextGeneration then
+            self._T.realtimeGeneration = nextGeneration
+            self:ResetRealtimeState()
+        end
+        if not show then return end
+        local maxLeaves = _RealtimeTrialConfig ~= nil and _RealtimeTrialConfig.MaxLeaves or 10
+        local leaves = "楓葉  " .. tostring(battle.PlayerLeaves) .. " / " .. tostring(maxLeaves)
+        if self:SummonPending(battle) then
+            leaves = leaves .. "  ·  出兵中"
+        elseif self:HasSummon(battle) then
+            local aim = self._T.summon
+            if battle.PlayerLeaves < aim.cost then
+                leaves = leaves .. "   ·   楓葉不足"
+            elseif aim.blocked then
+                leaves = leaves .. "  ·  請改選左側地面"
+            else
+                leaves = leaves .. "  ·  點左側，Esc 取消"
+            end
+        end
+        _BattleUIController:SetText(self.realtimeHud:GetChildByName("Leaves"), leaves)
+        if self._T.hand ~= battle.PlayerHand then
+            self:RenderHand(battle)
+        end
+        self:RenderCastle(self.realtimeHud:GetChildByName("PlayerCastle"), battle.PlayerCastleX, battle.CastleY, "玩家", battle.PlayerCastleHP)
+        self:RenderCastle(self.realtimeHud:GetChildByName("EnemyCastle"), battle.EnemyCastleX, battle.CastleY, "電腦", battle.EnemyCastleHP)
+        _BattleUIController:SetText(self.realtimeHud:GetChildByName("Clock"), "即時出兵  ·  " .. tostring(battle.SecondsLeft) .. " 秒")
+    end
+
+    @ExecSpace("ClientOnly")
+    method void RenderHand(any battle)
+        -- Decode the room's catalog and update the three hand cards from the authoritative PlayerHand string.
+        if not isvalid(self.realtimeHud) or not isvalid(battle) then return end
+        local room = battle:GetTestBattleRoom()
+        if not isvalid(room) then return end
+        local catalog = room.DeploymentCatalog
+        if catalog == nil or catalog == "" then return end
+        local options = {}
+        for _, option in ipairs(_HttpService:JSONDecode(catalog) or {}) do
+            options[option.id] = option
+        end
+        self._T.handOptions = {}
+        local ids = {}
+        for id in string.gmatch(battle.PlayerHand, "[^,]+") do table.insert(ids, id) end
+        for index = 1, 3 do
+            local card = self.realtimeHud:GetChildByName("Hand" .. tostring(index))
+            local option = options[ids[index]]
+            self._T.handOptions[index] = option
+            if isvalid(card) then
+                card:SetEnable(option ~= nil)
+                if option ~= nil then
+                    _BattleUIController:SetText(card:GetChildByName("Label"), option.label)
+                    _BattleUIController:SetText(card:GetChildByName("Cost"), "楓葉 " .. tostring(option.cost))
+                    local portraitNode = card:GetChildByName("Portrait")
+                    local portrait = isvalid(portraitNode) and portraitNode.SpriteGUIRendererComponent or nil
+                    if isvalid(portrait) then
+                        portrait.ImageRUID = DataRef("thumbnail://" .. option.portrait)
+                        portrait.Color = Color(1, 1, 1, 1)
+                    end
+                end
+            end
+        end
+        self._T.hand = battle.PlayerHand
+    end
+
+    @ExecSpace("ClientOnly")
+    method any CurrentBattle()
+        -- Resolve the current map's BattleSession for local realtime interactions.
+        local player = _UserService.LocalPlayer
+        local map = isvalid(player) and player.CurrentMap or nil
+        return isvalid(map) and map:GetComponent("script.BattleSession") or nil
+    end
+
+    @ExecSpace("ClientOnly")
+    method void OnEndPlay()
+        -- Disconnect hand card buttons, clear realtime state, and unregister the skill input callback.
+        if _PlayerSkillInput ~= nil and _PlayerSkillInput.SetSummonCanceller ~= nil then
+            _PlayerSkillInput:SetSummonCanceller(nil)
+        end
+        self:RenderRealtime(nil, false)
+        for _, binding in pairs(self._T.handButtons or {}) do
+            if isvalid(binding.entity) then
+                binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback)
+            end
+        end
+        self._T.handButtons = {}
+        self._T.bound = false
+    end
+
+end

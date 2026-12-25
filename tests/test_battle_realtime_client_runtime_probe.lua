@@ -82,7 +82,7 @@ local ok, detail = pcall(function()
 
     if STEP == 'ROUND1' then
         local ctx = deploy.connect({ timeoutSeconds = 10 })
-        local battle, ui = ctx.battle, ctx.ui
+        local battle, ui, rtUi = ctx.battle, ctx.ui, _TestBattleRealtimeHUD
 
         -- 1. Open deck picker, verify 6-card selection & empty-field start.
         deploy.click(deploy.control(ctx, 'Realtime'), 'Deployment/Realtime')
@@ -106,18 +106,18 @@ local ok, detail = pcall(function()
         local hand1 = rtHud:GetChildByName('Hand1')
         deploy.click(hand1, 'RealtimeHud/Hand1')
         wait(0.1)
-        assert(ui._T.summon ~= nil, 'Hand1 armed summon')
-        local chosenId, chosenCost = ui._T.summon.id, ui._T.summon.cost
+        assert(rtUi._T.summon ~= nil, 'Hand1 armed summon')
+        local chosenId, chosenCost = rtUi._T.summon.id, rtUi._T.summon.cost
         local seq0, leavesBefore = battle.SummonSequence, battle.PlayerLeaves
         ui:HandleBattlefieldClick(3.5, 0.5)
         wait(0.1)
-        assert(ui._T.summon ~= nil and ui._T.summon.blocked == true, 'enemy half click blocked locally')
+        assert(rtUi._T.summon ~= nil and rtUi._T.summon.blocked == true, 'enemy half click blocked locally')
         assert(string.find(textOf(rtHud:GetChildByName('Leaves')), '請改選左側地面', 1, true) ~= nil, 'blocked ground hint shown')
         assert(battle.SummonSequence == seq0 and battle.PlayerHand == r1Hand and battle.PlayerLeaves >= leavesBefore,
             'blocked click sent no summon and spent no leaves')
         ui:HandleRightClick({ key = KeyboardKey.Escape })
         wait(0.05)
-        assert(ui._T.summon == nil and battle.SummonSequence == seq0 and battle.PlayerHand == r1Hand and battle.PlayerLeaves >= leavesBefore,
+        assert(rtUi._T.summon == nil and battle.SummonSequence == seq0 and battle.PlayerHand == r1Hand and battle.PlayerLeaves >= leavesBefore,
             'Escape cancel spent no leaves and kept hand')
 
         deploy.click(hand1, 'RealtimeHud/Hand1')
@@ -184,7 +184,7 @@ local ok, detail = pcall(function()
             if battle.Phase == 'RESULT' then break end
             if firstP == nil and battle.PlayerCastleHP < 800 then firstP = 180 - battle.SecondsLeft end
             if firstE == nil and battle.EnemyCastleHP < 800 then firstE = 180 - battle.SecondsLeft end
-            if battle.PlayerLeaves >= 5 and ui._T.summon == nil and not ui:SummonPending(battle) then
+            if battle.PlayerLeaves >= 5 and rtUi._T.summon == nil and not rtUi:SummonPending(battle) then
                 local threatX, threatY = nil, 0.5
                 for _, u in ipairs(ctx.map:GetChildComponentsByTypeName('script.BattleUnit', false) or {}) do
                     if isvalid(u) and u.Faction == 'ENEMY' and not u.IsDead and u.Hp > 0 then
@@ -195,7 +195,7 @@ local ok, detail = pcall(function()
                 local deployX = threatX ~= nil and math.max(-5.8, math.min(-0.3, threatX - 1.0)) or -2.5
                 local deployY = math.max(-4.0, math.min(4.0, threatY))
                 for idx = 1, 3 do
-                    local opt = ui._T.handOptions and ui._T.handOptions[idx]
+                    local opt = rtUi._T.handOptions and rtUi._T.handOptions[idx]
                     if opt ~= nil and opt.cost <= battle.PlayerLeaves then
                         local card = rtHud:GetChildByName('Hand' .. tostring(idx))
                         if isvalid(card) and card.EnabledInHierarchy then
@@ -227,6 +227,10 @@ local ok, detail = pcall(function()
         end, 10)
         assert(textOf(repBtn) == '同牌組重打' and textOf(edBtn) == '重新選牌' and textOf(lvBtn) == '離開測試戰場',
             'result button labels mismatch')
+        assert(textOf(_BattleUIController.resultPlayerCount) == (tostring(battle.PlayerCastleHP) .. ' / ' .. tostring(battle.CastleMaxHP)),
+            'realtime result player stat must show castle HP: ' .. textOf(_BattleUIController.resultPlayerCount))
+        assert(textOf(_BattleUIController.resultEnemyCount) == (tostring(battle.EnemyCastleHP) .. ' / ' .. tostring(battle.CastleMaxHP)),
+            'realtime result enemy stat must show castle HP: ' .. textOf(_BattleUIController.resultEnemyCount))
         local drawReason = battle.Result == 'DRAW'
             and ((battle.PlayerCastleHP <= 0 and battle.EnemyCastleHP <= 0) and '同批雙破' or '180秒時限到期') or '無'
         log('[VRF][RealtimeProbe] R1_PASS gen=' .. tostring(r1Gen) .. ' hand=' .. r1Hand

@@ -1,6 +1,8 @@
 @Component
 script BattleUnitMotion extends Component
 
+    property number AlertTolerance = 0.000001
+
     @ExecSpace("ServerOnly")
     method void Configure(BattleUnit unit, any session)
         -- Bind the actor and roster owner; Maker cannot resolve a BattleSession parameter here.
@@ -315,7 +317,7 @@ script BattleUnitMotion extends Component
             groups = {}
             attack = source:GetComponent("script.BattleAttackComposition")
             facing = sourceUnit:GetFacing()
-            alertSquared = math.max(self._T.session.MinimumAlertRadius, sourceUnit.AttackRange) ^ 2
+            alertSquared = math.max(self._T.session.MinimumAlertRadius, sourceUnit.AttackRange) ^ 2 + self.AlertTolerance
         end
         for _, candidate in ipairs(self._T.session:GetTargetCandidates()) do
             local unit = nil

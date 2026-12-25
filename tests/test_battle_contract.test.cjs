@@ -109,6 +109,9 @@ test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms
   const requests = [...src.matchAll(/@ExecSpace\("Server"\)\s+method void (\w+)\(/g)].map((match) => match[1]);
   assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave', 'RequestRealtime', 'RequestRoundAction', 'RequestSummon']);
   assert.match(body(src, 'RequestSummon'), /self:Summon\(senderUserId, "PLAYER", monsterId, x, y, generation, sequence\)/);
+  assert.match(body(src, 'RequestSummon'), /self\.SummonFeedback = status/);
+  assert.doesNotMatch(body(src, 'RequestSummon'), /DeploymentFeedback/, 'in-battle summon feedback stays separate from pre-battle DeploymentFeedback');
+  assert.doesNotMatch(src, /property number MidfieldX/, 'midfield X lives in FormationMapLayout, not duplicated in TestBattleRoom');
   assert.match(body(src, 'Summon'), /self:BattleForOwner\(ownerId\)/);
   const realtime = body(src, 'RequestRealtime');
   assert.match(realtime, /BattleForOwner\(senderUserId\)/);
@@ -370,6 +373,13 @@ test('TestBattleGroup.ui and TestBattleUI.mlua expose card deployment, round act
   assert.match(script, /method void HandleBattlefieldClick\(/);
   assert.match(script, /method void RightClick\(/);
   assert.match(script, /room:RequestLeave\(\)/);
+
+  const realtimeHudScript = read('RootDesk/MyDesk/TestBattle/TestBattleRealtimeHUD.mlua');
+  for (const method of realtimeHudScript.matchAll(/method \S+ (\w+)\(/g)) {
+    assert.match(realtimeHudScript, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\s+method \\S+ ${method[1]}\\(`));
+  }
+  assert.match(realtimeHudScript, new RegExp(`property Entity realtimeHud = "${ui.getId('/ui/TestBattleGroup/RealtimeHud')}"`));
+  assert.match(realtimeHudScript, /_PlayerSkillInput:SetSummonCanceller\(/);
 });
 
 test('Maker probes and README document #146 checks and published smoke disclaimer', () => {

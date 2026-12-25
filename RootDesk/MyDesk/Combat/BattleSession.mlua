@@ -656,42 +656,28 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method integer RealtimeCost(string id)
-        -- First-round leaf costs keyed by stable monster ID.
-        if self._T.leafCosts == nil then
-            self._T.leafCosts = {
-                monster_warrior = 2, monster_monkey = 2,
-                monster_tank = 3, monster_sun_pixie = 3, monster_moon_pixie = 3,
-                monster_oak_beetle = 4, monster_shooter = 4, monster_star_pixie = 4,
-                monster_metal_beetle = 5, monster_dark_centaur = 5
-            }
-        end
-        return self._T.leafCosts[id] or 0
+        -- Delegate realtime monster leaf costs to the dedicated trial configuration module.
+        return _RealtimeTrialConfig:MonsterLeafCost(id)
     end
 
     @ExecSpace("ServerOnly")
     method integer RealtimeSkillCost(string skillId)
-        -- First-round leaf costs keyed by stable skill ID, never slot or display name.
-        if self._T.skillLeafCosts == nil then
-            self._T.skillLeafCosts = {
-                skill_field_damage = 3,
-                skill_point_stun = 2,
-                skill_point_knockback = 2,
-                skill_point_damage = 1,
-            }
-        end
-        return self._T.skillLeafCosts[skillId] or 0
+        -- Delegate realtime skill leaf costs to the dedicated trial configuration module.
+        return _RealtimeTrialConfig:SkillLeafCost(skillId)
     end
 
     @ExecSpace("ServerOnly")
     method table ValidateRealtimeDeck(string selection)
+        -- Parse and validate a comma-separated list of distinct, costed trial monsters.
         if selection == nil or #selection > 160 then return nil end
+        local deckSize = _RealtimeTrialConfig.DeckSize
         local deck, seen = {}, {}
         for id in string.gmatch(selection .. ",", "([^,]*),") do
-            if #deck >= 6 or seen[id] or self:RealtimeCost(id) == 0 or self:GetMonsterProfile(id) == nil then return nil end
+            if #deck >= deckSize or seen[id] or self:RealtimeCost(id) == 0 or self:GetMonsterProfile(id) == nil then return nil end
             seen[id] = true
             table.insert(deck, id)
         end
-        if #deck ~= 6 then return nil end
+        if #deck ~= deckSize then return nil end
         table.sort(deck)
         return deck
     end
@@ -705,18 +691,49 @@ script BattleSession extends Component
             local j = math.random(1, i)
             cards[i], cards[j] = cards[j], cards[i]
         end
-        return { hand = { cards[1], cards[2], cards[3] }, queue = { cards[4], cards[5], cards[6] },
-            leaves = 5, recharge = 0, sequence = 0 }
+        local handSize = _RealtimeTrialConfig.HandSize
+        local hand, queue = {}, {}
+        for i, id in ipairs(cards) do
+            if i <= handSize then
+                table.insert(hand, id)
+            else
+                table.insert(queue, id)
+            end
+        end
+        return { hand = hand, queue = queue,
+            leaves = _RealtimeTrialConfig.StartingLeaves, recharge = 0, sequence = 0 }
     end
 
     @ExecSpace("ServerOnly")
     method table RealtimeSide(string faction)
-        if not self.Realtime then return nil end
+        -- Return the mutable realtime hand and leaf state for the requested side while active.
+        if not self.Realtime or self._T.realtimeSides == nil then return nil end
         return self._T.realtimeSides[faction]
+    end
+
+    method string CheckSummonPoint(string faction, number x, number y)
+        -- Validate half-field and walkable ground on both client click preview and authoritative server summon.
+        if not _FormationMapLayout:IsInFactionHalf(faction, x) then return "WRONG_HALF" end
+        if not _FormationMapLayout:IsWalkableOn(self:GetRectTileMapComponent(), x, y) then return "BLOCKED" end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string SpawnTestUnit(string faction, string monsterId, Vector3 destination)
+        -- Spawn one Lv.1 monster from the validated catalog for test deployment or realtime summoning.
+        local profile = self:GetMonsterProfile(monsterId)
+        if profile == nil then return "NO_MONSTER" end
+        profile.Level = _MonsterProgression.DefaultLevel
+        self._T.testUnitSerial = (self._T.testUnitSerial or 0) + 1
+        local entity = self:SpawnConfiguredUnit(profile.ModelId, "TestUnit_" .. tostring(self._T.testUnitSerial),
+            faction, profile, destination)
+        if not isvalid(entity) then return "NOT_READY" end
+        return "ADDED"
     end
 
     @ExecSpace("ServerOnly")
     method string PlayRealtimeCard(string faction, string monsterId, number x, number y, integer generation, integer sequence)
+        -- Validate round generation, sequence, hand membership, leaf balance, and point before spawning and rotating.
         if not self:IsBattleActive() or self.SessionGeneration ~= generation then return "STALE" end
         local side = self:RealtimeSide(faction)
         if side == nil or side.sequence ~= sequence then return "STALE" end
@@ -732,10 +749,9 @@ script BattleSession extends Component
         if side.leaves < cost then return "NO_LEAVES" end
         if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
         local destination = Vector3(x, y, 0)
-        local room = self:GetTestBattleRoom()
-        local reason = room:CheckSummonPoint(self, faction, destination.x, destination.y)
+        local reason = self:CheckSummonPoint(faction, destination.x, destination.y)
         if reason ~= "" then return reason end
-        local status = room:SpawnMonster(self, faction, monsterId, destination)
+        local status = self:SpawnTestUnit(faction, monsterId, destination)
         if status ~= "ADDED" then return status end
         self:SpendLeaves(faction, cost)
         side.hand[slot] = table.remove(side.queue, 1)
@@ -747,6 +763,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean SpendLeaves(string faction, integer cost)
+        -- Deduct a positive leaf cost from the active battle side without overdrafting.
         if self.Phase ~= "BATTLE" or cost <= 0 then return false end
         local side = self:RealtimeSide(faction)
         if side == nil or side.leaves < cost then return false end
@@ -771,13 +788,16 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method void RechargeLeaves(number delta)
+        -- Regenerate leaves at a fixed interval up to the cap and discard overflow once full.
+        local maxLeaves = _RealtimeTrialConfig.MaxLeaves
+        local rechargeSeconds = _RealtimeTrialConfig.LeafRechargeSeconds
         for _, side in pairs(self._T.realtimeSides) do
-            if side.leaves < 10 then
+            if side.leaves < maxLeaves then
                 local elapsed = side.recharge + delta
-                local ticks = math.floor((elapsed + 0.0000001) / 2)
-                side.leaves = math.min(10, side.leaves + ticks)
+                local ticks = math.floor((elapsed + self.DeadlineTolerance) / rechargeSeconds)
+                side.leaves = math.min(maxLeaves, side.leaves + ticks)
                 -- Discard the entire remainder once full, even on a long frame.
-                side.recharge = side.leaves == 10 and 0 or math.max(0, elapsed - ticks * 2)
+                side.recharge = side.leaves == maxLeaves and 0 or math.max(0, elapsed - ticks * rechargeSeconds)
             end
         end
         self.PlayerLeaves = self._T.realtimeSides.PLAYER.leaves
@@ -793,8 +813,7 @@ script BattleSession extends Component
             return false
         end
         if deck == nil then return false end
-        local computer = { "monster_tank", "monster_metal_beetle", "monster_warrior",
-            "monster_dark_centaur", "monster_monkey", "monster_shooter" }
+        local computer = _RealtimeTrialConfig:ComputerDeck()
         for _, id in ipairs(computer) do
             if self:GetMonsterProfile(id) == nil then return false end
         end
@@ -814,7 +833,7 @@ script BattleSession extends Component
             PLAYER = { side = "PLAYER", x = self.PlayerCastleX, y = self.CastleY },
             ENEMY = { side = "ENEMY", x = self.EnemyCastleX, y = self.CastleY }
         }
-        self._T.timeLeft = 180
+        self._T.timeLeft = _RealtimeTrialConfig.RoundSeconds
         self.SecondsLeft = self._T.timeLeft
         log("[VRF][Realtime] generation=" .. tostring(self.SessionGeneration)
             .. " castles=" .. tostring(self.CastleMaxHP) .. " seconds=" .. tostring(self.SecondsLeft)
@@ -833,6 +852,7 @@ script BattleSession extends Component
 
     @ExecSpace("ServerOnly")
     method boolean EnterBattle()
+        -- Snapshot opening unit counts and transition the session into the live BATTLE phase.
         self.InitialPlayerAlive = self.PlayerAlive
         self.InitialEnemyAlive = self.EnemyAlive
         self.Phase = "BATTLE"
