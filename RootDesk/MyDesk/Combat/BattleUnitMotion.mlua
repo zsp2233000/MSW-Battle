@@ -201,7 +201,7 @@ script BattleUnitMotion extends Component
         end
 
         local attack = self.Entity:GetComponent("script.BattleAttackComposition")
-        if unit.AttackPoiseActive or (session.Realtime and attack:HasCommittedStrike()) then
+        if unit.AttackPoiseActive or (session.Realtime and isvalid(attack) and attack:HasCommittedStrike()) then
             local movement = self.Entity.MovementComponent
             if isvalid(movement) then movement:Stop() end
             unit.CombatState = "ATTACK"
@@ -231,7 +231,8 @@ script BattleUnitMotion extends Component
                 -- A turn back to the castle exposes a different forward hit box before this strike.
                 local castle = session:OpposingCastle(unit.Faction)
                 local facing = unit:GetFacing()
-                if castle ~= nil then unit:FaceDirection(castle.x - self.Entity.TransformComponent.WorldPosition.x) end
+                local selfTransform = self.Entity:GetComponent("TransformComponent")
+                if castle ~= nil and isvalid(selfTransform) then unit:FaceDirection(castle.x - selfTransform.WorldPosition.x) end
                 if facing ~= unit:GetFacing() then target = self:FindNearestEnemy(preferred) end
             end
             self._T.currentTarget = target
@@ -253,7 +254,7 @@ script BattleUnitMotion extends Component
         end
 
         local transform = self.Entity:GetComponent("TransformComponent")
-        if not isvalid(transform) then return end
+        if not isvalid(transform) or not isvalid(attack) then return end
         local position = transform.WorldPosition
         local dx, dy, inRange
         if castle ~= nil then
@@ -332,7 +333,7 @@ script BattleUnitMotion extends Component
                     if best == nil or distance < bestDistance or (distance == bestDistance and candidate == preferred) then
                         -- The forward attack can clip a hit box whose feet lie outside the alert circle.
                         if alertSquared == nil or distance <= alertSquared
-                            or (dx * facing >= 0 and attack:InForwardSweep(candidate, facing, groups)) then
+                            or (dx * facing >= 0 and isvalid(attack) and attack:InForwardSweep(candidate, facing, groups)) then
                             best = candidate
                             bestDistance = distance
                         end

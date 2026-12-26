@@ -73,10 +73,10 @@ script PlayerSkillBarState extends Logic
             log("[VRF][PlayerSkillInput] AIM slot=" .. tostring(slot))
             return { playClick = true, cancelSummon = true }
         end
-        if selection ~= nil and (drawn ~= "READY" or not view.cooldownCleared) then
+        if selection ~= nil and (drawn ~= "READY" or not view.cooldownCleared or not view.affordable) then
             -- A ready-looking button acknowledges the wait immediately without asking the adapter to re-evaluate a rule.
             log("[VRF][PlayerSkillBarState] kept aim on field press slot=" .. tostring(slot))
-            if drawn == "READY" then return { bar = self:Project(serverNow, #self._T.drawn) } end
+            if view.affordable and drawn == "READY" then return { bar = self:Project(serverNow, #self._T.drawn) } end
             return {}
         end
         self._T.selection = nil
@@ -88,7 +88,7 @@ script PlayerSkillBarState extends Logic
             request.serial = serial
         end
         log("[VRF][PlayerSkillInput] REQUEST slot=" .. tostring(slot))
-        return { playClick = true, cancelSummon = view.affordable ~= false, request = request }
+        return { playClick = true, cancelSummon = view.status == "READY" and view.affordable ~= false, request = request }
     end
 
     @ExecSpace("ClientOnly")

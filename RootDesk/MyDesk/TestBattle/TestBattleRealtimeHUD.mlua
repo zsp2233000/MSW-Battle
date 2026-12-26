@@ -3,6 +3,15 @@ script TestBattleRealtimeHUD extends Logic
 
     property Entity realtimeHud = "a6e95860-9e24-4961-9995-f630835b4b10"
     property number SummonConfirmTimeoutSeconds = 2
+    property number SummonFeedbackSeconds = 1.8
+    property table SummonMessages = {
+        NO_LEAVES = "楓葉不足",
+        WRONG_HALF = "請改選左側地面",
+        BLOCKED = "此位置不可行走",
+        OUT_OF_BOUNDS = "此位置超出戰場",
+        NO_MONSTER = "手牌已更新，請重選",
+        NOT_READY = "出兵失敗，請重試",
+    }
 
     @ExecSpace("ClientOnly")
     method void OnBeginPlay()
@@ -13,19 +22,48 @@ script TestBattleRealtimeHUD extends Logic
         self._T.sentSummon = nil
         self._T.hand = nil
         self._T.handOptions = {}
+        self._T.catalogRaw = nil
+        self._T.catalogById = nil
         self._T.realtimeGeneration = nil
+        self._T.feedbackText = ""
+        self._T.feedbackUntil = 0
+        self._T.cancellerRegistered = false
         self:RegisterSkillCanceller()
         log("[VRF][TestBattleRealtimeHUD] ready")
     end
 
     @ExecSpace("ClientOnly")
+    method integer HandSize()
+        -- Read the shared realtime hand slot count from RealtimeTrialConfig.
+        return _RealtimeTrialConfig ~= nil and _RealtimeTrialConfig.HandSize or 3
+    end
+
+    @ExecSpace("ClientOnly")
+    method string FormatSummonReason(string reason)
+        -- Translate a server or preview summon refusal code into concise player-facing text.
+        if reason == nil or reason == "" or reason == "ADDED" then return "" end
+        return self.SummonMessages[reason] or "出兵失敗，請重試"
+    end
+
+    @ExecSpace("ClientOnly")
     method void RegisterSkillCanceller()
-        -- Register a summon-cancel callback so PlayerSkillInput stays decoupled from TestBattle.
+        -- Register a summon-cancel callback once so PlayerSkillInput stays decoupled from TestBattle.
+        if self._T.cancellerRegistered then return end
         if _PlayerSkillInput ~= nil and _PlayerSkillInput.SetSummonCanceller ~= nil then
             _PlayerSkillInput:SetSummonCanceller(function()
                 self:CancelSummon()
             end)
+            self._T.cancellerRegistered = true
         end
+    end
+
+    @ExecSpace("ClientOnly")
+    method void UnregisterSkillCanceller()
+        -- Release the summon-cancel callback from PlayerSkillInput during shutdown.
+        if _PlayerSkillInput ~= nil and _PlayerSkillInput.SetSummonCanceller ~= nil then
+            _PlayerSkillInput:SetSummonCanceller(nil)
+        end
+        self._T.cancellerRegistered = false
     end
 
     @ExecSpace("ClientOnly")
@@ -34,7 +72,8 @@ script TestBattleRealtimeHUD extends Logic
         self:RegisterSkillCanceller()
         if self._T.bound or not isvalid(self.realtimeHud) then return end
         local allValid = true
-        for index = 1, 3 do
+        local handSize = self:HandSize()
+        for index = 1, handSize do
             local key = "Hand" .. tostring(index)
             local card = self.realtimeHud:GetChildByName(key)
             if not isvalid(card) then
@@ -112,17 +151,51 @@ script TestBattleRealtimeHUD extends Logic
 
     @ExecSpace("ClientOnly")
     method boolean SummonPending(any battle)
-        -- Keep summon input locked until the server advances SummonSequence or the confirm timeout expires.
+        -- Keep summon input locked until the server publishes the atomic summon result or the confirm timeout expires.
         local sent = self._T.sentSummon
         if sent == nil then return false end
-        local timedOut = sent.deadline ~= nil and _UtilLogic.ElapsedSeconds >= sent.deadline
-        if not timedOut and isvalid(battle) and battle == sent.battle and battle.SessionGeneration == sent.generation
-            and battle.SummonSequence == sent.sequence and battle:IsBattleActive() then return true end
+        local now = _UtilLogic.ElapsedSeconds
+        local timedOut = sent.deadline ~= nil and now >= sent.deadline
+        local sameRound = isvalid(battle) and battle == sent.battle and battle.SessionGeneration == sent.generation
+        local rawResult = (sameRound and battle.SummonResult) or ""
+        local resultSeqText = string.match(rawResult, "^(%d+):")
+        local resultStatus = resultSeqText ~= nil and string.match(rawResult, "^%d+:(.+)$") or nil
+        local resultSeq = resultSeqText ~= nil and tonumber(resultSeqText) or nil
+        local hasAtomicResult = resultSeq ~= nil and resultSeq ~= sent.sequence
+        local hasLegacySeqAdvance = resultSeq == nil and sameRound and battle.SummonSequence ~= sent.sequence
+        if not timedOut and sameRound and not hasAtomicResult and not hasLegacySeqAdvance and battle:IsBattleActive() then
+            return true
+        end
         if timedOut then
+            self._T.feedbackText = "出兵逾時，請重試"
+            self._T.feedbackUntil = now + self.SummonFeedbackSeconds
             log("[VRF][TestBattleRealtimeHUD] summon confirm timed out seq=" .. tostring(sent.sequence))
+        elseif sameRound and (hasAtomicResult or hasLegacySeqAdvance) then
+            local status = resultStatus
+            if status == nil then
+                local room = battle:GetTestBattleRoom()
+                status = isvalid(room) and room.SummonFeedback or ""
+            end
+            local message = self:FormatSummonReason(status)
+            if message ~= "" then
+                self._T.feedbackText = message
+                self._T.feedbackUntil = now + self.SummonFeedbackSeconds
+            else
+                self._T.feedbackText = ""
+                self._T.feedbackUntil = 0
+            end
         end
         self._T.sentSummon = nil
         return false
+    end
+
+    @ExecSpace("ClientOnly")
+    method any CurrentBattle()
+        -- Resolve the active map's BattleSession directly so the realtime HUD does not depend back on TestBattleUI.
+        local player = _UserService.LocalPlayer
+        local map = isvalid(player) and player.CurrentMap or nil
+        if not isvalid(map) then return nil end
+        return map:GetComponent("script.BattleSession")
     end
 
     @ExecSpace("ClientOnly")
@@ -138,6 +211,8 @@ script TestBattleRealtimeHUD extends Logic
         local option = self._T.handOptions ~= nil and self._T.handOptions[index] or nil
         if option == nil then return end
         if _PlayerSkillInput ~= nil then _PlayerSkillInput:CancelAiming() end
+        self._T.feedbackText = ""
+        self._T.feedbackUntil = 0
         self._T.summon = {
             battle = battle,
             generation = battle.SessionGeneration,
@@ -170,7 +245,9 @@ script TestBattleRealtimeHUD extends Logic
         local trial = isvalid(battle) and battle:GetTestBattleRoom() or nil
         if not isvalid(trial) then return true end
         if battle.PlayerLeaves < aim.cost then return true end
-        aim.blocked = trial:CheckSummonPoint(battle, "PLAYER", x, y) ~= ""
+        local reason = battle:CheckSummonPoint("PLAYER", x, y)
+        aim.blockReason = reason
+        aim.blocked = reason ~= ""
         if aim.blocked then return true end
         aim.deadline = _UtilLogic.ElapsedSeconds + self.SummonConfirmTimeoutSeconds
         self:CancelSummon()
@@ -191,25 +268,39 @@ script TestBattleRealtimeHUD extends Logic
 
     @ExecSpace("ClientOnly")
     method void ResetRealtimeState()
-        -- Clear client-side summon aim, pending acknowledgement, hand cache, and castle hit flash.
+        -- Clear client-side summon aim, pending acknowledgement, hand cache, feedback banner, and castle hit flash.
         self:CancelSummon()
         self:ResetCastleFlash()
         self._T.sentSummon = nil
         self._T.hand = nil
         self._T.handOptions = {}
+        self._T.feedbackText = ""
+        self._T.feedbackUntil = 0
+    end
+
+    @ExecSpace("ClientOnly")
+    method void HideRealtime()
+        -- Hide the realtime HUD and clear local caches without binding events or registering callbacks.
+        self._T.leaving = false
+        self._T.realtimeGeneration = nil
+        self:ResetRealtimeState()
+        if isvalid(self.realtimeHud) and self.realtimeHud.Enable then
+            self.realtimeHud:SetEnable(false)
+            log("[VRF][TestBattleRealtimeHUD] realtime=false")
+        end
     end
 
     @ExecSpace("ClientOnly")
     method void RenderRealtime(any battle, boolean leaving)
         -- Project the realtime HUD (leaves, hand, castles, clock) and reset client caches on hide or generation change.
         self._T.leaving = leaving == true
-        self:EnsureBound()
         if not isvalid(self.realtimeHud) then return end
         local show = isvalid(battle) and battle.Realtime and not self._T.leaving
             and (battle:IsBattleActive() or (battle.Phase == "RESULT" and _BattleUIController.OwnResult == ""))
+        if show then self:EnsureBound() end
         if self.realtimeHud.Enable ~= show then
             self.realtimeHud:SetEnable(show)
-            log("[VRF][TestBattleUI] realtime=" .. tostring(show))
+            log("[VRF][TestBattleRealtimeHUD] realtime=" .. tostring(show))
         end
         local nextGeneration = show and battle.SessionGeneration or nil
         if self._T.realtimeGeneration ~= nextGeneration then
@@ -226,10 +317,12 @@ script TestBattleRealtimeHUD extends Logic
             if battle.PlayerLeaves < aim.cost then
                 leaves = leaves .. "   ·   楓葉不足"
             elseif aim.blocked then
-                leaves = leaves .. "  ·  請改選左側地面"
+                leaves = leaves .. "  ·  " .. self:FormatSummonReason(aim.blockReason)
             else
                 leaves = leaves .. "  ·  點左側，Esc 取消"
             end
+        elseif self._T.feedbackText ~= nil and self._T.feedbackText ~= "" and _UtilLogic.ElapsedSeconds < (self._T.feedbackUntil or 0) then
+            leaves = leaves .. "  ·  " .. self._T.feedbackText
         end
         _BattleUIController:SetText(self.realtimeHud:GetChildByName("Leaves"), leaves)
         if self._T.hand ~= battle.PlayerHand then
@@ -241,21 +334,33 @@ script TestBattleRealtimeHUD extends Logic
     end
 
     @ExecSpace("ClientOnly")
+    method table CatalogOptionsById(string catalog)
+        -- Cache the decoded catalog table keyed by raw JSON string so hand rotations avoid repeated JSON decoding.
+        if self._T.catalogRaw ~= catalog or self._T.catalogById == nil then
+            local options = {}
+            for _, option in ipairs(_HttpService:JSONDecode(catalog) or {}) do
+                options[option.id] = option
+            end
+            self._T.catalogRaw = catalog
+            self._T.catalogById = options
+        end
+        return self._T.catalogById
+    end
+
+    @ExecSpace("ClientOnly")
     method void RenderHand(any battle)
-        -- Decode the room's catalog and update the three hand cards from the authoritative PlayerHand string.
+        -- Update the hand cards from the authoritative PlayerHand string using the cached room catalog.
         if not isvalid(self.realtimeHud) or not isvalid(battle) then return end
         local room = battle:GetTestBattleRoom()
         if not isvalid(room) then return end
         local catalog = room.DeploymentCatalog
         if catalog == nil or catalog == "" then return end
-        local options = {}
-        for _, option in ipairs(_HttpService:JSONDecode(catalog) or {}) do
-            options[option.id] = option
-        end
+        local options = self:CatalogOptionsById(catalog)
         self._T.handOptions = {}
         local ids = {}
         for id in string.gmatch(battle.PlayerHand, "[^,]+") do table.insert(ids, id) end
-        for index = 1, 3 do
+        local handSize = self:HandSize()
+        for index = 1, handSize do
             local card = self.realtimeHud:GetChildByName("Hand" .. tostring(index))
             local option = options[ids[index]]
             self._T.handOptions[index] = option
@@ -277,20 +382,10 @@ script TestBattleRealtimeHUD extends Logic
     end
 
     @ExecSpace("ClientOnly")
-    method any CurrentBattle()
-        -- Resolve the current map's BattleSession for local realtime interactions.
-        local player = _UserService.LocalPlayer
-        local map = isvalid(player) and player.CurrentMap or nil
-        return isvalid(map) and map:GetComponent("script.BattleSession") or nil
-    end
-
-    @ExecSpace("ClientOnly")
     method void OnEndPlay()
         -- Disconnect hand card buttons, clear realtime state, and unregister the skill input callback.
-        if _PlayerSkillInput ~= nil and _PlayerSkillInput.SetSummonCanceller ~= nil then
-            _PlayerSkillInput:SetSummonCanceller(nil)
-        end
-        self:RenderRealtime(nil, false)
+        self:UnregisterSkillCanceller()
+        self:HideRealtime()
         for _, binding in pairs(self._T.handButtons or {}) do
             if isvalid(binding.entity) then
                 binding.entity:DisconnectEvent(ButtonClickEvent, binding.callback)

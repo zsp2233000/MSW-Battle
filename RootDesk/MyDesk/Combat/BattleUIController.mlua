@@ -620,10 +620,14 @@ script BattleUIController extends Logic
 		-- Experience first: once settled it absorbs the own survivor rows, so the order decides which list shows.
 		self:RenderExperienceResult(session, map, ownFaction, mode)
 		self:RenderMesosResult(session, mode)
-		self:RenderResultCards(map, ownFaction, self.OwnResult == "WIN" and playerAlive or enemyAlive)
+		local realtime = session.Realtime == true
+		if realtime then
+			self:ClearResultCards()
+		else
+			self:RenderResultCards(map, ownFaction, self.OwnResult == "WIN" and playerAlive or enemyAlive)
+		end
 		local own = ready and tostring(playerAlive) or "—"
 		local opponent = ready and tostring(enemyAlive) or "—"
-		local realtime = session.Realtime == true
 		local key = table.concat({
 			map.Name, tostring(session.SessionGeneration), phase, own, opponent,
 			tostring(showDeployment), tostring(initialPlayer), tostring(initialEnemy),

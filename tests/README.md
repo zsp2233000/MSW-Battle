@@ -9,7 +9,7 @@
 - **Maker Play 探針**：
   - 試玩前後於 `server_main` 執行 [`test_battle_deployment_storage_runtime_probe.lua`](test_battle_deployment_storage_runtime_probe.lua)（`STEP='BEFORE'`／`'AFTER'`），已擴充涵蓋編隊、技能配置（`PlayerSkillLoadoutV1`）、怪物等級、經濟與技能等級（`PlayerEconomyV1`）、交接、缺席與國戰盤面。
   - 以 `node tests/test_battle_probe.cjs realtime --step=ENTER`／`--step=ROUND1`／`--step=ROUND2_3` 組合 [`test_battle_realtime_client_runtime_probe.lua`](test_battle_realtime_client_runtime_probe.lua)，於實機依序驗證選牌（0/6→6/6）、右半場阻擋、Esc 取消、左半場出兵與原位補牌、技能瞄準／取消／對敵堡施放免疫、援軍攔截、攻堡演出、結果頁（`同牌組重打`／`重新選牌`／`離開測試戰場`）、第二局無操作對照、第三局重新選牌與離場實例房回收。
-  - 本輪實機驗收已捕捉並修正 `TestBattleRoom:CheckSummonPoint` 誤標 `@ExecSpace("ServerOnly")` 導致實機客戶端點地出兵被靜默擋下的缺陷；Build 0 Error，三局實機流程 0 `LEA-` Runtime Error，前後存檔比對 `AFTER_PASS`。
+  - 本輪實機驗收已捕捉並修正 `TestBattleRoom:CheckSummonPoint`（重構後已移至 `BattleSession:CheckSummonPoint`）誤標 `@ExecSpace("ServerOnly")` 導致實機客戶端點地出兵被靜默擋下的缺陷；Build 0 Error，三局實機流程 0 `LEA-` Runtime Error，前後存檔比對 `AFTER_PASS`。
 
 ## 配對封存技能等級與測試戰場 Lv1（#166）
 

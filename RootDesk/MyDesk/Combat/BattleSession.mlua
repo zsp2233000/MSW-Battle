@@ -19,6 +19,7 @@ script BattleSession extends Component
     @Sync property boolean Realtime = false
     @Sync property string PlayerHand = ""
     @Sync property integer SummonSequence = 0
+    @Sync property string SummonResult = ""
     @Sync property integer PlayerLeaves = 0
     @Sync property integer PlayerCastleHP = 0
     @Sync property integer EnemyCastleHP = 0
@@ -244,6 +245,7 @@ script BattleSession extends Component
         self._T.realtimeSides = nil
         self.PlayerHand = ""
         self.SummonSequence = 0
+        self.SummonResult = ""
         self.PlayerLeaves = 0
         self.PlayerCastleHP, self.EnemyCastleHP = 0, 0
         self._T.castles = nil
@@ -712,10 +714,21 @@ script BattleSession extends Component
     end
 
     method string CheckSummonPoint(string faction, number x, number y)
-        -- Validate half-field and walkable ground on both client click preview and authoritative server summon.
+        -- Validate arena bounds, half-field, and walkable ground on both client click preview and authoritative server summon.
+        if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
         if not _FormationMapLayout:IsInFactionHalf(faction, x) then return "WRONG_HALF" end
         if not _FormationMapLayout:IsWalkableOn(self:GetRectTileMapComponent(), x, y) then return "BLOCKED" end
         return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string RecordSummonResult(string faction, integer sequence, string status)
+        -- Publish sequence and status together in one @Sync string so the client reads them atomically.
+        if faction == "PLAYER" then
+            self.SummonSequence = sequence
+            self.SummonResult = tostring(sequence) .. ":" .. status
+        end
+        return status
     end
 
     @ExecSpace("ServerOnly")
@@ -739,26 +752,24 @@ script BattleSession extends Component
         if side == nil or side.sequence ~= sequence then return "STALE" end
         -- Consume the request even on failure: a retry after regeneration must be a new intent.
         side.sequence = sequence + 1
-        if faction == "PLAYER" then self.SummonSequence = side.sequence end
         local slot = 0
         for i, id in ipairs(side.hand) do
             if id == monsterId then slot = i end
         end
-        if slot == 0 then return "NO_MONSTER" end
+        if slot == 0 then return self:RecordSummonResult(faction, side.sequence, "NO_MONSTER") end
         local cost = self:RealtimeCost(monsterId)
-        if side.leaves < cost then return "NO_LEAVES" end
-        if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
+        if side.leaves < cost then return self:RecordSummonResult(faction, side.sequence, "NO_LEAVES") end
         local destination = Vector3(x, y, 0)
         local reason = self:CheckSummonPoint(faction, destination.x, destination.y)
-        if reason ~= "" then return reason end
+        if reason ~= "" then return self:RecordSummonResult(faction, side.sequence, reason) end
         local status = self:SpawnTestUnit(faction, monsterId, destination)
-        if status ~= "ADDED" then return status end
+        if status ~= "ADDED" then return self:RecordSummonResult(faction, side.sequence, status) end
         self:SpendLeaves(faction, cost)
         side.hand[slot] = table.remove(side.queue, 1)
         table.insert(side.queue, monsterId)
         if faction == "PLAYER" then self.PlayerHand = table.concat(side.hand, ",") end
         log("[VRF][Summon] " .. faction .. " " .. monsterId .. " slot=" .. tostring(slot) .. " leaves=" .. tostring(side.leaves))
-        return status
+        return self:RecordSummonResult(faction, side.sequence, status)
     end
 
     @ExecSpace("ServerOnly")
@@ -898,7 +909,7 @@ script BattleSession extends Component
         end
 
         local openingDelay = 0
-        if faction == "ENEMY" then openingDelay = self.EnemyOpeningDelay end
+        if faction == "ENEMY" and not self.Realtime then openingDelay = self.EnemyOpeningDelay end
         unit:SetMonsterIdentity(profile.MonsterId, profile.MonsterName, profile.HitEffectRUID)
         unit:SetHitEffectOffset(profile.HitEffectOffsetX or 0, profile.HitEffectOffsetY or 0)
         if not unit:Configure(faction, profile.MonsterName, configured, openingDelay) then

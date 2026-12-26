@@ -132,6 +132,7 @@ script PlayerSkillInput extends Logic
         self._T.enterHandlers = {}
         self._T.exitHandlers = {}
         self._T.cancelButtonHandler = nil
+        self._T.cancelSummonCallback = nil
         self:SetBarEnabled(false)
     end
 
@@ -219,16 +220,18 @@ script PlayerSkillInput extends Logic
                 if leafCost > 0 then
                     local label = parts.Cost.TextGUIRendererComponent
                     local bg = parts.Cost.SpriteGUIRendererComponent
-                    label.Text = "楓葉 " .. tostring(leafCost)
-                    if view.status == "EXHAUSTED" or view.status == "UNAVAILABLE" then
-                        bg.Color = Color(0.16, 0.14, 0.12, 0.90)
-                        label.FontColor = Color(0.68, 0.62, 0.56, 0.90)
-                    elseif view.affordable then
-                        bg.Color = Color(0.08, 0.22, 0.15, 0.95)
-                        label.FontColor = Color(0.76, 0.96, 0.80, 1)
-                    else
-                        bg.Color = Color(0.30, 0.09, 0.09, 0.95)
-                        label.FontColor = Color(1, 0.62, 0.62, 1)
+                    if isvalid(label) and isvalid(bg) then
+                        label.Text = "楓葉 " .. tostring(leafCost)
+                        if view.status == "EXHAUSTED" or view.status == "UNAVAILABLE" then
+                            bg.Color = Color(0.16, 0.14, 0.12, 0.90)
+                            label.FontColor = Color(0.68, 0.62, 0.56, 0.90)
+                        elseif view.affordable then
+                            bg.Color = Color(0.08, 0.22, 0.15, 0.95)
+                            label.FontColor = Color(0.76, 0.96, 0.80, 1)
+                        else
+                            bg.Color = Color(0.30, 0.09, 0.09, 0.95)
+                            label.FontColor = Color(1, 0.62, 0.62, 1)
+                        end
                     end
                 end
             end

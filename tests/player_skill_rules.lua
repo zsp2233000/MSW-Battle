@@ -887,10 +887,23 @@ do
         realtime = true, leaves = 3, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 1 }, 0, 100)
     check(affordField.request ~= nil and affordField.request.serial == 2 and affordField.cancelSummon == true,
         "affordable realtime field cast cancels armed summon card and increments serial")
+    -- A cooling-down field skill with enough leaves must NOT cancel an armed summon card.
+    local coolingBattle = { caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "1\t1\t114",
+        realtime = true, leaves = 5, toFieldX = function(x) return x end }
+    model:Sync(coolingBattle, 0, 100, 4, nil)
+    local coolingField = model:Intent(coolingBattle, { kind = "PRESS", slot = 1 }, 0, 100)
+    check(coolingField.request ~= nil and coolingField.cancelSummon == false,
+        "cooling-down realtime field skill with enough leaves keeps armed summon card")
     frame(true, 1)
     local aimPoint = model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
         realtime = true, leaves = 1, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 2 }, 0, 100)
     check(aimPoint.cancelSummon == true, "point skill entering aim cancels armed summon card")
+    -- While aiming a point skill, pressing an unaffordable field skill keeps the point aim intact and sends no request.
+    local keptAim = model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
+        realtime = true, leaves = 2, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 1 }, 0, 100)
+    check(keptAim.request == nil and model:Sync({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
+        realtime = true, leaves = 2, toFieldX = function(x) return x end }, 0, 100, 4, nil).aim.mode == "AIMING",
+        "unaffordable field skill press keeps active point skill aim intact")
     check(model:Intent({ caster = stubCaster, matchKey = "test:2", definition = def, details = det, state = "",
         realtime = true, leaves = 2, toFieldX = function(x) return x end }, { kind = "PRESS", slot = 3 }, 0, 100).request == nil,
         "unpriced realtime skill sends no request")

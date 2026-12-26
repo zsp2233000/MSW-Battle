@@ -452,7 +452,7 @@ script BattleAttackComposition extends Component
     method table CastleReach(table castle, number direction)
         -- Test horizontal alignment and full overlap separately for vertical pursuit.
         local session = self:GetActiveSession()
-        if not isvalid(session) or castle == nil then return { aligned = false, inRange = false } end
+        if self._T.profile == nil or not isvalid(session) or castle == nil then return { aligned = false, inRange = false } end
         local rect = self:AttackRectangle(direction)
         local aligned = math.abs(rect.x - castle.x) <= (rect.w + session.CastleWidth) / 2
         return { aligned = aligned, inRange = aligned and math.abs(rect.y - castle.y) <= (rect.h + session.CastleHeight) / 2 }
@@ -486,6 +486,7 @@ script BattleAttackComposition extends Component
     @ExecSpace("ServerOnly")
     method boolean InForwardSweep(Entity target, number facing, table groups)
         -- All candidates in a collision group share one native query during this target scan.
+        if not isvalid(target) or self._T.profile == nil then return false end
         local hit = target.HitComponent
         if not isvalid(hit) or not hit.EnableInHierarchy then return false end
         local group = hit.CollisionGroup

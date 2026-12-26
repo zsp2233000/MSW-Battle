@@ -926,12 +926,19 @@ do
     }
     rtUi:EnsureBound()
     assertTrue(registeredCanceller ~= nil, "realtime HUD registers summon canceller callback with PlayerSkillInput")
-    function h.room:CheckSummonPoint(_, faction, x, y) return x < 0.5 and "" or "WRONG_HALF" end
+    function battle:CheckSummonPoint(faction, x, y)
+        if x < -15 or x >= 15 or y < -8 or y >= 8 then return "OUT_OF_BOUNDS" end
+        if x >= 0.5 then return "WRONG_HALF" end
+        if x < -10 then return "BLOCKED" end
+        return ""
+    end
     function h.room:RequestSummon(id, x, y, generation, sequence)
         table.insert(requests, {id=id, x=x, y=y, generation=generation, sequence=sequence})
     end
-    battle.Phase, battle.Realtime, battle.PlayerLeaves, battle.SummonSequence = "BATTLE", true, 5, 0
+    battle.Phase, battle.Realtime, battle.PlayerLeaves, battle.SummonSequence, battle.SummonResult = "BATTLE", true, 5, 0, ""
     battle.PlayerHand = "monster_shooter,monster_tank,monster_warrior"
+    battle.PlayerCastleX, battle.EnemyCastleX, battle.CastleY = -6.5, 7.5, 0.5
+    battle.PlayerCastleHP, battle.EnemyCastleHP, battle.SecondsLeft = 800, 800, 180
     rtUi.realtimeHud:SetEnable(true)
     rtUi:RenderHand(battle)
     local card = rtUi.realtimeHud:GetChildByName("Hand2")
@@ -943,9 +950,23 @@ do
     selectCard()
     battle.SessionGeneration = battle.SessionGeneration + 1
     ui:HandleBattlefieldClick(-1,0)
+    rtUi:RenderRealtime(battle, false)
     selectCard()
     ui:HandleBattlefieldClick(0.5,0)
-    assertEqual(#requests, 0, "cancelled, stale and midline gestures do not submit")
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "請改選左側地面", 1, true) ~= nil,
+        "WRONG_HALF click displays half-field hint")
+    -- Clicking a blocked/unwalkable tile on the player's own left half displays walkable hint, not half-field hint.
+    ui:HandleBattlefieldClick(-12, 0)
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "此位置不可行走", 1, true) ~= nil,
+        "left-half BLOCKED click displays unwalkable hint instead of misleading half-field hint")
+    -- Clicking outside arena bounds displays OUT_OF_BOUNDS hint cleanly.
+    ui:HandleBattlefieldClick(-20, 0)
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "此位置超出戰場", 1, true) ~= nil,
+        "left-half OUT_OF_BOUNDS click displays arena bounds hint")
+    assertEqual(#requests, 0, "cancelled, stale, midline, out-of-bounds and blocked gestures do not submit")
     ui:HandleBattlefieldClick(0.25,-1.75)
     ui:HandleBattlefieldClick(-1,0)
     assertEqual(#requests, 1, "one point per selection")
@@ -962,14 +983,28 @@ do
     other:SendEvent(ButtonClickEvent())
     ui:HandleBattlefieldClick(-3,0)
     assertEqual(#requests, 2, "client can summon again after confirm timeout recovery")
+    -- Atomic BattleSession.SummonResult surfaces refusal reason even if TestBattleRoom.SummonFeedback still holds stale "ADDED".
+    h.room.SummonFeedback = "ADDED"
     battle.SummonSequence = 1
+    battle.SummonResult = "1:NO_LEAVES"
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "楓葉不足", 1, true) ~= nil,
+        "atomic BattleSession.SummonResult refusal reason is displayed even when room.SummonFeedback is stale")
+    battle.SummonResult = "1:ADDED"
     other:SendEvent(ButtonClickEvent())
     ui:HandleBattlefieldClick(-3,0)
     assertTrue(#requests == 3 and requests[3].sequence == 1, "server acknowledgement enables the next intent")
-    battle.SessionGeneration, battle.SummonSequence = battle.SessionGeneration + 1, 0
+    battle.SessionGeneration, battle.SummonSequence, battle.SummonResult = battle.SessionGeneration + 1, 0, ""
     selectCard()
     ui:HandleBattlefieldClick(-1,0)
     assertEqual(#requests, 4, "a new round does not wait for the previous reply")
+    -- OnEndPlay must unregister summon canceller and NOT re-bind Hand1..3 even if TestBattleUI:OnEndPlay runs afterwards.
+    rtUi:OnEndPlay()
+    assertEqual(registeredCanceller, nil, "TestBattleRealtimeHUD:OnEndPlay unregisters summon canceller without re-registering")
+    assertEqual(rtUi._T.bound, false, "TestBattleRealtimeHUD:OnEndPlay clears bound flag")
+    ui:OnEndPlay()
+    assertEqual(registeredCanceller, nil, "TestBattleUI:OnEndPlay after HUD OnEndPlay does not re-register summon canceller")
+    assertEqual(rtUi._T.bound, false, "TestBattleUI:OnEndPlay after HUD OnEndPlay does not re-bind hand buttons")
     Color = oldColor
 end
 
@@ -1128,6 +1163,7 @@ do
 
     -- Server rejection (INVALID_DECK) unlocks submission; updating a card and resubmitting keeps duplicate-click lock and does not flash stale error on next frame.
     room.DeploymentFeedback = "INVALID_DECK"
+    room.DeploymentFeedbackSerial = 1
     ui:OnUpdate(0.05)
     local feedbackEnt = h.deployment:GetChildByName("Feedback")
     assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.INVALID_DECK, "#175 INVALID_DECK feedback displayed")
@@ -1139,35 +1175,79 @@ do
     assertEqual(#realtimeRequests, 2, "#175 resubmission after INVALID_DECK stays locked across frames before server reply")
     assertTrue(feedbackEnt.TextGUIRendererComponent.Text ~= ui.DeploymentMessages.INVALID_DECK,
         "#175 stale INVALID_DECK does not flash while updated deck is in flight")
+    -- A consecutive second INVALID_DECK in the same generation advances DeploymentFeedbackSerial and re-displays error + unlocks.
+    room.DeploymentFeedback = "INVALID_DECK"
+    room.DeploymentFeedbackSerial = 2
+    ui:OnUpdate(0.05)
+    assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.INVALID_DECK,
+        "#175 consecutive INVALID_DECK in same generation re-displays error via DeploymentFeedbackSerial")
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 3, "#175 consecutive INVALID_DECK unlocks immediate resubmission")
+
+    -- Stopping an active realtime round mid-battle reopens the 0 / 6 deck picker with realtime stop message.
+    battle.SessionGeneration = 6
+    battle.Phase = "BATTLE"
+    battle.Realtime = true
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    ui:OnUpdate(0.05)
+    local stopEnt = ui.stopButton.Entity
+    stopEnt:SendEvent(ButtonClickEvent())
+    -- Next frame while STOP RPC is still in flight keeps reopenDeckAfterGeneration intact.
+    ui:OnUpdate(0.05)
+    battle.SessionGeneration = 7
+    battle.Phase = "DEPLOYMENT"
+    battle.Realtime = false
+    room.DeploymentFeedback = "STOPPED_REALTIME"
+    room.DeploymentFeedbackSerial = 3
+    ui:OnUpdate(0.05)
+    assertTrue(h.deployment.Enable and deckCountEnt.Enable, "#175 stopping realtime mid-round reopens deck picker")
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 0 / 6", "#175 stopped realtime reopens at 0 / 6")
+    assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.STOPPED_REALTIME,
+        "#175 stopped realtime shows realtime-specific stop message instead of misleading formation message")
+
+    -- OnEndPlay teardown with deck picker open and partially destroyed child nodes must not error and must disconnect handlers.
+    leftEnt:Destroy()
+    ui:OnEndPlay()
+    assertEqual(ui._T.deck, nil, "#175 OnEndPlay cleanly clears deck picker even when child UI nodes are destroyed")
 
     -- 4) Leaving from realtime result clears pending deck-reopen state; re-entering a fresh room opens clean deployment.
-    battle.SessionGeneration = 6
-    battle.Phase = "RESULT"
-    battle.Realtime = true
-    battle.Result = "DRAW"
+    local h2 = makeHarness({ catalog = fullCatalog })
+    local ui2, battle2, room2 = _TestBattleUI, h2.battle, h2.room
+    local leaveRequests2 = 0
+    function room2:RequestRoundAction() end
+    function room2:RequestLeave() leaveRequests2 = leaveRequests2 + 1 end
+    local editEnt2 = ui2.editButton.Entity
+    local leaveEnt2 = ui2.leaveButton.Entity
+    local deckCountEnt2 = h2.deployment:GetChildByName("DeckCount")
+    local leftEnt2 = h2.deployment:GetChildByName("Left")
+    battle2.SessionGeneration = 6
+    battle2.Phase = "RESULT"
+    battle2.Realtime = true
+    battle2.Result = "DRAW"
     _BattleUIController.OwnResult = "DRAW"
-    ui:OnUpdate(0.05)
-    editEnt:SendEvent(ButtonClickEvent())
-    leaveEnt:SendEvent(ButtonClickEvent())
-    leaveEnt:SendEvent(ButtonClickEvent())
-    assertEqual(leaveRequests, 1, "#175 duplicate Leave click sends only one RequestLeave")
+    ui2:OnUpdate(0.05)
+    editEnt2:SendEvent(ButtonClickEvent())
+    leaveEnt2:SendEvent(ButtonClickEvent())
+    leaveEnt2:SendEvent(ButtonClickEvent())
+    assertEqual(leaveRequests2, 1, "#175 duplicate Leave click sends only one RequestLeave")
     -- Leave room (player moved to lobby) then re-enter fresh room.
     local lobbyMap = makeEntity("formationlobby", { enable = true })
     function lobbyMap:GetComponent() return nil end
     _UserService.LocalPlayer.CurrentMap = lobbyMap
-    ui:OnUpdate(0.05)
-    assertEqual(ui.hud.Enable, false, "#175 leaving hides test battle HUD")
+    ui2:OnUpdate(0.05)
+    assertEqual(ui2.hud.Enable, false, "#175 leaving hides test battle HUD")
     assertEqual(_TestBattleRealtimeHUD.realtimeHud.Enable, false, "#175 leaving hides realtime HUD")
-    _UserService.LocalPlayer.CurrentMap = h.map
-    battle.SessionGeneration = 1
-    battle.Phase = "DEPLOYMENT"
-    battle.Realtime = false
-    battle.Result = ""
+    _UserService.LocalPlayer.CurrentMap = h2.map
+    battle2.SessionGeneration = 1
+    battle2.Phase = "DEPLOYMENT"
+    battle2.Realtime = false
+    battle2.Result = ""
     _BattleUIController.OwnResult = ""
-    room.SessionState = "READY"
-    room.DeploymentFeedback = ""
-    ui:OnUpdate(0.05)
-    assertTrue(h.deployment.Enable and not deckCountEnt.Enable and leftEnt.Enable,
+    room2.SessionState = "READY"
+    room2.DeploymentFeedback = ""
+    ui2:OnUpdate(0.05)
+    assertTrue(h2.deployment.Enable and not deckCountEnt2.Enable and leftEnt2.Enable,
         "#175 re-entering a fresh room starts clean in ordinary deployment without stale reopenDeck")
 
     Color = oldColor
@@ -1261,6 +1341,7 @@ do
     assertEqual(eVal.TextGUIRendererComponent.Text, "640 / 800", "realtime result displays enemy castle HP instead of 5 / 0")
     assertTrue(string.find(caption.TextGUIRendererComponent.Text, "剩餘 112 秒", 1, true) ~= nil,
         "realtime result caption shows remaining seconds")
+    assertEqual(#(bui._T.resultCards or {}), 0, "realtime result hides 6-slot survivor cards so castle HP result stays unobstructed")
 
     -- Switching back to an ordinary formation test restores original alive/deployed labels and counts.
     session.Realtime = false

@@ -441,7 +441,7 @@ do
             local p = group[1].TransformComponent.WorldPosition
             local enemy = battle:RealtimeSide('ENEMY')
             local id = group[1]:GetComponent('script.BattleUnit').MonsterId
-            check(p.x > 0.5 and room:CheckSummonPoint(battle,'ENEMY',p.x,p.y) == '', 'legal computer half')
+            check(p.x > 0.5 and battle:CheckSummonPoint('ENEMY', p.x, p.y) == '', 'legal computer half')
             check(enemy.leaves == 5 - battle:RealtimeCost(id) and battle.PlayerLeaves == 5
                 and enemy.queue[3] == id and table.concat(enemy.hand, ','):find('monster_dark_centaur'),
                 'only the computer pays and rotates its played slot')
@@ -475,7 +475,7 @@ do
         command('STOP')
         side = pairRound()
         battle:StepSimulation(1)
-        room:SpawnMonster(battle,'PLAYER','monster_warrior',Vector3(5,2,0))
+        battle:SpawnTestUnit('PLAYER', 'monster_warrior', Vector3(5, 2, 0))
         battle:StepSimulation(1)
         local rescue = battle:GetLivingUnits('ENEMY')[2]
         local point = rescue.TransformComponent.WorldPosition

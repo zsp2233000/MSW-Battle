@@ -300,7 +300,7 @@ local function createRealtimeHarness(options)
         components[configured.MonsterType == "TANK" and "script.AreaAttack" or "script.SingleTargetAttack"] = adapter
 
         unit:SetMonsterIdentity(configured.MonsterId, configured.MonsterName, configured.HitEffectRUID)
-        unit:Configure(faction, configured.MonsterName, configured, faction == "ENEMY" and battle.EnemyOpeningDelay or 0)
+        unit:Configure(faction, configured.MonsterName, configured, (faction == "ENEMY" and not battle.Realtime) and battle.EnemyOpeningDelay or 0)
         -- Mirror production BattleSession.SpawnConfiguredUnit so AttackAnimationDuration & AttackPoiseActive match live rules.
         unit:ConfigurePresentation(configured)
         unit.DeploymentOrder = (battle._T.nextDeploymentOrder or 0) + 1
@@ -805,7 +805,7 @@ withSeed(7777, function()
     local handLocked = h.battle.PlayerHand
     check(h:summonPlayer("monster_warrior", 0.5, 0.5) == "WRONG_HALF", "#176 midfield x=0.5 rejected WRONG_HALF")
     check(h:summonPlayer("monster_warrior", 2.0, 0.5) == "WRONG_HALF", "#176 enemy half x=2.0 rejected WRONG_HALF")
-    check(h.room:CheckSummonPoint(h.battle, "SPECTATOR", -2.0, 0.5) == "WRONG_HALF", "#176 unknown faction rejected WRONG_HALF")
+    check(h.battle:CheckSummonPoint("SPECTATOR", -2.0, 0.5) == "WRONG_HALF", "#176 unknown faction rejected WRONG_HALF")
     check(h:summonPlayer("monster_warrior", -2.5, 0.2) == "BLOCKED", "#176 blocked tile rejected BLOCKED")
     check(h:summonPlayer("monster_warrior", -20.0, 0.5) == "OUT_OF_BOUNDS", "#176 out-of-bounds rejected OUT_OF_BOUNDS")
     check(h.battle.PlayerLeaves == 5 and h.battle.PlayerHand == handLocked and h.battle.PlayerAlive == 0,

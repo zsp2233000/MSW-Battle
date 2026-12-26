@@ -118,7 +118,7 @@ test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms
   assert.match(realtime, /battle\.SessionGeneration ~= generation/);
   assert.match(realtime, /not battle:IsDeploymentOpen\(\)/);
   assert.match(realtime, /battle:ValidateRealtimeDeck\(selection\)/);
-  assert.doesNotMatch(src, /@ExecSpace\("ServerOnly"\)\s+method string CheckSummonPoint\(/,
+  assert.doesNotMatch(read('RootDesk/MyDesk/Combat/BattleSession.mlua'), /@ExecSpace\("ServerOnly"\)\s+method string CheckSummonPoint\(/,
     'CheckSummonPoint runs on both client preview and server validation');
   assert.doesNotMatch(src, /@ExecSpace\("ServerOnly"\)\s+method string CheckDeploymentPoint\(/,
     'CheckDeploymentPoint runs on both client preview and server validation');
