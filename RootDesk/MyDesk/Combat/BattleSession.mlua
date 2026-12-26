@@ -7,6 +7,23 @@ script BattleSession extends Component
     @Sync property integer EnemyAlive = 0
     @Sync property integer InitialPlayerAlive = 0
     @Sync property integer InitialEnemyAlive = 0
+    property number MinimumAlertRadius = 2.5
+    property number ComputerDecisionSeconds = 1
+    property number DeadlineTolerance = 0.0000001
+    property integer CastleMaxHP = 800
+    property number PlayerCastleX = -6.5
+    property number EnemyCastleX = 7.5
+    property number CastleY = 0.5
+    property number CastleWidth = 1
+    property number CastleHeight = 2
+    @Sync property boolean Realtime = false
+    @Sync property string PlayerHand = ""
+    @Sync property integer SummonSequence = 0
+    @Sync property string SummonResult = ""
+    @Sync property integer PlayerLeaves = 0
+    @Sync property integer PlayerCastleHP = 0
+    @Sync property integer EnemyCastleHP = 0
+    @Sync property integer SecondsLeft = 0
     property string LastEvent = ""
     property integer EventSerial = 0
     property string LastEventSourceName = ""
@@ -223,6 +240,17 @@ script BattleSession extends Component
     method void ResetRosterState()
         -- The single reset list for every roster replacement; serials and generation stay monotonic.
         self:ClearUnits()
+        self.Realtime = false
+        self._T.realtimeDeck = nil
+        self._T.realtimeSides = nil
+        self.PlayerHand = ""
+        self.SummonSequence = 0
+        self.SummonResult = ""
+        self.PlayerLeaves = 0
+        self.PlayerCastleHP, self.EnemyCastleHP = 0, 0
+        self._T.castles = nil
+        self.SecondsLeft = 0
+        self._T.timeLeft = 0
         self._T.nextDeploymentOrder = 0
         self._T.eventHistory = {}
         self._T.resultEntered = false
@@ -629,9 +657,213 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method integer RealtimeCost(string id)
+        -- Delegate realtime monster leaf costs to the dedicated trial configuration module.
+        return _RealtimeTrialConfig:MonsterLeafCost(id)
+    end
+
+    @ExecSpace("ServerOnly")
+    method integer RealtimeSkillCost(string skillId)
+        -- Delegate realtime skill leaf costs to the dedicated trial configuration module.
+        return _RealtimeTrialConfig:SkillLeafCost(skillId)
+    end
+
+    @ExecSpace("ServerOnly")
+    method table ValidateRealtimeDeck(string selection)
+        -- Parse and validate a comma-separated list of distinct, costed trial monsters.
+        if selection == nil or #selection > 160 then return nil end
+        local deckSize = _RealtimeTrialConfig.DeckSize
+        local deck, seen = {}, {}
+        for id in string.gmatch(selection .. ",", "([^,]*),") do
+            if #deck >= deckSize or seen[id] or self:RealtimeCost(id) == 0 or self:GetMonsterProfile(id) == nil then return nil end
+            seen[id] = true
+            table.insert(deck, id)
+        end
+        if #deck ~= deckSize then return nil end
+        table.sort(deck)
+        return deck
+    end
+
+    @ExecSpace("ServerOnly")
+    method table DealRealtimeSide(table deck)
+        -- Shuffle a copy; replay keeps the original six, not last round's queue.
+        local cards = {}
+        for i, id in ipairs(deck) do cards[i] = id end
+        for i = #cards, 2, -1 do
+            local j = math.random(1, i)
+            cards[i], cards[j] = cards[j], cards[i]
+        end
+        local handSize = _RealtimeTrialConfig.HandSize
+        local hand, queue = {}, {}
+        for i, id in ipairs(cards) do
+            if i <= handSize then
+                table.insert(hand, id)
+            else
+                table.insert(queue, id)
+            end
+        end
+        return { hand = hand, queue = queue,
+            leaves = _RealtimeTrialConfig.StartingLeaves, recharge = 0, sequence = 0 }
+    end
+
+    @ExecSpace("ServerOnly")
+    method table RealtimeSide(string faction)
+        -- Return the mutable realtime hand and leaf state for the requested side while active.
+        if not self.Realtime or self._T.realtimeSides == nil then return nil end
+        return self._T.realtimeSides[faction]
+    end
+
+    method string CheckSummonPoint(string faction, number x, number y)
+        -- Validate arena bounds, half-field, and walkable ground on both client click preview and authoritative server summon.
+        if not _FormationMapLayout:Contains(x, y) then return "OUT_OF_BOUNDS" end
+        if not _FormationMapLayout:IsInFactionHalf(faction, x) then return "WRONG_HALF" end
+        if not _FormationMapLayout:IsWalkableOn(self:GetRectTileMapComponent(), x, y) then return "BLOCKED" end
+        return ""
+    end
+
+    @ExecSpace("ServerOnly")
+    method string RecordSummonResult(string faction, integer sequence, string status)
+        -- Publish sequence and status together in one @Sync string so the client reads them atomically.
+        if faction == "PLAYER" then
+            self.SummonSequence = sequence
+            self.SummonResult = tostring(sequence) .. ":" .. status
+        end
+        return status
+    end
+
+    @ExecSpace("ServerOnly")
+    method string SpawnTestUnit(string faction, string monsterId, Vector3 destination)
+        -- Spawn one Lv.1 monster from the validated catalog for test deployment or realtime summoning.
+        local profile = self:GetMonsterProfile(monsterId)
+        if profile == nil then return "NO_MONSTER" end
+        profile.Level = _MonsterProgression.DefaultLevel
+        self._T.testUnitSerial = (self._T.testUnitSerial or 0) + 1
+        local entity = self:SpawnConfiguredUnit(profile.ModelId, "TestUnit_" .. tostring(self._T.testUnitSerial),
+            faction, profile, destination)
+        if not isvalid(entity) then return "NOT_READY" end
+        return "ADDED"
+    end
+
+    @ExecSpace("ServerOnly")
+    method string PlayRealtimeCard(string faction, string monsterId, number x, number y, integer generation, integer sequence)
+        -- Validate round generation, sequence, hand membership, leaf balance, and point before spawning and rotating.
+        if not self:IsBattleActive() or self.SessionGeneration ~= generation then return "STALE" end
+        local side = self:RealtimeSide(faction)
+        if side == nil or side.sequence ~= sequence then return "STALE" end
+        -- Consume the request even on failure: a retry after regeneration must be a new intent.
+        side.sequence = sequence + 1
+        local slot = 0
+        for i, id in ipairs(side.hand) do
+            if id == monsterId then slot = i end
+        end
+        if slot == 0 then return self:RecordSummonResult(faction, side.sequence, "NO_MONSTER") end
+        local cost = self:RealtimeCost(monsterId)
+        if side.leaves < cost then return self:RecordSummonResult(faction, side.sequence, "NO_LEAVES") end
+        local destination = Vector3(x, y, 0)
+        local reason = self:CheckSummonPoint(faction, destination.x, destination.y)
+        if reason ~= "" then return self:RecordSummonResult(faction, side.sequence, reason) end
+        local status = self:SpawnTestUnit(faction, monsterId, destination)
+        if status ~= "ADDED" then return self:RecordSummonResult(faction, side.sequence, status) end
+        self:SpendLeaves(faction, cost)
+        side.hand[slot] = table.remove(side.queue, 1)
+        table.insert(side.queue, monsterId)
+        if faction == "PLAYER" then self.PlayerHand = table.concat(side.hand, ",") end
+        log("[VRF][Summon] " .. faction .. " " .. monsterId .. " slot=" .. tostring(slot) .. " leaves=" .. tostring(side.leaves))
+        return self:RecordSummonResult(faction, side.sequence, status)
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean SpendLeaves(string faction, integer cost)
+        -- Deduct a positive leaf cost from the active battle side without overdrafting.
+        if self.Phase ~= "BATTLE" or cost <= 0 then return false end
+        local side = self:RealtimeSide(faction)
+        if side == nil or side.leaves < cost then return false end
+        side.leaves = side.leaves - cost
+        if faction == "PLAYER" then self.PlayerLeaves = side.leaves end
+        return true
+    end
+
+    @ExecSpace("ServerOnly")
+    method void AdvanceComputer(number delta)
+        -- Keep the cooldown on the dealt side so replay discards it and a slow frame never bursts.
+        local side = self:RealtimeSide("ENEMY")
+        side.elapsed = (side.elapsed or 0) + delta
+        if side.elapsed + self.DeadlineTolerance < self.ComputerDecisionSeconds then return end
+        side.elapsed = 0
+        local room = self:GetTestBattleRoom()
+        if isvalid(room) then
+            -- Expose the current purchase only, never the waiting queue or the other player's cards.
+            room:DeployComputer(self, { hand = side.hand, leaves = side.leaves, sequence = side.sequence })
+        end
+    end
+
+    @ExecSpace("ServerOnly")
+    method void RechargeLeaves(number delta)
+        -- Regenerate leaves at a fixed interval up to the cap and discard overflow once full.
+        local maxLeaves = _RealtimeTrialConfig.MaxLeaves
+        local rechargeSeconds = _RealtimeTrialConfig.LeafRechargeSeconds
+        for _, side in pairs(self._T.realtimeSides) do
+            if side.leaves < maxLeaves then
+                local elapsed = side.recharge + delta
+                local ticks = math.floor((elapsed + self.DeadlineTolerance) / rechargeSeconds)
+                side.leaves = math.min(maxLeaves, side.leaves + ticks)
+                -- Discard the entire remainder once full, even on a long frame.
+                side.recharge = side.leaves == maxLeaves and 0 or math.max(0, elapsed - ticks * rechargeSeconds)
+            end
+        end
+        self.PlayerLeaves = self._T.realtimeSides.PLAYER.leaves
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean StartRealtimeBattle(table deck)
+        -- Start or replay a realtime trial round with fresh shuffles, empty field, full castles, and 180s clock.
+        if not self:ModePolicy().test or self._T.rebuilding then return false end
+        if self.Realtime and self.Phase == "RESULT" then
+            deck = self._T.realtimeDeck
+        elseif not self:IsDeploymentOpen() then
+            return false
+        end
+        if deck == nil then return false end
+        local computer = _RealtimeTrialConfig:ComputerDeck()
+        for _, id in ipairs(computer) do
+            if self:GetMonsterProfile(id) == nil then return false end
+        end
+        self._T.rebuilding = true
+        self.Phase = "RESETTING"
+        self:ResetRosterState()
+        self.SessionGeneration = self.SessionGeneration + 1
+        self.Realtime = true
+        self._T.realtimeDeck = deck
+        local player = self:DealRealtimeSide(deck)
+        self._T.realtimeSides = { PLAYER = player, ENEMY = self:DealRealtimeSide(computer) }
+        self.PlayerHand = table.concat(player.hand, ",")
+        self.PlayerLeaves = player.leaves
+        self.PlayerCastleHP, self.EnemyCastleHP = self.CastleMaxHP, self.CastleMaxHP
+        -- Static targets are round-local, never actors in the monster roster.
+        self._T.castles = {
+            PLAYER = { side = "PLAYER", x = self.PlayerCastleX, y = self.CastleY },
+            ENEMY = { side = "ENEMY", x = self.EnemyCastleX, y = self.CastleY }
+        }
+        self._T.timeLeft = _RealtimeTrialConfig.RoundSeconds
+        self.SecondsLeft = self._T.timeLeft
+        log("[VRF][Realtime] generation=" .. tostring(self.SessionGeneration)
+            .. " castles=" .. tostring(self.CastleMaxHP) .. " seconds=" .. tostring(self.SecondsLeft)
+            .. " hand=" .. self.PlayerHand)
+        local started = self:EnterBattle()
+        self._T.rebuilding = false
+        return started
+    end
+
+    @ExecSpace("ServerOnly")
     method boolean TryStartBattle()
         -- Keep the phase gate available to both the player RPC and Maker probes.
         if not self:CanStartBattleWithPlayerCount(self.PlayerAlive) then return false end
+        return self:EnterBattle()
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean EnterBattle()
+        -- Snapshot opening unit counts and transition the session into the live BATTLE phase.
         self.InitialPlayerAlive = self.PlayerAlive
         self.InitialEnemyAlive = self.EnemyAlive
         self.Phase = "BATTLE"
@@ -649,7 +881,7 @@ script BattleSession extends Component
         local map = self:GetMapEntity()
         if not isvalid(map) then return nil end
         local level = _MonsterProgression.DefaultLevel
-        if self:ModePolicy().matched or Environment:IsMakerPlay() then level = profile.Level or level end
+        if not self.Realtime and (self:ModePolicy().matched or Environment:IsMakerPlay()) then level = profile.Level or level end
         local stats = _MonsterProgression:CalculateStats(profile, level)
         if stats == nil then return nil end
         local configured = {}
@@ -677,7 +909,7 @@ script BattleSession extends Component
         end
 
         local openingDelay = 0
-        if faction == "ENEMY" then openingDelay = self.EnemyOpeningDelay end
+        if faction == "ENEMY" and not self.Realtime then openingDelay = self.EnemyOpeningDelay end
         unit:SetMonsterIdentity(profile.MonsterId, profile.MonsterName, profile.HitEffectRUID)
         unit:SetHitEffectOffset(profile.HitEffectOffsetX or 0, profile.HitEffectOffsetY or 0)
         if not unit:Configure(faction, profile.MonsterName, configured, openingDelay) then
@@ -798,11 +1030,42 @@ script BattleSession extends Component
     end
 
     @ExecSpace("ServerOnly")
+    method table OpposingCastle(string faction)
+        -- Return only the opposing building still standing in this active round.
+        if not self.Realtime or not self:IsBattleActive() or self._T.castles == nil then return nil end
+        if faction == "PLAYER" and self.EnemyCastleHP > 0 then return self._T.castles.ENEMY end
+        if faction == "ENEMY" and self.PlayerCastleHP > 0 then return self._T.castles.PLAYER end
+        return nil
+    end
+
+    @ExecSpace("ServerOnly")
+    method void QueueCastleHit(Entity attacker, table castle)
+        -- Only a living monster in this roster may hit the opposing building of this round.
+        for _, record in ipairs(self._T.units) do
+            if record.entity == attacker and isvalid(record.unit) and record.unit:IsAlive()
+                and castle ~= nil and castle == self:OpposingCastle(record.faction) then
+                -- ADR 0007: a building has no native HitComponent, hurt sound or control response.
+                -- Snapshot the monster's hit policy and roll once at impact, then present from the batch.
+                table.insert(self._T.pendingDamage, { castle = castle, attacker = attacker,
+                    policy = record.attack:CaptureHitPolicy(), amount = record.attack:RollDamage() })
+                return
+            end
+        end
+    end
+
+    @ExecSpace("ServerOnly")
     method void StepSimulation(number delta)
         -- Run one complete combat step and settle its outcome only after all accepted damage resolves.
         if delta < 0 then return end
         if self.Phase == "RESULT" then return end
         if self.Phase == "BATTLE" then
+            if self.Realtime then
+                -- Cap the last batch at the deadline; ignore sub-microsecond frame rounding.
+                delta = math.min(delta, self._T.timeLeft)
+                self:RechargeLeaves(delta)
+                self._T.timeLeft = self._T.timeLeft - delta
+                self.SecondsLeft = math.max(0, math.ceil(self._T.timeLeft - self.DeadlineTolerance))
+            end
             for _, record in ipairs(self._T.units) do
                 if isvalid(record.attack) then record.attack:Advance(delta) end
             end
@@ -812,7 +1075,13 @@ script BattleSession extends Component
             self:ResolveDamageBatch()
 
             local result = ""
-            if self.PlayerAlive <= 0 and self.EnemyAlive <= 0 then
+            if self.Realtime then
+                if self.PlayerCastleHP <= 0 and self.EnemyCastleHP <= 0 then result = "DRAW"
+                elseif self.EnemyCastleHP <= 0 then result = "WIN"
+                elseif self.PlayerCastleHP <= 0 then result = "LOSE"
+                elseif self.SecondsLeft == 0 then result = "DRAW"
+                else self:AdvanceComputer(delta) end
+            elseif self.PlayerAlive <= 0 and self.EnemyAlive <= 0 then
                 result = "DRAW"
             elseif self.EnemyAlive <= 0 then
                 result = "WIN"
@@ -852,7 +1121,21 @@ script BattleSession extends Component
         local pending = self._T.pendingDamage
         self._T.pendingDamage = {}
         for _, hit in ipairs(pending) do
-            if isvalid(hit.target) then
+            if hit.castle ~= nil then
+                if hit.castle.side == "PLAYER" then
+                    self.PlayerCastleHP = math.max(0, self.PlayerCastleHP - hit.amount)
+                else
+                    self.EnemyCastleHP = math.max(0, self.EnemyCastleHP - hit.amount)
+                end
+                local view = self:GetMapEntity():GetComponent("script.BattleView")
+                if isvalid(view) then
+                    local policy = hit.policy
+                    view:PlayPointEffect(hit.castle.x, hit.castle.y, policy.hitEffectRUID,
+                        policy.hitEffectOffsetX, policy.hitEffectOffsetY, self.SessionGeneration)
+                    view:PresentCastleDamage(hit.attacker, hit.castle.x, hit.castle.y, hit.amount, self.SessionGeneration)
+                end
+                log("[VRF][Castle] " .. hit.castle.side .. " hit=" .. tostring(hit.amount))
+            elseif isvalid(hit.target) then
                 local unit = hit.target:GetComponent("script.BattleUnit")
                 if isvalid(unit) and unit:IsAlive() then
                     unit:ApplyResolvedDamage(hit.amount, hit.attacker, hit.allowHitStop, hit.hitEffectRUID, hit.hitEffectOffsetX, hit.hitEffectOffsetY)

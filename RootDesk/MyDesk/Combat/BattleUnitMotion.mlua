@@ -1,6 +1,8 @@
 @Component
 script BattleUnitMotion extends Component
 
+    property number AlertTolerance = 0.000001
+
     @ExecSpace("ServerOnly")
     method void Configure(BattleUnit unit, any session)
         -- Bind the actor and roster owner; Maker cannot resolve a BattleSession parameter here.
@@ -198,7 +200,8 @@ script BattleUnitMotion extends Component
             return
         end
 
-        if unit.AttackPoiseActive then
+        local attack = self.Entity:GetComponent("script.BattleAttackComposition")
+        if unit.AttackPoiseActive or (session.Realtime and isvalid(attack) and attack:HasCommittedStrike()) then
             local movement = self.Entity.MovementComponent
             if isvalid(movement) then movement:Stop() end
             unit.CombatState = "ATTACK"
@@ -219,14 +222,31 @@ script BattleUnitMotion extends Component
         local target = self:GetCurrentTarget()
         local targetUnit = nil
         if isvalid(target) then targetUnit = target:GetComponent("script.BattleUnit") end
-        if target == nil or not isvalid(targetUnit) or not targetUnit:IsAlive() or self._T.retargetRemaining <= 0 then
+        -- Reinforcements may arrive or leave between any two unlocked pursuit steps.
+        if session.Realtime or target == nil or not isvalid(targetUnit) or not targetUnit:IsAlive() or self._T.retargetRemaining <= 0 then
             self._T.retargetRemaining = unit.RetargetInterval
-            target = self:FindNearestEnemy(target)
+            local preferred = target
+            target = self:FindNearestEnemy(preferred)
+            if session.Realtime and target == nil then
+                -- A turn back to the castle exposes a different forward hit box before this strike.
+                local castle = session:OpposingCastle(unit.Faction)
+                local facing = unit:GetFacing()
+                local selfTransform = self.Entity:GetComponent("TransformComponent")
+                if castle ~= nil and isvalid(selfTransform) then unit:FaceDirection(castle.x - selfTransform.WorldPosition.x) end
+                if facing ~= unit:GetFacing() then target = self:FindNearestEnemy(preferred) end
+            end
             self._T.currentTarget = target
-            unit.CurrentTargetName = ""
-            if isvalid(target) then unit.CurrentTargetName = target.Name end
+            local name = isvalid(target) and target.Name or ""
+            if name ~= unit.CurrentTargetName then
+                unit.CurrentTargetName = name
+                if session.Realtime then
+                    log("[VRF][Intercept] " .. self.Entity.Name .. " target=" .. (name ~= "" and name or "CASTLE"))
+                end
+            end
         end
-        if not isvalid(target) then
+        local castle = nil
+        if session.Realtime and not isvalid(target) then castle = session:OpposingCastle(unit.Faction) end
+        if castle == nil and not isvalid(target) then
             unit.CombatState = "IDLE"
             local idleMovement = self.Entity:GetComponent("MovementComponent")
             if isvalid(idleMovement) then idleMovement:Stop() end
@@ -234,16 +254,24 @@ script BattleUnitMotion extends Component
         end
 
         local transform = self.Entity:GetComponent("TransformComponent")
-        local targetTransform = target:GetComponent("TransformComponent")
-        if not isvalid(transform) or not isvalid(targetTransform) then return end
+        if not isvalid(transform) or not isvalid(attack) then return end
         local position = transform.WorldPosition
-        local targetPosition = targetTransform.WorldPosition
-        local dx = targetPosition.x - position.x
-        local dy = targetPosition.y - position.y
-        local attack = self.Entity:GetComponent("script.BattleAttackComposition")
-        local direction = attack:GetTargetDirection(target)
-        if not attack:IsTargetInRange(target, direction) then
-            if attack:IsTargetInReachColumn(target, direction) then dx = 0 end
+        local dx, dy, inRange
+        if castle ~= nil then
+            dx, dy = castle.x - position.x, castle.y - position.y
+            local reach = attack:CastleReach(castle, unit:GetFacing())
+            inRange = reach.inRange
+            if reach.aligned then dx = 0 end
+        else
+            local targetTransform = target:GetComponent("TransformComponent")
+            if not isvalid(targetTransform) then return end
+            local targetPosition = targetTransform.WorldPosition
+            dx, dy = targetPosition.x - position.x, targetPosition.y - position.y
+            local direction = attack:GetTargetDirection(target)
+            inRange = attack:IsTargetInRange(target, direction)
+            if not inRange and attack:IsTargetInReachColumn(target, direction) then dx = 0 end
+        end
+        if not inRange then
             local distance = math.sqrt(dx * dx + dy * dy)
             if distance <= 0 then return end
             local directionX = dx / distance
@@ -267,7 +295,7 @@ script BattleUnitMotion extends Component
         else
             local movement = self.Entity:GetComponent("MovementComponent")
             if isvalid(movement) then movement:Stop() end
-            unit:FaceTarget(target)
+            if castle == nil then unit:FaceTarget(target) end
             unit.CombatState = "ATTACK"
             attack:TryEngage(target, true)
         end
@@ -284,6 +312,14 @@ script BattleUnitMotion extends Component
         local sourcePosition = sourceTransform.WorldPosition
         local best = nil
         local bestDistance = 0
+        local alertSquared = nil
+        local attack, facing, groups
+        if self._T.session.Realtime then
+            groups = {}
+            attack = source:GetComponent("script.BattleAttackComposition")
+            facing = sourceUnit:GetFacing()
+            alertSquared = math.max(self._T.session.MinimumAlertRadius, sourceUnit.AttackRange) ^ 2 + self.AlertTolerance
+        end
         for _, candidate in ipairs(self._T.session:GetTargetCandidates()) do
             local unit = nil
             if isvalid(candidate) then unit = candidate:GetComponent("script.BattleUnit") end
@@ -295,8 +331,12 @@ script BattleUnitMotion extends Component
                     local dy = position.y - sourcePosition.y
                     local distance = dx * dx + dy * dy
                     if best == nil or distance < bestDistance or (distance == bestDistance and candidate == preferred) then
-                        best = candidate
-                        bestDistance = distance
+                        -- The forward attack can clip a hit box whose feet lie outside the alert circle.
+                        if alertSquared == nil or distance <= alertSquared
+                            or (dx * facing >= 0 and isvalid(attack) and attack:InForwardSweep(candidate, facing, groups)) then
+                            best = candidate
+                            bestDistance = distance
+                        end
                     end
                 end
             end

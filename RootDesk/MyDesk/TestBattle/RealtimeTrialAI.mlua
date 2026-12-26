@@ -1,0 +1,79 @@
+@Logic
+script RealtimeTrialAI extends Logic
+
+    @ExecSpace("ServerOnly")
+    method any ChooseSummon(any battle, table purchase)
+        -- Choose the cheapest affordable card in each role and a valid enemy-half point using only public battlefield state.
+        if not isvalid(battle) or purchase == nil or purchase.hand == nil then return nil end
+        local cheapest = {}
+        for _, id in ipairs(purchase.hand) do
+            local cost = battle:RealtimeCost(id)
+            local profile = cost > 0 and cost <= purchase.leaves and battle:GetMonsterProfile(id) or nil
+            if profile ~= nil then
+                local role = profile.MonsterType == "SHOOTER" and "shooter" or "melee"
+                if cheapest[role] == nil or cost < battle:RealtimeCost(cheapest[role]) then
+                    cheapest[role] = id
+                end
+            end
+        end
+        local melee, shooter = cheapest.melee, cheapest.shooter
+        if melee == nil and shooter == nil then return nil end
+        local threat = self:ClosestInvader(battle)
+        local defend = threat ~= nil and melee ~= nil
+        local ranged = melee == nil or (not defend and shooter ~= nil and self:NeedsShooter(battle))
+        local card = ranged and shooter or melee
+        local point = self:ComputerPoint(battle, defend and threat or nil, ranged)
+        if point == nil then return nil end
+        return { card = card, point = point, defend = defend }
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ClosestInvader(any battle)
+        -- Prioritize the living intruder nearest the enemy castle, not one merely closest to midfield.
+        local midfield = _FormationMapLayout:MidfieldX()
+        local closest, best
+        for _, entity in ipairs(battle:GetLivingUnits("PLAYER")) do
+            if isvalid(entity) and isvalid(entity.TransformComponent) then
+                local p = entity.TransformComponent.WorldPosition
+                if p.x > midfield then
+                    local dx, dy = p.x - battle.EnemyCastleX, p.y - battle.CastleY
+                    local distance = dx * dx + dy * dy
+                    if best == nil or distance < best then closest, best = p, distance end
+                end
+            end
+        end
+        return closest
+    end
+
+    @ExecSpace("ServerOnly")
+    method boolean NeedsShooter(any battle)
+        -- Pair living frontliners with backline support; replace the front first after losses.
+        local balance = 0
+        for _, entity in ipairs(battle:GetLivingUnits("ENEMY")) do
+            local unit = isvalid(entity) and entity:GetComponent("script.BattleUnit") or nil
+            if isvalid(unit) then
+                balance = balance + (unit.UnitKind == "SHOOTER" and -1 or 1)
+            end
+        end
+        return balance > 0
+    end
+
+    @ExecSpace("ServerOnly")
+    method any ComputerPoint(any battle, any threat, boolean ranged)
+        -- Try several points on the interception segment or stagger the push behind midfield.
+        local midfield = _FormationMapLayout:MidfieldX()
+        for _, fraction in ipairs({ 0.5, 0.25, 0.75 }) do
+            local x, y
+            if threat ~= nil then
+                x = threat.x + (battle.EnemyCastleX - threat.x) * fraction
+                y = threat.y + (battle.CastleY - threat.y) * fraction
+            else
+                x = midfield + (ranged and 3 or 1)
+                y = battle.CastleY + (fraction - 0.5) * 4
+            end
+            if battle:CheckSummonPoint("ENEMY", x, y) == "" then return Vector3(x, y, 0) end
+        end
+        return nil
+    end
+
+end

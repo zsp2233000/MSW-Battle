@@ -11,15 +11,21 @@ const CASTER = 'RootDesk/MyDesk/Combat/PlayerSkillCaster.mlua';
 const SESSION = 'RootDesk/MyDesk/Combat/BattleSession.mlua';
 const INPUT = 'RootDesk/MyDesk/Combat/PlayerSkillInput.mlua';
 
-test('the two RPCs authorize only the sender and delegate to one server-only cast entry', () => {
+test('the three RPCs authorize only the sender and delegate to server-only cast entries', () => {
   const caster = source(CASTER);
   assert.match(caster, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkill\(integer slot, integer generation\)/);
-  for (const name of ['RequestCastPlayerSkill', 'RequestCastPlayerSkillAt']) {
-    assert.match(body(caster, name), /if not self:AcceptsGeneration\(generation\) then return end[^]*self:TryCastSkillForUser\(senderUserId, slot,/);
+  assert.match(caster, /@ExecSpace\("Server"\)\n    method void RequestCastRealtimeFieldSkill\(integer slot, integer serial, integer generation\)/);
+  assert.match(body(caster, 'RequestCastPlayerSkill'), /if not self:AcceptsGeneration\(generation\) then return end[^]*self:TryCastSkillForUser\(senderUserId, slot,/);
+  for (const name of ['RequestCastRealtimeFieldSkill', 'RequestCastPlayerSkillAt']) {
+    const rpc = body(caster, name);
+    assert.match(rpc, /if not self:AcceptsGeneration\(generation\) then return end[^]*self:TryCastSkillWithSerial\(senderUserId, slot,/);
+    assert.doesNotMatch(rpc, /EnsurePlayerState|seenCastSerials/, `${name} keeps dedup behind ServerOnly boundary`);
   }
   assert.match(body(caster, 'RequestCastPlayerSkill'), /result.accepted == false then\s+self:ReceiveCastReply\(self:SkillRequestKey\(\), 0, false, result.reason, senderUserId\)/);
   assert.match(caster, /@ExecSpace\("ServerOnly"\)\n    method table TryCastSkillForUser\(string userId, integer slot, any point\)/);
-  assert.match(body(caster,'TryCastSkillForUser'), /session:SkillSideForUser\(userId\)[^]*NOT_PARTICIPANT[^]*IsBattleActive[^]*CastForParticipant/);
+  assert.match(body(caster, 'AuthorizeCast'), /session:SkillSideForUser\(userId\)[^]*NOT_PARTICIPANT[^]*IsBattleActive/);
+  assert.match(body(caster, 'TryCastSkillForUser'), /self:AuthorizeCast\(userId, slot\)[^]*CastForParticipant/);
+  assert.match(body(caster, 'TryCastSkillWithSerial'), /self:AuthorizeCast\(userId, slot\)[^]*seenCastSerials[^]*CastForParticipant/);
   assert.match(body(source(SESSION),'SkillSideForUser'), /unavailable\(userId\)[^]*GetUserEntityByUserId\(userId\)[^]*SkillSideForPlayer/);
   assert.doesNotMatch(caster, /:ParticipantSide\(/, 'the caster uses the already resolved side rather than making a new eligibility decision');
 });
@@ -125,11 +131,15 @@ test('the authored bar is four equal touch-sized nested slots at the bottom with
     assert.ok(battle.hasComponent(slotPath, 'MOD.Core.ButtonComponent'));
     assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.TextGUIRendererComponent').Text, String(slot), 'the key is named in order');
     assert.equal(battle.getComponent(`${groupPath}/Key${slot}`, 'MOD.Core.UITransformComponent').ActivePlatform, 1, 'hotkey badge is PC-only');
-    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
+    for (const part of ['Aim', 'Slot', 'Icon', 'Mask', 'Cd', 'Name', 'Count', 'Key', 'Cost']) assert.ok(battle.find(`${groupPath}/${part}${slot}`), `${part}${slot} exists under SlotGroup${slot}`);
     assert.equal(battle.find(`${groupPath}/Tag${slot}`), null, 'the tooltip replaces the slot tag');
     // Only the leaf button takes clicks: every sibling part lets clicks fall through to the slot button / battlefield.
-    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
-    for (const part of ['Aim', 'Icon', 'Mask', 'Count', 'Cd']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Key', 'Name', 'Count', 'Cd', 'Cost']) assert.equal(battle.getComponent(`${groupPath}/${part}${slot}`, 'MOD.Core.SpriteGUIRendererComponent').RaycastTarget, false, `${part}${slot} does not take clicks`);
+    for (const part of ['Aim', 'Icon', 'Mask', 'Count', 'Cd', 'Cost']) assert.equal(battle.find(`${groupPath}/${part}${slot}`).jsonString.enable, false, `${part}${slot} starts hidden`);
+    assert.equal(battle.getComponent(`${groupPath}/Cost${slot}`, 'MOD.Core.UITransformComponent').ActivePlatform, 255, `Cost${slot} displays on all platforms`);
+    const costText = battle.getComponent(`${groupPath}/Cost${slot}`, 'MOD.Core.TextGUIRendererComponent');
+    const costRect = battle.getComponent(`${groupPath}/Cost${slot}`, 'MOD.Core.UITransformComponent').RectSize;
+    assert.ok(costText.FontSize >= 18 && costText.MinSize >= 15 && costRect.x >= 66 && costRect.y >= 28, `Cost${slot} stays legible on mobile`);
   }
   assert.deepEqual(xs.map((x, i) => x - xs[0] - i * 126), [0, 0, 0, 0], 'four equal 108px slots, 18px apart, in order');
   assert.equal(battle.getComponent('SkillBar', 'MOD.Core.SpriteGUIRendererComponent'), null, 'the bar itself has no picture to catch input');
@@ -174,7 +184,7 @@ test('the server sends skill bar facts only to their authorized participant', ()
 test('the cover sits under the texts, a hidden bar forgets the last match, and a missing part is looked for again', () => {
   const battle = UIBuilder.read('ui/BattleGroup.ui');
   for (const slot of [1, 2, 3, 4]) {
-    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Count', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
+    const order = ['Aim', 'Slot', 'Icon', 'Mask', 'Key', 'Count', 'Cost', 'Name', 'Cd'].map(part => battle.find(`SkillBar/SlotGroup${slot}/${part}${slot}`).jsonString.displayOrder);
     assert.deepEqual(order, [...order].sort((a, b) => a - b), `slot ${slot}: aim glow behind button, icon, cover, then badges/labels, the countdown last`);
   }
   const input = source(INPUT);
@@ -188,7 +198,7 @@ test('the point skill: the click belongs to the client, the judgement to the ser
   const session = source(CASTER);
   assert.match(session, /@ExecSpace\("Server"\)\n    method void RequestCastPlayerSkillAt\(integer slot, number x, number y, integer serial, integer generation\)/);
   const request = body(session, 'RequestCastPlayerSkillAt');
-  assert.match(request, /self:TryCastSkillForUser\(senderUserId, slot, \{ x = x, y = y \}\)/, 'who casts is the sender, never an argument');
+  assert.match(request, /self:TryCastSkillWithSerial\(senderUserId, slot, \{ x = x, y = y \}, serial\)/, 'who casts is the sender, never an argument');
   assert.match(request, /self:ReceiveCastReply\(self:SkillRequestKey\(\), serial, result\.accepted, result\.reason, senderUserId\)/, 'the sender is answered with the match and the serial it sent');
   assert.match(session, /@ExecSpace\("Client"\)\n    method void ReceiveCastReply\(string matchKey, integer serial, boolean accepted, string reason\)/);
   assert.match(body(session, 'ReceiveCastReply'), /_PlayerSkillInput:OnCastReply\(self, matchKey, serial, accepted, reason\)/);
@@ -263,4 +273,22 @@ test('#158 matched battles lock active/terminal BindSide and log resume state on
   const reconnect = matched.match(/handler HandleResultReconnect\([^]*?(?=\n    @|\n    method|\nend)/)?.[0] || '';
   assert.match(reconnect, /\[VRF\]\[PlayerSkill\] RESUME profile=/);
   assert.doesNotMatch(reconnect, /MonsterLevelStorage|Settle/);
+});
+
+test('#174 realtime skill costs stay isolated to TestBattle, spend before cooldown/use mutation, and deduplicate field and point serials', () => {
+  const caster = source(CASTER);
+  const cast = body(caster, 'CastForParticipant');
+  const leafSpend = cast.indexOf('session:SpendLeaves(side, leafCost)');
+  const useSpend = cast.indexOf('state.usesLeft = state.usesLeft - 1');
+  assert.ok(cast.indexOf('if session.Realtime then') > 0 && leafSpend > 0 && leafSpend < useSpend,
+    'realtime leaf check and spend run before spending uses or starting cooldowns');
+  assert.doesNotMatch(cast, /PlayerHand|queue|SummonSequence/, 'casting a skill never touches hand rotation');
+  assert.match(body(caster, 'RequestCastPlayerSkill'), /session\.Realtime[^]*STALE/);
+  assert.match(body(caster, 'TryCastSkillWithSerial'), /session\.Realtime[^]*seenCastSerials\[serial\][^]*STALE/);
+  const input = source(INPUT);
+  assert.match(body(input, 'TriggerRejectFeedback'), /reason == "SHARED_COOLDOWN" or reason == "STALE"/);
+  assert.match(body(input, 'PresentResult'), /caster:RequestCastRealtimeFieldSkill\(request\.slot, request\.serial, session\.SessionGeneration\)/);
+  assert.match(body(input, 'SetSummonCanceller'), /self\._T\.cancelSummonCallback = callback/);
+  assert.match(body(input, 'SendIntent'), /result\.cancelSummon == true[^]*cancelSummon\(\)/);
+  assert.doesNotMatch(input, /_TestBattleUI/, 'Combat/PlayerSkillInput must stay decoupled from TestBattle UI');
 });

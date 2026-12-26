@@ -125,9 +125,9 @@ end
 local function makeHarness(options)
     options = options or {}
     local catalog = options.catalog or {
-        { id = "monster_shooter", label = "血腥哈維", portrait = "p_shooter" },
-        { id = "monster_tank", label = "菇菇寶貝", portrait = "p_tank" },
-        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p_warrior" },
+        { id = "monster_shooter", label = "血腥哈維", portrait = "p_shooter", cost = 4 },
+        { id = "monster_tank", label = "菇菇寶貝", portrait = "p_tank", cost = 3 },
+        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p_warrior", cost = 2 },
     }
     _HttpService = makeJsonCodec(catalog)
     _FactionWarTownDocument = { IsTown = function() return false end }
@@ -140,25 +140,29 @@ local function makeHarness(options)
         end,
     }
     Environment = { IsMakerPlay = function() return true end }
+    _UtilLogic = _UtilLogic or { ElapsedSeconds = 0, ServerElapsedSeconds = 0 }
 
     local uiRoot = makeEntity("TestBattleGroup", { enable = true })
     local hud = uiRoot:AddChild(makeEntity("Hud", { enable = false }))
     local leaveEnt = hud:AddChild(makeEntity("Leave", { enable = true, button = { Enable = true }, text = { Text = "離開測試戰場" } }))
     local statusEnt = hud:AddChild(makeEntity("Status", { enable = true, text = { Text = "測試戰場" } }))
-    local stopEnt = hud:AddChild(makeEntity("Stop", { enable = false, button = { Enable = true } }))
-    local replayEnt = hud:AddChild(makeEntity("Replay", { enable = false, button = { Enable = true } }))
-    local editEnt = hud:AddChild(makeEntity("Edit", { enable = false, button = { Enable = true } }))
+    local stopEnt = hud:AddChild(makeEntity("Stop", { enable = false, button = { Enable = true }, text = { Text = "停止測試" } }))
+    local replayEnt = hud:AddChild(makeEntity("Replay", { enable = false, button = { Enable = true }, text = { Text = "重打" } }))
+    local editEnt = hud:AddChild(makeEntity("Edit", { enable = false, button = { Enable = true }, text = { Text = "返回配置" } }))
     local cursorPreview = uiRoot:AddChild(makeEntity("CursorPreview", { enable = false, uiTransform = { anchoredPosition = Vector2(0, 0) }, sprite = { ImageRUID = DataRef("") } }))
     local deployment = uiRoot:AddChild(makeEntity("Deployment", { enable = false }))
     deployment:AddChild(makeEntity("Summary", { enable = true, text = { Text = "" } }))
     deployment:AddChild(makeEntity("Feedback", { enable = true, text = { Text = "" } }))
-    deployment:AddChild(makeEntity("Left", { enable = true, button = { Enable = true } }))
-    deployment:AddChild(makeEntity("Right", { enable = true, button = { Enable = true } }))
-    deployment:AddChild(makeEntity("Start", { enable = true, button = { Enable = false } }))
+    deployment:AddChild(makeEntity("DeckCount", { enable = false, text = { Text = "已選 0 / 6" } }))
+    deployment:AddChild(makeEntity("Left", { enable = true, button = { Enable = true }, text = { Text = "左方" } }))
+    deployment:AddChild(makeEntity("Right", { enable = true, button = { Enable = true }, text = { Text = "右方" } }))
+    deployment:AddChild(makeEntity("Realtime", { enable = true, button = { Enable = true }, text = { Text = "即時出兵" } }))
+    deployment:AddChild(makeEntity("Start", { enable = true, button = { Enable = false }, text = { Text = "開始戰鬥" } }))
     local cards = deployment:AddChild(makeEntity("Cards", { enable = true, scroll = { ResetScrollPosition = function() end } }))
     local template = cards:AddChild(makeEntity("Template", { enable = false, button = { Enable = true }, text = { Text = "" } }))
+    template:AddChild(makeEntity("Level", { enable = true, sprite = {}, text = { Text = "Lv.1" } }))
     template:AddChild(makeEntity("Portrait", { enable = true, sprite = { ImageRUID = DataRef("") } }))
-    template:AddChild(makeEntity("Selected", { enable = false, sprite = {} }))
+    template:AddChild(makeEntity("Selected", { enable = false, sprite = {}, text = { Text = "" } }))
 
     local spawnedUnits = {}
     local nextOrder = 0
@@ -329,9 +333,24 @@ local function makeHarness(options)
     }
 
     _TestBattleUI._T = {}
+    _TestBattleRealtimeHUD._T = {}
     local toggle = uiRoot:AddChild(makeEntity("Toggle", { enable = true, button = { Enable = true }, text = { Text = "" } }))
     _TestBattleUI.toggleCatalogButton = { Entity = toggle }
     _TestBattleUI.hud = hud
+    local realtime = uiRoot:AddChild(makeEntity("RealtimeHud", { enable = false }))
+    _TestBattleRealtimeHUD.realtimeHud = realtime
+    realtime:AddChild(makeEntity("Leaves", { enable = true, text = { Text = "" } }))
+    realtime:AddChild(makeEntity("Clock", { enable = true, text = { Text = "" } }))
+    for _, cname in ipairs({ "PlayerCastle", "EnemyCastle" }) do
+        local castle = realtime:AddChild(makeEntity(cname, { enable = true, uiTransform = { anchoredPosition = Vector2(0, 0) } }))
+        castle:AddChild(makeEntity("Health", { enable = true, text = { Text = "", FontColor = { r = 1, g = 1, b = 1, a = 1 } } }))
+    end
+    for i = 1, 3 do
+        local card = realtime:AddChild(makeEntity("Hand"..i, { enable = false, button = { Enable = true }, sprite = {} }))
+        card:AddChild(makeEntity("Label", { enable = true, text = { Text = "" } }))
+        card:AddChild(makeEntity("Cost", { enable = true, text = { Text = "" } }))
+        card:AddChild(makeEntity("Portrait", { enable = true, sprite = {} }))
+    end
     _TestBattleUI.leaveButton = { Entity = leaveEnt, Enable = true }
     _TestBattleUI.statusText = statusEnt.TextGUIRendererComponent
     _TestBattleUI.deployment = deployment
@@ -339,6 +358,7 @@ local function makeHarness(options)
     _TestBattleUI.stopButton = { Entity = stopEnt, Enable = true }
     _TestBattleUI.replayButton = { Entity = replayEnt, Enable = true }
     _TestBattleUI.editButton = { Entity = editEnt, Enable = true }
+    _TestBattleRealtimeHUD:OnBeginPlay()
     _TestBattleUI:OnBeginPlay()
 
     wait = function()
@@ -879,6 +899,463 @@ do
     assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] EDIT_PASS"), "deployment probe passed card/move/remove edits")
     assertTrue(hasLog("[VRF][TestBattleDeploymentProbe] NATURAL_PASS result=WIN"), "deployment probe passed natural result")
     assertTrue(h.leaveCalled, "deployment probe clicked leave at end")
+end
+
+-- #170: drive the bound card and field gestures, recording only outgoing requests.
+do
+    local h = makeHarness()
+    local ui, rtUi, battle = _TestBattleUI, _TestBattleRealtimeHUD, h.battle
+    local oldColor = Color
+    Color = function(r,g,b,a) return { r=r, g=g, b=b, a=a } end
+    local castle = makeEntity("EnemyCastle", { uiTransform = {} })
+    local base = Color(1,1,1,1)
+    local label = castle:AddChild(makeEntity("Health", { text = { FontColor = base } })).TextGUIRendererComponent
+    _UtilLogic.ElapsedSeconds = 10
+    rtUi:RenderCastle(castle, 7.5, 0.5, "電腦", 800)
+    rtUi:RenderCastle(castle, 7.5, 0.5, "電腦", 793)
+    assertEqual(label.Text, "電腦主堡  793 HP", "show the server's remaining HP")
+    assertTrue(label.FontColor ~= base, "a castle hit highlights the remaining HP")
+    _UtilLogic.ElapsedSeconds = 10.3
+    rtUi:RenderCastle(castle, 7.5, 0.5, "電腦", 793)
+    assertEqual(label.FontColor, base, "no continued flash without another hit")
+    local cancels, requests = 0, {}
+    local registeredCanceller = nil
+    _PlayerSkillInput = {
+        CancelAiming = function() cancels = cancels + 1 end,
+        SetSummonCanceller = function(_, cb) registeredCanceller = cb end,
+    }
+    rtUi:EnsureBound()
+    assertTrue(registeredCanceller ~= nil, "realtime HUD registers summon canceller callback with PlayerSkillInput")
+    function battle:CheckSummonPoint(faction, x, y)
+        if x < -15 or x >= 15 or y < -8 or y >= 8 then return "OUT_OF_BOUNDS" end
+        if x >= 0.5 then return "WRONG_HALF" end
+        if x < -10 then return "BLOCKED" end
+        return ""
+    end
+    function h.room:RequestSummon(id, x, y, generation, sequence)
+        table.insert(requests, {id=id, x=x, y=y, generation=generation, sequence=sequence})
+    end
+    battle.Phase, battle.Realtime, battle.PlayerLeaves, battle.SummonSequence, battle.SummonResult = "BATTLE", true, 5, 0, ""
+    battle.PlayerHand = "monster_shooter,monster_tank,monster_warrior"
+    battle.PlayerCastleX, battle.EnemyCastleX, battle.CastleY = -6.5, 7.5, 0.5
+    battle.PlayerCastleHP, battle.EnemyCastleHP, battle.SecondsLeft = 800, 800, 180
+    rtUi.realtimeHud:SetEnable(true)
+    rtUi:RenderHand(battle)
+    local card = rtUi.realtimeHud:GetChildByName("Hand2")
+    local function selectCard() card:SendEvent(ButtonClickEvent()) end
+    selectCard()
+    assertEqual(cancels, 1, "hand selection cancels a skill aim")
+    registeredCanceller()
+    ui:HandleBattlefieldClick(-1,0)
+    selectCard()
+    battle.SessionGeneration = battle.SessionGeneration + 1
+    ui:HandleBattlefieldClick(-1,0)
+    rtUi:RenderRealtime(battle, false)
+    selectCard()
+    ui:HandleBattlefieldClick(0.5,0)
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "請改選左側地面", 1, true) ~= nil,
+        "WRONG_HALF click displays half-field hint")
+    -- Clicking a blocked/unwalkable tile on the player's own left half displays walkable hint, not half-field hint.
+    ui:HandleBattlefieldClick(-12, 0)
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "此位置不可行走", 1, true) ~= nil,
+        "left-half BLOCKED click displays unwalkable hint instead of misleading half-field hint")
+    -- Clicking outside arena bounds displays OUT_OF_BOUNDS hint cleanly.
+    ui:HandleBattlefieldClick(-20, 0)
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "此位置超出戰場", 1, true) ~= nil,
+        "left-half OUT_OF_BOUNDS click displays arena bounds hint")
+    assertEqual(#requests, 0, "cancelled, stale, midline, out-of-bounds and blocked gestures do not submit")
+    ui:HandleBattlefieldClick(0.25,-1.75)
+    ui:HandleBattlefieldClick(-1,0)
+    assertEqual(#requests, 1, "one point per selection")
+    local r = requests[1]
+    assertTrue(r.id == "monster_tank" and r.x == 0.25 and r.y == -1.75 and r.sequence == 0
+        and r.generation == battle.SessionGeneration, "middle hand sends its identity and unsnapped point")
+    local other = rtUi.realtimeHud:GetChildByName("Hand1")
+    other:SendEvent(ButtonClickEvent())
+    ui:HandleBattlefieldClick(-3,0)
+    assertEqual(#requests, 1, "do not arm another card with the unacknowledged sequence")
+    -- If a summon packet is dropped or hits STALE without advancing SummonSequence, SummonPending recovers after timeout.
+    _UtilLogic.ElapsedSeconds = _UtilLogic.ElapsedSeconds + rtUi.SummonConfirmTimeoutSeconds + 0.1
+    assertEqual(rtUi:SummonPending(battle), false, "summon pending lock recovers after confirm timeout")
+    other:SendEvent(ButtonClickEvent())
+    ui:HandleBattlefieldClick(-3,0)
+    assertEqual(#requests, 2, "client can summon again after confirm timeout recovery")
+    -- Atomic BattleSession.SummonResult surfaces refusal reason even if TestBattleRoom.SummonFeedback still holds stale "ADDED".
+    h.room.SummonFeedback = "ADDED"
+    battle.SummonSequence = 1
+    battle.SummonResult = "1:NO_LEAVES"
+    rtUi:RenderRealtime(battle, false)
+    assertTrue(string.find(rtUi.realtimeHud:GetChildByName("Leaves").TextGUIRendererComponent.Text, "楓葉不足", 1, true) ~= nil,
+        "atomic BattleSession.SummonResult refusal reason is displayed even when room.SummonFeedback is stale")
+    battle.SummonResult = "1:ADDED"
+    other:SendEvent(ButtonClickEvent())
+    ui:HandleBattlefieldClick(-3,0)
+    assertTrue(#requests == 3 and requests[3].sequence == 1, "server acknowledgement enables the next intent")
+    battle.SessionGeneration, battle.SummonSequence, battle.SummonResult = battle.SessionGeneration + 1, 0, ""
+    selectCard()
+    ui:HandleBattlefieldClick(-1,0)
+    assertEqual(#requests, 4, "a new round does not wait for the previous reply")
+    -- OnEndPlay must unregister summon canceller and NOT re-bind Hand1..3 even if TestBattleUI:OnEndPlay runs afterwards.
+    rtUi:OnEndPlay()
+    assertEqual(registeredCanceller, nil, "TestBattleRealtimeHUD:OnEndPlay unregisters summon canceller without re-registering")
+    assertEqual(rtUi._T.bound, false, "TestBattleRealtimeHUD:OnEndPlay clears bound flag")
+    ui:OnEndPlay()
+    assertEqual(registeredCanceller, nil, "TestBattleUI:OnEndPlay after HUD OnEndPlay does not re-register summon canceller")
+    assertEqual(rtUi._T.bound, false, "TestBattleUI:OnEndPlay after HUD OnEndPlay does not re-bind hand buttons")
+    Color = oldColor
+end
+
+-- #175 (T8): realtime result actions (same-deck replay, re-select deck, leave), duplicate-click guards, and clean re-entry.
+do
+    local oldColor = Color
+    Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+    local fullCatalog = {
+        { id = "monster_warrior", label = "短刃龍戰士", portrait = "p1", cost = 2 },
+        { id = "monster_monkey", label = "猴子", portrait = "p2", cost = 2 },
+        { id = "monster_tank", label = "菇菇寶貝", portrait = "p3", cost = 3 },
+        { id = "monster_sun_pixie", label = "日光精靈", portrait = "p4", cost = 3 },
+        { id = "monster_moon_pixie", label = "月光精靈", portrait = "p5", cost = 3 },
+        { id = "monster_oak_beetle", label = "橡木甲蟲", portrait = "p6", cost = 4 },
+        { id = "monster_shooter", label = "血腥哈維", portrait = "p7", cost = 4 },
+    }
+    local h = makeHarness({ catalog = fullCatalog })
+    local ui, battle, room = _TestBattleUI, h.battle, h.room
+    battle.PlayerCastleX, battle.EnemyCastleX, battle.CastleY = -6.5, 7.5, 0.5
+    battle.PlayerCastleHP, battle.EnemyCastleHP, battle.SecondsLeft = 800, 800, 180
+    battle.PlayerLeaves, battle.PlayerHand, battle.SummonSequence = 5, "monster_warrior,monster_monkey,monster_tank", 0
+
+    local roundActions, realtimeRequests, leaveRequests = {}, {}, 0
+    function room:RequestRoundAction(action, generation)
+        table.insert(roundActions, { action = action, generation = generation })
+    end
+    function room:RequestRealtime(selection, generation)
+        table.insert(realtimeRequests, { selection = selection, generation = generation })
+    end
+    function room:RequestLeave()
+        leaveRequests = leaveRequests + 1
+    end
+
+    local replayEnt = ui.replayButton.Entity
+    local editEnt = ui.editButton.Entity
+    local leaveEnt = ui.leaveButton.Entity
+    local startEnt = h.deployment:GetChildByName("Start")
+    local deckCountEnt = h.deployment:GetChildByName("DeckCount")
+    local leftEnt = h.deployment:GetChildByName("Left")
+    local rightEnt = h.deployment:GetChildByName("Right")
+    local realtimeBtn = h.deployment:GetChildByName("Realtime")
+    local toggleEnt = ui.toggleCatalogButton.Entity
+
+    -- 1) Formation result keeps original labels ("重打" / "返回配置"), replays normally, and returns to formation deployment on Edit.
+    _UtilLogic.ElapsedSeconds = 10
+    battle.Realtime = false
+    battle.Phase = "RESULT"
+    battle.Result = "WIN"
+    _BattleUIController.OwnResult = "WIN"
+    ui:OnUpdate(0.05)
+    assertEqual(replayEnt.TextGUIRendererComponent.Text, "重打", "#175 formation result keeps Replay label")
+    assertEqual(editEnt.TextGUIRendererComponent.Text, "返回配置", "#175 formation result keeps Edit label")
+    assertEqual(leaveEnt.TextGUIRendererComponent.Text, "離開測試戰場", "#175 formation result keeps Leave label")
+    replayEnt:SendEvent(ButtonClickEvent())
+    replayEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 1, "#175 duplicate formation Replay click sends only one RPC")
+    assertEqual(roundActions[1].action, "REPLAY", "#175 formation Replay sends REPLAY")
+    -- If server drops/ignores a round action, lock recovers after ActionLockSeconds so buttons are never stuck.
+    ui:OnUpdate(0.05)
+    assertEqual(replayEnt.ButtonComponent.Enable, false, "#175 round action lock disables repeat click while in flight")
+    _UtilLogic.ElapsedSeconds = _UtilLogic.ElapsedSeconds + ui.ActionLockSeconds + 0.1
+    ui:OnUpdate(0.05)
+    assertEqual(editEnt.ButtonComponent.Enable, true, "#175 round action lock recovers after ActionLockSeconds")
+    editEnt:SendEvent(ButtonClickEvent())
+    editEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 2, "#175 duplicate Edit click sends only one RPC")
+    assertEqual(roundActions[2].action, "EDIT", "#175 formation Edit sends EDIT")
+    battle.SessionGeneration = 2
+    battle.Phase = "DEPLOYMENT"
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    ui:OnUpdate(0.05)
+    assertEqual(deckCountEnt.Enable, false, "#175 formation Edit stays in formation deployment, not deck picker")
+    assertEqual(leftEnt.Enable, true, "#175 formation Edit keeps Left side selector enabled")
+
+    -- 2) Realtime result exposes "同牌組重打", "重新選牌", and "離開測試戰場"; double-clicking Replay sends one RPC and blocks conflicting Edit.
+    battle.Realtime = true
+    battle.Phase = "BATTLE"
+    battle.SessionGeneration = 3
+    battle.PlayerCastleHP, battle.EnemyCastleHP = 800, 800
+    ui:OnUpdate(0.05)
+    -- Trigger castle hit flash before result.
+    _UtilLogic.ElapsedSeconds = 20
+    battle.EnemyCastleHP = 750
+    ui:OnUpdate(0.05)
+    battle.Phase = "RESULT"
+    battle.Result = "DRAW"
+    _BattleUIController.OwnResult = "DRAW"
+    ui:OnUpdate(0.05)
+    assertTrue(replayEnt.Enable and editEnt.Enable and leaveEnt.Enable, "#175 realtime result shows all three actions")
+    assertEqual(replayEnt.TextGUIRendererComponent.Text, "同牌組重打", "#175 realtime result labels Replay as 同牌組重打")
+    assertEqual(editEnt.TextGUIRendererComponent.Text, "重新選牌", "#175 realtime result labels Edit as 重新選牌")
+    assertEqual(leaveEnt.TextGUIRendererComponent.Text, "離開測試戰場", "#175 realtime result keeps Leave label")
+    replayEnt:SendEvent(ButtonClickEvent())
+    replayEnt:SendEvent(ButtonClickEvent())
+    editEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 3, "#175 duplicate Replay and conflicting Edit send only one RPC")
+    assertEqual(roundActions[3].action, "REPLAY", "#175 first click wins as REPLAY")
+    assertEqual(roundActions[3].generation, 3, "#175 REPLAY targets current generation")
+
+    -- Server transitions to fresh realtime round 4; UI resets realtime HUD and castle flash color.
+    battle.SessionGeneration = 4
+    battle.Phase = "BATTLE"
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    battle.PlayerCastleHP, battle.EnemyCastleHP, battle.SecondsLeft, battle.PlayerLeaves = 800, 800, 180, 5
+    ui:OnUpdate(0.05)
+    assertTrue(_TestBattleRealtimeHUD.realtimeHud.Enable and not replayEnt.Enable and not editEnt.Enable, "#175 replay returns to active realtime HUD")
+    local enemyCastleHealth = _TestBattleRealtimeHUD.realtimeHud:GetChildByName("EnemyCastle"):GetChildByName("Health").TextGUIRendererComponent
+    assertEqual(enemyCastleHealth.Text, "電腦主堡  800 HP", "#175 replay resets castle HP text")
+    assertEqual(enemyCastleHealth.FontColor.g, 1, "#175 replay clears previous castle flash color")
+
+    -- 3) Round 4 finishes -> clicking "重新選牌" sends one EDIT RPC and reopens the deck picker at 0 / 6.
+    battle.Phase = "RESULT"
+    battle.Result = "DRAW"
+    _BattleUIController.OwnResult = "DRAW"
+    ui:OnUpdate(0.05)
+    editEnt:SendEvent(ButtonClickEvent())
+    editEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#roundActions, 4, "#175 duplicate 重新選牌 click sends only one EDIT RPC")
+    assertEqual(roundActions[4].action, "EDIT", "#175 重新選牌 sends EDIT")
+    assertEqual(roundActions[4].generation, 4, "#175 重新選牌 targets generation 4")
+
+    battle.SessionGeneration = 5
+    battle.Phase = "DEPLOYMENT"
+    battle.Realtime = false
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    ui:OnUpdate(0.05)
+    assertTrue(h.deployment.Enable and deckCountEnt.Enable, "#175 重新選牌 automatically reopens deck picker")
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 0 / 6", "#175 reopened deck picker starts at 0 / 6")
+    assertEqual(leftEnt.Enable, false, "#175 reopened deck picker hides Left side button")
+    assertEqual(rightEnt.Enable, false, "#175 reopened deck picker hides Right side button")
+    assertEqual(toggleEnt.Enable, false, "#175 reopened deck picker hides catalog toggle immediately")
+    assertEqual(realtimeBtn.TextGUIRendererComponent.Text, "返回布陣", "#175 reopened deck picker allows returning to formation mode")
+    assertEqual(startEnt.ButtonComponent.Enable, false, "#175 Start disabled at 0 / 6")
+
+    -- Select 5 cards -> Start still disabled; 6th card enables Start; double-click Start sends only one RequestRealtime.
+    local cardNodes = {}
+    for _, child in ipairs(h.cards.Children:ToTable()) do
+        if child.Name ~= "Template" then table.insert(cardNodes, child) end
+    end
+    for i = 1, 5 do cardNodes[i]:SendEvent(ButtonClickEvent()) end
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 5 / 6", "#175 5 cards selected")
+    assertEqual(startEnt.ButtonComponent.Enable, false, "#175 Start stays disabled with 5 cards")
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 0, "#175 clicking disabled Start with 5 cards sends nothing")
+
+    cardNodes[6]:SendEvent(ButtonClickEvent())
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 6 / 6", "#175 6 cards selected")
+    assertEqual(startEnt.ButtonComponent.Enable, true, "#175 Start enabled at 6 distinct cards")
+    startEnt:SendEvent(ButtonClickEvent())
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 1, "#175 duplicate Start click in deck picker sends only one RequestRealtime")
+    assertEqual(realtimeRequests[1].generation, 5, "#175 RequestRealtime targets reopened generation 5")
+
+    -- Server rejection (INVALID_DECK) unlocks submission; updating a card and resubmitting keeps duplicate-click lock and does not flash stale error on next frame.
+    room.DeploymentFeedback = "INVALID_DECK"
+    room.DeploymentFeedbackSerial = 1
+    ui:OnUpdate(0.05)
+    local feedbackEnt = h.deployment:GetChildByName("Feedback")
+    assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.INVALID_DECK, "#175 INVALID_DECK feedback displayed")
+    cardNodes[6]:SendEvent(ButtonClickEvent())
+    cardNodes[7]:SendEvent(ButtonClickEvent())
+    startEnt:SendEvent(ButtonClickEvent())
+    ui:OnUpdate(0.05)
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 2, "#175 resubmission after INVALID_DECK stays locked across frames before server reply")
+    assertTrue(feedbackEnt.TextGUIRendererComponent.Text ~= ui.DeploymentMessages.INVALID_DECK,
+        "#175 stale INVALID_DECK does not flash while updated deck is in flight")
+    -- A consecutive second INVALID_DECK in the same generation advances DeploymentFeedbackSerial and re-displays error + unlocks.
+    room.DeploymentFeedback = "INVALID_DECK"
+    room.DeploymentFeedbackSerial = 2
+    ui:OnUpdate(0.05)
+    assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.INVALID_DECK,
+        "#175 consecutive INVALID_DECK in same generation re-displays error via DeploymentFeedbackSerial")
+    startEnt:SendEvent(ButtonClickEvent())
+    assertEqual(#realtimeRequests, 3, "#175 consecutive INVALID_DECK unlocks immediate resubmission")
+
+    -- Stopping an active realtime round mid-battle reopens the 0 / 6 deck picker with realtime stop message.
+    battle.SessionGeneration = 6
+    battle.Phase = "BATTLE"
+    battle.Realtime = true
+    battle.Result = ""
+    _BattleUIController.OwnResult = ""
+    ui:OnUpdate(0.05)
+    local stopEnt = ui.stopButton.Entity
+    stopEnt:SendEvent(ButtonClickEvent())
+    -- Next frame while STOP RPC is still in flight keeps reopenDeckAfterGeneration intact.
+    ui:OnUpdate(0.05)
+    battle.SessionGeneration = 7
+    battle.Phase = "DEPLOYMENT"
+    battle.Realtime = false
+    room.DeploymentFeedback = "STOPPED_REALTIME"
+    room.DeploymentFeedbackSerial = 3
+    ui:OnUpdate(0.05)
+    assertTrue(h.deployment.Enable and deckCountEnt.Enable, "#175 stopping realtime mid-round reopens deck picker")
+    assertEqual(deckCountEnt.TextGUIRendererComponent.Text, "已選 0 / 6", "#175 stopped realtime reopens at 0 / 6")
+    assertEqual(feedbackEnt.TextGUIRendererComponent.Text, ui.DeploymentMessages.STOPPED_REALTIME,
+        "#175 stopped realtime shows realtime-specific stop message instead of misleading formation message")
+
+    -- OnEndPlay teardown with deck picker open and partially destroyed child nodes must not error and must disconnect handlers.
+    leftEnt:Destroy()
+    ui:OnEndPlay()
+    assertEqual(ui._T.deck, nil, "#175 OnEndPlay cleanly clears deck picker even when child UI nodes are destroyed")
+
+    -- 4) Leaving from realtime result clears pending deck-reopen state; re-entering a fresh room opens clean deployment.
+    local h2 = makeHarness({ catalog = fullCatalog })
+    local ui2, battle2, room2 = _TestBattleUI, h2.battle, h2.room
+    local leaveRequests2 = 0
+    function room2:RequestRoundAction() end
+    function room2:RequestLeave() leaveRequests2 = leaveRequests2 + 1 end
+    local editEnt2 = ui2.editButton.Entity
+    local leaveEnt2 = ui2.leaveButton.Entity
+    local deckCountEnt2 = h2.deployment:GetChildByName("DeckCount")
+    local leftEnt2 = h2.deployment:GetChildByName("Left")
+    battle2.SessionGeneration = 6
+    battle2.Phase = "RESULT"
+    battle2.Realtime = true
+    battle2.Result = "DRAW"
+    _BattleUIController.OwnResult = "DRAW"
+    ui2:OnUpdate(0.05)
+    editEnt2:SendEvent(ButtonClickEvent())
+    leaveEnt2:SendEvent(ButtonClickEvent())
+    leaveEnt2:SendEvent(ButtonClickEvent())
+    assertEqual(leaveRequests2, 1, "#175 duplicate Leave click sends only one RequestLeave")
+    -- Leave room (player moved to lobby) then re-enter fresh room.
+    local lobbyMap = makeEntity("formationlobby", { enable = true })
+    function lobbyMap:GetComponent() return nil end
+    _UserService.LocalPlayer.CurrentMap = lobbyMap
+    ui2:OnUpdate(0.05)
+    assertEqual(ui2.hud.Enable, false, "#175 leaving hides test battle HUD")
+    assertEqual(_TestBattleRealtimeHUD.realtimeHud.Enable, false, "#175 leaving hides realtime HUD")
+    _UserService.LocalPlayer.CurrentMap = h2.map
+    battle2.SessionGeneration = 1
+    battle2.Phase = "DEPLOYMENT"
+    battle2.Realtime = false
+    battle2.Result = ""
+    _BattleUIController.OwnResult = ""
+    room2.SessionState = "READY"
+    room2.DeploymentFeedback = ""
+    ui2:OnUpdate(0.05)
+    assertTrue(h2.deployment.Enable and not deckCountEnt2.Enable and leftEnt2.Enable,
+        "#175 re-entering a fresh room starts clean in ordinary deployment without stale reopenDeck")
+
+    Color = oldColor
+end
+
+-- Spec (c).1: BattleUIController shows castle HP and remaining seconds on realtime result instead of "X / 0".
+do
+    local oldColor = Color
+    Color = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+    local bui = _ProductionBattleUIController
+    bui._T = {}
+    bui.OwnResult = ""
+    bui.ResultDisplayDelaySeconds = 0
+    local root = makeEntity("BattleGroup", { enable = false })
+    local hud = root:AddChild(makeEntity("Hud", { enable = false }))
+    local deployment = root:AddChild(makeEntity("Deployment", { enable = false }))
+    local configError = root:AddChild(makeEntity("ConfigError", { enable = false }))
+    local phaseText = hud:AddChild(makeEntity("Phase", { enable = true, text = { Text = "" } }))
+    local playerCount = hud:AddChild(makeEntity("PlayerCount", { enable = true, text = { Text = "" } }))
+    local enemyCount = hud:AddChild(makeEntity("EnemyCount", { enable = true, text = { Text = "" } }))
+    local resultPanel = root:AddChild(makeEntity("BattleResultPanel", { enable = false }))
+    local winEnt = resultPanel:AddChild(makeEntity("ResultWin", { enable = false }))
+    local loseEnt = resultPanel:AddChild(makeEntity("ResultLose", { enable = false }))
+    local drawEnt = resultPanel:AddChild(makeEntity("ResultDraw", { enable = false }))
+    local window = resultPanel:AddChild(makeEntity("Window", { enable = true, uiTransform = { anchoredPosition = Vector2(0, 0), RectSize = Vector2(660, 360) } }))
+    local caption = window:AddChild(makeEntity("Caption", { enable = true, text = { Text = "" } }))
+    local pStat = window:AddChild(makeEntity("PlayerStat", { enable = true }))
+    local pLabel = pStat:AddChild(makeEntity("Label", { enable = true, text = { Text = "我方存活 / 出戰" } }))
+    local pVal = pStat:AddChild(makeEntity("ResultPlayerCount", { enable = true, text = { Text = "0 / 0" } }))
+    local eStat = window:AddChild(makeEntity("EnemyStat", { enable = true }))
+    local eLabel = eStat:AddChild(makeEntity("Label", { enable = true, text = { Text = "敵方存活 / 出戰" } }))
+    local eVal = eStat:AddChild(makeEntity("ResultEnemyCount", { enable = true, text = { Text = "0 / 0" } }))
+    local warResult = window:AddChild(makeEntity("WarResult", { enable = false, uiTransform = { anchoredPosition = Vector2(0, 0), RectSize = Vector2(560, 146) } }))
+    local warOrigin = warResult:AddChild(makeEntity("Origin", { enable = false, uiTransform = { anchoredPosition = Vector2(0, 20) } }))
+    local warTarget = warResult:AddChild(makeEntity("Target", { enable = false, uiTransform = { anchoredPosition = Vector2(0, 0) } }))
+    local warConclusion = warResult:AddChild(makeEntity("Conclusion", { enable = false, uiTransform = { anchoredPosition = Vector2(0, -20) } }))
+    local mesosResult = window:AddChild(makeEntity("MesosResult", { enable = false, text = { Text = "" } }))
+
+    bui.root = root
+    bui.hud = hud
+    bui.deployment = deployment
+    bui.result = resultPanel
+    bui.phaseText = phaseText
+    bui.playerCount = playerCount
+    bui.enemyCount = enemyCount
+    bui.configErrorGroup = configError
+    bui.resultWin = winEnt
+    bui.resultLose = loseEnt
+    bui.resultDraw = drawEnt
+    bui.resultPlayerCount = pVal
+    bui.resultEnemyCount = eVal
+    bui.resultWindow = window
+    bui.warResult = warResult
+    bui.warOrigin = warOrigin
+    bui.warTarget = warTarget
+    bui.warConclusion = warConclusion
+    bui.mesosResult = mesosResult
+
+    _ResourceService = { PreloadAsync = function() end }
+    bui:OnBeginPlay()
+
+    local map = makeEntity("testbattle", { enable = true })
+    local session = {
+        Phase = "RESULT",
+        Result = "LOSE",
+        Realtime = true,
+        SessionGeneration = 2,
+        PlayerAlive = 3,
+        EnemyAlive = 5,
+        InitialPlayerAlive = 0,
+        InitialEnemyAlive = 0,
+        PlayerCastleHP = 0,
+        EnemyCastleHP = 640,
+        CastleMaxHP = 800,
+        SecondsLeft = 112,
+        BattleMode = function() return "TEST" end,
+        ViewerSide = function() return "PLAYER" end,
+        GetDeployment = function() return nil end,
+        GetMapEntity = function() return map end,
+    }
+    function map:GetComponent(typeName) return typeName == "script.BattleSession" and session or nil end
+    function map:GetChildComponentsByTypeName() return {} end
+    function map:GetFirstChildComponentByTypeName() return nil end
+    _UserService = { LocalPlayer = { CurrentMap = map, PlayerComponent = { ProfileCode = "6Y9NGB" } } }
+    _UtilLogic.ElapsedSeconds = 100
+
+    bui:OnUpdate(0.05)
+    assertEqual(pLabel.TextGUIRendererComponent.Text, "玩家主堡血量", "realtime result relabels player stat to castle HP")
+    assertEqual(eLabel.TextGUIRendererComponent.Text, "電腦主堡血量", "realtime result relabels enemy stat to castle HP")
+    assertEqual(pVal.TextGUIRendererComponent.Text, "0 / 800", "realtime result displays player castle HP instead of 3 / 0")
+    assertEqual(eVal.TextGUIRendererComponent.Text, "640 / 800", "realtime result displays enemy castle HP instead of 5 / 0")
+    assertTrue(string.find(caption.TextGUIRendererComponent.Text, "剩餘 112 秒", 1, true) ~= nil,
+        "realtime result caption shows remaining seconds")
+    assertEqual(#(bui._T.resultCards or {}), 0, "realtime result hides 6-slot survivor cards so castle HP result stays unobstructed")
+
+    -- Switching back to an ordinary formation test restores original alive/deployed labels and counts.
+    session.Realtime = false
+    session.SessionGeneration = 3
+    session.Result = "WIN"
+    session.PlayerAlive, session.InitialPlayerAlive = 2, 3
+    session.EnemyAlive, session.InitialEnemyAlive = 0, 2
+    bui:OnUpdate(0.05)
+    assertEqual(pLabel.TextGUIRendererComponent.Text, "我方存活 / 出戰", "formation result restores player alive/deployed label")
+    assertEqual(eLabel.TextGUIRendererComponent.Text, "敵方存活 / 出戰", "formation result restores enemy alive/deployed label")
+    assertEqual(pVal.TextGUIRendererComponent.Text, "2 / 3", "formation result restores player alive / initial count")
+    assertEqual(eVal.TextGUIRendererComponent.Text, "0 / 2", "formation result restores enemy alive / initial count")
+    assertEqual(caption.TextGUIRendererComponent.Text, "測試結果 · 不計入正式結算", "formation result restores standard test caption")
+    Color = oldColor
 end
 
 print("ALL_TEST_BATTLE_PROBE_RULES_PASSED")

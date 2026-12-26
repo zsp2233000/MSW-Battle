@@ -39,7 +39,7 @@ local ok, detail = pcall(function()
     local battle, room = ctx.battle, ctx.room
 
     local function send(action, faction, monsterId, order, x, y)
-        room:RequestDeployment(action, faction or '', monsterId or '', order or 0, x or 0, y or 0)
+        room:RequestDeployment(action, faction or '', monsterId or '', order or 0, x or 0, y or 0, battle.SessionGeneration)
     end
 
     if STEP == 'INPUT' then

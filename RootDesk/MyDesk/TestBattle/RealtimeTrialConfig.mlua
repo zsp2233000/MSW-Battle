@@ -1,0 +1,55 @@
+@Logic
+script RealtimeTrialConfig extends Logic
+
+    property integer DeckSize = 6
+    property integer HandSize = 3
+    property integer StartingLeaves = 5
+    property integer MaxLeaves = 10
+    property number LeafRechargeSeconds = 2
+    property integer RoundSeconds = 180
+
+    method integer MonsterLeafCost(string id)
+        -- Return the first-round realtime leaf cost keyed by stable monster ID.
+        if self._T.monsterLeafCosts == nil then
+            self._T.monsterLeafCosts = {
+                monster_warrior = 2,
+                monster_monkey = 2,
+                monster_tank = 3,
+                monster_sun_pixie = 3,
+                monster_moon_pixie = 3,
+                monster_oak_beetle = 4,
+                monster_shooter = 4,
+                monster_star_pixie = 4,
+                monster_metal_beetle = 5,
+                monster_dark_centaur = 5,
+            }
+        end
+        return self._T.monsterLeafCosts[id] or 0
+    end
+
+    method integer SkillLeafCost(string skillId)
+        -- Return the first-round realtime leaf cost keyed by stable skill ID, never slot or display name.
+        if self._T.skillLeafCosts == nil then
+            self._T.skillLeafCosts = {
+                skill_field_damage = 3,
+                skill_point_stun = 2,
+                skill_point_knockback = 2,
+                skill_point_damage = 1,
+            }
+        end
+        return self._T.skillLeafCosts[skillId] or 0
+    end
+
+    method table ComputerDeck()
+        -- Return a fresh copy of the default six-card computer trial deck.
+        return {
+            "monster_tank",
+            "monster_metal_beetle",
+            "monster_warrior",
+            "monster_dark_centaur",
+            "monster_monkey",
+            "monster_shooter",
+        }
+    end
+
+end

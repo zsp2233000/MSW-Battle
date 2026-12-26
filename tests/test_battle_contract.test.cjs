@@ -107,7 +107,21 @@ test('TestBattleService enforces server GM identity, standby state, room isolati
 test('TestBattleRoom isolates ownership, ejects intruders safely, reclaims rooms, and resolves return destination', () => {
   const src = read('RootDesk/MyDesk/TestBattle/TestBattleRoom.mlua');
   const requests = [...src.matchAll(/@ExecSpace\("Server"\)\s+method void (\w+)\(/g)].map((match) => match[1]);
-  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave', 'RequestRoundAction']);
+  assert.deepEqual(requests.sort(), ['RequestDeployment', 'RequestLeave', 'RequestRealtime', 'RequestRoundAction', 'RequestSummon']);
+  assert.match(body(src, 'RequestSummon'), /self:Summon\(senderUserId, "PLAYER", monsterId, x, y, generation, sequence\)/);
+  assert.match(body(src, 'RequestSummon'), /self\.SummonFeedback = status/);
+  assert.doesNotMatch(body(src, 'RequestSummon'), /DeploymentFeedback/, 'in-battle summon feedback stays separate from pre-battle DeploymentFeedback');
+  assert.doesNotMatch(src, /property number MidfieldX/, 'midfield X lives in FormationMapLayout, not duplicated in TestBattleRoom');
+  assert.match(body(src, 'Summon'), /self:BattleForOwner\(ownerId\)/);
+  const realtime = body(src, 'RequestRealtime');
+  assert.match(realtime, /BattleForOwner\(senderUserId\)/);
+  assert.match(realtime, /battle\.SessionGeneration ~= generation/);
+  assert.match(realtime, /not battle:IsDeploymentOpen\(\)/);
+  assert.match(realtime, /battle:ValidateRealtimeDeck\(selection\)/);
+  assert.doesNotMatch(read('RootDesk/MyDesk/Combat/BattleSession.mlua'), /@ExecSpace\("ServerOnly"\)\s+method string CheckSummonPoint\(/,
+    'CheckSummonPoint runs on both client preview and server validation');
+  assert.doesNotMatch(src, /@ExecSpace\("ServerOnly"\)\s+method string CheckDeploymentPoint\(/,
+    'CheckDeploymentPoint runs on both client preview and server validation');
   assert.doesNotMatch(src, /IsMakerPlay|IsMakerEdit|IsPublishedPlay|_DataStorageService|_FormationStorage|_MonsterLevelStorage/);
 
   assert.match(body(src, 'EnsureSessionLoaded'), /not self\._T\.loadingSession or self\._T\.sessionLoaded == true/);
@@ -359,6 +373,13 @@ test('TestBattleGroup.ui and TestBattleUI.mlua expose card deployment, round act
   assert.match(script, /method void HandleBattlefieldClick\(/);
   assert.match(script, /method void RightClick\(/);
   assert.match(script, /room:RequestLeave\(\)/);
+
+  const realtimeHudScript = read('RootDesk/MyDesk/TestBattle/TestBattleRealtimeHUD.mlua');
+  for (const method of realtimeHudScript.matchAll(/method \S+ (\w+)\(/g)) {
+    assert.match(realtimeHudScript, new RegExp(`@ExecSpace\\("ClientOnly"\\)\\s+method \\S+ ${method[1]}\\(`));
+  }
+  assert.match(realtimeHudScript, new RegExp(`property Entity realtimeHud = "${ui.getId('/ui/TestBattleGroup/RealtimeHud')}"`));
+  assert.match(realtimeHudScript, /_PlayerSkillInput:SetSummonCanceller\(/);
 });
 
 test('Maker probes and README document #146 checks and published smoke disclaimer', () => {
@@ -439,11 +460,28 @@ test('card deployment helper and three Maker client probes share UI deployment w
     'deployment probe retains illegal placement, spacing, and team cap checks');
 
   const composer = require(path.join(root, 'tests/test_battle_probe.cjs'));
-  for (const key of ['deployment', 'skills', 'rounds']) {
+  const probeMarkers = {
+    deployment: 'TestBattleDeploymentProbe',
+    skills: 'TestBattleSkillsProbe',
+    rounds: 'TestBattleRoundsProbe',
+    realtime: 'RealtimeProbe',
+  };
+  for (const [key, marker] of Object.entries(probeMarkers)) {
     const composed = composer.composeProbe(key);
     assert.ok(composed.includes('_probeDeployHelper'), `${key} composed script embeds helper`);
-    assert.ok(composed.includes(key === 'deployment' ? 'TestBattleDeploymentProbe'
-      : key === 'skills' ? 'TestBattleSkillsProbe' : 'TestBattleRoundsProbe'),
-    `${key} composed script embeds target probe`);
+    assert.ok(composed.includes(marker), `${key} composed script embeds target probe`);
+  }
+
+  const storageProbe = read('tests/test_battle_deployment_storage_runtime_probe.lua');
+  for (const storageKey of [
+    '_FormationService.StorageKey',
+    '_PlayerSkillLoadout.StorageKey',
+    '_MonsterLevelStorage.StorageKey',
+    '_PlayerEconomyStorage.StorageKey',
+    '_FormationHandoff.StorageKey',
+    '_AbsentResult.StorageKey',
+    '_FactionWarTownDocument:ReadTownsRaw',
+  ]) {
+    assert.ok(storageProbe.includes(storageKey), `storage probe snapshots ${storageKey}`);
   }
 });

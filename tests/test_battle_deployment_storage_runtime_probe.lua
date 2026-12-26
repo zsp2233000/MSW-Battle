@@ -26,7 +26,8 @@ local ok, detail = pcall(function()
     assert(not _MatchFlow:IsBusyForUser(userId) and not _FormationHandoff:IsLockedForUser(userId), 'no formal pending match')
     local snapshot = { origin = player.CurrentMapName, profile = profile }
     for _, key in ipairs({
-        _FormationService.StorageKey, _MonsterLevelStorage.StorageKey, _FormationHandoff.StorageKey, _AbsentResult.StorageKey,
+        _FormationService.StorageKey, _PlayerSkillLoadout.StorageKey, _MonsterLevelStorage.StorageKey,
+        _PlayerEconomyStorage.StorageKey, _FormationHandoff.StorageKey, _AbsentResult.StorageKey,
     }) do
         local code, _, raw = await(function(done) _FormationStorage:Read(profile, key, done) end)
         assert(code == 'OK' or code == 'MISSING', 'read failed for ' .. key .. ': ' .. tostring(code))
@@ -42,15 +43,20 @@ local ok, detail = pcall(function()
         local document = levels and _MonsterLevelStorage:Decode(levels) or nil
         local shooter = document and document.monsters.monster_shooter or nil
         local warrior = document and document.monsters.monster_warrior or nil
+        local economyRaw = snapshot[_PlayerEconomyStorage.StorageKey]
+        local economy = economyRaw and _PlayerEconomyStorage:Decode(economyRaw) or nil
+        local loadoutRaw = snapshot[_PlayerSkillLoadout.StorageKey]
         log('[VRF][TestBattleStorageProbe] BEFORE_PASS shooterLv=' .. tostring(shooter and shooter.level or 1)
-            .. ' warriorLv=' .. tostring(warrior and warrior.level or 1))
+            .. ' warriorLv=' .. tostring(warrior and warrior.level or 1)
+            .. ' mesos=' .. tostring(economy and economy.mesos or 0)
+            .. ' hasLoadout=' .. tostring(loadoutRaw ~= false))
     else
         local encoded = _TestBattleService:ReadSharedVariable(probeKey)
         assert(_TestBattleService:DeleteSharedVariable(probeKey), 'clear transient comparison')
         assert(encoded ~= nil and encoded ~= '', 'run BEFORE first')
         local before = _HttpService:JSONDecode(encoded)
         for key, value in pairs(snapshot) do assert(before[key] == value, 'unexpected change to ' .. key) end
-        log('[VRF][TestBattleStorageProbe] AFTER_PASS return map, formations, progress, handoff, absent result and war document unchanged')
+        log('[VRF][TestBattleStorageProbe] AFTER_PASS return map, formations, skill loadout, progress, economy, handoff, absent result and war document unchanged')
     end
 end)
 

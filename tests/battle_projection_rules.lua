@@ -114,6 +114,18 @@ step()
 local proxy = assert(view:GetDisplayEntity(actor))
 assert(proxy ~= actor and proxy.TransformComponent.WorldPosition.x == -2, 'test combat uses an unmirrored proxy')
 local clone = barIsGreen(proxy, true)
+session.SessionGeneration = 2
+local damage
+actor.DamageSkinSettingComponent = { DamageSkinId = { DataId = 'skin' } }
+_DamageSkinService = { Play = function(_, visual, skin, delay, amounts, tween, critical, offset)
+    damage = { visual = visual, skin = skin, amount = amounts[1], offset = offset }
+end }
+view:PresentCastleDamage(actor, 7.5, 0.5, 7, session.SessionGeneration - 1)
+assert(not damage, 'ignore delayed damage numbers from the previous siege')
+view:PresentCastleDamage(actor, 7.5, 0.5, 7, session.SessionGeneration)
+assert(damage and damage.visual == proxy and damage.skin == 'skin' and damage.amount == 7
+    and damage.offset.x + proxy.TransformComponent.WorldPosition.x == 7.5
+    and damage.offset.y + proxy.TransformComponent.WorldPosition.y == 1.5, 'damage is projected above the castle, not the attacker')
 assert(not actor:GetChildByName('HPAnchor').Visible)
 session.Phase, session.Result = 'RESULT', 'WIN'
 step()
@@ -139,9 +151,12 @@ assert(view:ProjectX(view:ProjectX(6, -1), -1) == 6, 'pointer projection inverts
 hit:PlayAttachedEffect('hit', 'HIT', 0.25, 1)
 assert(lastEffect.target == proxy and lastEffect.offset.x == -0.25 and lastEffect.offset.y == 1)
 projectile:ShowProjectile('one', 'shot', actor, -5, 0, 2)
+projectile:LaunchCastleProjectile('castle', 'shot', Vector2(-6.5, 0.5), -4.5, 0.5, 2)
+local ball = assert(spawned.Projectile_castle)
 local shot = assert(spawned.Projectile_one)
 assert(shot.TransformComponent.WorldPosition.x == 6, 'projectile starts in viewer coordinates')
 projectile:OnUpdate(1)
+assert(ball.TransformComponent.WorldPosition.x == 7.5, 'a castle shot flies to the projected building centre')
 assert(shot.TransformComponent.WorldPosition.x == 4 and not shot.SpriteRendererComponent.FlipX, 'projectile flight and facing share the reflection')
 
 _UserService.LocalPlayer = outsider

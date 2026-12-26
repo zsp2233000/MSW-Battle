@@ -8,6 +8,14 @@ script BattleProjectilePresentation extends Component
     end
 
     @ExecSpace("Multicast")
+    method void LaunchCastleProjectile(string id, string ruid, Vector2 destination, number startX, number startY, number speed)
+        -- Animate toward the fixed world point without inventing a target entity.
+        self:ShowProjectile(id, ruid, nil, startX, startY, speed)
+        local shot = self._T.shots and self._T.shots[id]
+        if shot ~= nil then shot.destination = destination end
+    end
+
+    @ExecSpace("Multicast")
     method void EndProjectile(string id)
         -- Remove the ball once the server reports arrival, loss of the target, or cancellation.
         self:HideProjectile(id)
@@ -66,13 +74,17 @@ script BattleProjectilePresentation extends Component
             shot.age = shot.age + delta
             if sign == 0 or not isvalid(shot.visual) or shot.age > 6 then
                 table.insert(expired, id)
-            elseif isvalid(shot.target) and isvalid(shot.target.HitComponent) then
-                local transform = shot.target.TransformComponent
-                local position = transform.WorldPosition
-                local scale = transform.Scale
-                local offset = shot.target.HitComponent.ColliderOffset
-                local dx = position.x + offset.x * scale.x - shot.x
-                local dy = position.y + offset.y * scale.y - shot.y
+            elseif shot.destination ~= nil or (isvalid(shot.target) and isvalid(shot.target.HitComponent)) then
+                local center = shot.destination
+                if center == nil then
+                    local transform = shot.target.TransformComponent
+                    local position = transform.WorldPosition
+                    local scale = transform.Scale
+                    local offset = shot.target.HitComponent.ColliderOffset
+                    center = Vector2(position.x + offset.x * scale.x, position.y + offset.y * scale.y)
+                end
+                local dx = center.x - shot.x
+                local dy = center.y - shot.y
                 local distance = math.sqrt(dx * dx + dy * dy)
                 local step = shot.speed * delta
                 if distance > 0.0001 then
